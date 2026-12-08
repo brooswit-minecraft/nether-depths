@@ -1,8 +1,8 @@
 # nether-depths
 
-Standalone Nether worldgen and a Nether travel book for NeoForge 1.21.1,
-extracted from Personal End Islands (MINECRAFT-618). Mod ID: `netherdepths`.
-MIT licensed. No dependency on Personal End Islands.
+Standalone Nether worldgen and underground portal rules for NeoForge
+1.21.1, extracted from Personal End Islands (MINECRAFT-618). Mod ID:
+`netherdepths`. MIT licensed. No dependency on Personal End Islands.
 
 ## What's in this mod
 
@@ -23,14 +23,10 @@ MIT licensed. No dependency on Personal End Islands.
   or already lit) does not work at or above Y=0 in the Overworld --
   neither lighting one nor travelling through one. Below Y=0, vanilla
   portal behavior is unchanged.
-- **Tomb of Nether Portal**: a reusable (never consumed) book, crafted
-  from 1 book + 1 blaze powder, that travels the Overworld <-> Nether
-  directly on use -- vanilla coordinate scaling, an existing lit
-  destination portal if one is in range or a newly created one
-  otherwise, landing on safe ground. Respects the same above-ground
-  restriction: using it from the Overworld at or above Y=0 refuses to
-  travel (with an in-game message) rather than creating a portal that
-  would not work.
+- No travel item: a Tomb of Nether Portal book was built and playtested
+  for this ticket, then dropped from scope after the Zippy playtest
+  surfaced an unresolved above-ground-arrival/retrigger bug (see the
+  linked Jira ticket). It is not in this mod, and none is planned here.
 - No Eye of Ender teleport and no personal-island behavior -- not in
   scope for this mod. Vanilla Eyes of Ender, the End, and End portals are
   entirely untouched.
@@ -46,9 +42,9 @@ Requires a JDK 21 with `javac` on `JAVA_HOME`.
 `build` compiles and runs the no-boot JUnit test suite
 (`src/test/java`) -- pure logic/data tests only, nothing that boots a
 Minecraft client/server or GameTest. Real-engine verification (worldgen
-in a live world, the travel book, the portal restriction at the exact
-Y=0 boundary) is done by manual playtest, not CI -- see the linked Jira
-ticket's playtest evidence.
+in a live world, the portal restriction at the exact Y=0 boundary) is
+done by manual playtest, not CI -- see the linked Jira ticket's playtest
+evidence.
 
 ## Releasing
 

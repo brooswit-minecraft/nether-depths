@@ -1,6 +1,0 @@
-{
-  "parent": "minecraft:item/generated",
-  "textures": {
-    "layer0": "netherdepths:item/tomb_of_nether_portal"
-  }
-}

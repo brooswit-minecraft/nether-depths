@@ -7,9 +7,6 @@ bump: minor
   vanilla Nether structures (fortress, bastion remnant, nether fossil,
   ruined portal), from Personal End Islands' pre-split baseline
   (`275ad18`). No Personal End Islands dependency.
-- A reusable Tomb of Nether Portal book (craft: 1 book + 1 blaze powder)
-  that travels Overworld <-> Nether directly, reusing vanilla's own
-  portal destination lookup/creation and coordinate scaling.
 - Overworld Nether portals (lighting a new one, or travelling through an
   existing lit one) stop working at or above Y=0; below Y=0 is
   untouched vanilla behavior.

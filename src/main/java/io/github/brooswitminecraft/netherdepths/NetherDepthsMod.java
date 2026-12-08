@@ -18,7 +18,6 @@ public class NetherDepthsMod {
         ModDensityFunctions.register(modEventBus);
         ModChunkGenerators.register(modEventBus);
         ModStructureTypes.register(modEventBus);
-        ModItems.register(modEventBus);
         NeoForge.EVENT_BUS.register(NetherFloorMobSpawnHandler.class);
         NeoForge.EVENT_BUS.register(NetherFloorGlowstoneHandler.class);
         NeoForge.EVENT_BUS.register(NetherFloorBedrockFloorHandler.class);
