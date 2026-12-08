@@ -22,7 +22,12 @@ Standalone Nether worldgen and underground portal rules for NeoForge
 - **Overworld Nether portal restriction**: a vanilla Nether portal (new
   or already lit) does not work at or above Y=0 in the Overworld --
   neither lighting one nor travelling through one. Below Y=0, vanilla
-  portal behavior is unchanged.
+  portal behavior is unchanged, including a normal round trip: a
+  Nether-side return is steered (by `NetherReturnPortalHandler`) to an
+  existing or newly carved Overworld portal that stays below Y=0,
+  instead of vanilla's own natural pick (usually at or near the
+  surface), so the below-zero route never turns into an inert one-way
+  trip.
 - No travel item: a Tomb of Nether Portal book was built and playtested
   for this ticket, then dropped from scope after the Zippy playtest
   surfaced an unresolved above-ground-arrival/retrigger bug (see the

@@ -9,7 +9,10 @@ bump: minor
   (`275ad18`). No Personal End Islands dependency.
 - Overworld Nether portals (lighting a new one, or travelling through an
   existing lit one) stop working at or above Y=0; below Y=0 is
-  untouched vanilla behavior.
+  untouched vanilla behavior, including a preserved round trip -- the
+  Nether-side return is steered to an existing or newly carved
+  below-zero Overworld portal rather than vanilla's own natural
+  (usually above-ground) pick.
 
 ### Changed
 - Resource/data namespace is `netherdepths`, not `personalendislands` --
