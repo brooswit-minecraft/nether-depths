@@ -17,22 +17,23 @@ import net.minecraft.world.level.portal.DimensionTransition;
 
 /**
  * MINECRAFT-618: a reusable Overworld<->Nether travel item -- never
- * consumed on use. Reuses vanilla's own {@link Portal#getPortalDestination}
- * (the exact method a real {@code NETHER_PORTAL} block calls on entry) so
- * the destination lookup/creation, vanilla coordinate scaling, and safe
- * landing are all vanilla's own tested logic, not reimplemented here --
- * the only thing this item adds is the entry point (no portal block
- * needed) and the above-ground outbound check below.
+ * consumed on use.
  *
- * <p>Deliberately NOT routed through a real {@code NETHER_PORTAL} block
- * at all, which is what keeps this item from ever stranding its holder:
- * {@link NetherPortalRestrictionHandler} only blocks a vanilla portal
- * BLOCK from working above ground in the Overworld -- it has no bearing
- * on this item's own direct {@link net.minecraft.world.entity.Entity#changeDimension}
- * call, so a player returned from the Nether to an above-ground arrival
- * point is never left unable to go back: the book itself still works
- * from the Nether side, only a fresh Overworld->Nether attempt through
- * the vanilla portal BLOCK that landed them there would be refused.
+ * <p>Review follow-up (comment 7522113027): the first version of this
+ * item reused vanilla's own {@link Portal#getPortalDestination} for
+ * BOTH directions, including Nether->Overworld. Vanilla's own natural
+ * portal search has no idea this mod restricts an Overworld portal to
+ * below Y=0 -- it happily selects or creates one at or above Y=0 (at or
+ * near the surface is the common case), and the player then arrives
+ * somewhere {@link NetherPortalRestrictionHandler} (and this item's own
+ * {@link #isOutboundRestricted}) refuse to send them back out of: the
+ * exact "above-ground return portal that strands the player" the ticket
+ * calls out. Overworld->Nether keeps using vanilla's destination logic
+ * unmodified (no restriction applies on the Nether side); Nether-
+ * >Overworld instead goes through {@link NetherToOverworldReturnResolver},
+ * which looks for or creates a destination that stays below Y=0 -- so
+ * the return trip never lands somewhere this item (or a real portal
+ * there) can't be used from again.
  */
 public final class TombOfNetherPortalItem extends Item {
 
@@ -56,13 +57,24 @@ public final class TombOfNetherPortalItem extends Item {
             serverPlayer.displayClientMessage(Component.translatable("item.netherdepths.tomb_of_nether_portal.restricted"), true);
             return InteractionResultHolder.fail(stack);
         }
-        BlockPos pos = serverPlayer.blockPosition();
-        DimensionTransition transition = ((Portal) Blocks.NETHER_PORTAL).getPortalDestination(serverLevel, serverPlayer, pos);
+        DimensionTransition transition;
+        if (dimension == Level.NETHER) {
+            ServerLevel overworld = serverLevel.getServer().getLevel(Level.OVERWORLD);
+            if (overworld == null) {
+                serverPlayer.displayClientMessage(Component.translatable("item.netherdepths.tomb_of_nether_portal.no_destination"), true);
+                return InteractionResultHolder.fail(stack);
+            }
+            transition = NetherToOverworldReturnResolver.resolve(serverLevel, overworld, serverPlayer);
+        } else {
+            BlockPos pos = serverPlayer.blockPosition();
+            transition = ((Portal) Blocks.NETHER_PORTAL).getPortalDestination(serverLevel, serverPlayer, pos);
+        }
         if (transition == null) {
             serverPlayer.displayClientMessage(Component.translatable("item.netherdepths.tomb_of_nether_portal.no_destination"), true);
             return InteractionResultHolder.fail(stack);
         }
         serverPlayer.changeDimension(transition);
+        serverPlayer.setPortalCooldown();
         return InteractionResultHolder.success(stack);
     }
 
