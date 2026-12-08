@@ -1,0 +1,8 @@
+{
+  "generator.netherdepths.nether_floor_overworld": "Overworld (Nether Floor Preview)",
+  "generator.netherdepths.nether_floor_overworld.info": "Same as the default Overworld above Y=0. Below Y=0, stone and deepslate are replaced with Nether-style netherrack, blackstone and soul sand. The Nether and the End are untouched. Opt-in: only affects worlds created with this World Type, never existing saves.",
+  "item.netherdepths.tomb_of_nether_portal": "Tomb of Nether Portal",
+  "item.netherdepths.tomb_of_nether_portal.wrong_dimension": "The Tomb of Nether Portal only works in the Overworld or the Nether.",
+  "item.netherdepths.tomb_of_nether_portal.restricted": "A Nether portal cannot open here -- you are above the surface boundary.",
+  "item.netherdepths.tomb_of_nether_portal.no_destination": "No safe portal destination could be found."
+}
