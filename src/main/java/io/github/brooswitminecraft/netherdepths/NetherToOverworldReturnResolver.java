@@ -72,14 +72,20 @@ final class NetherToOverworldReturnResolver {
     }
 
     /**
-     * The forced landing Y for a newly carved below-boundary portal: one
-     * block below this mod's Y=0 restriction, clamped so a level with an
-     * unusually shallow min build height (not vanilla's -64, but a
-     * datapack could set one) never gets handed a Y outside its own
-     * world.
+     * The forced origin Y for a newly carved below-boundary portal.
+     * Review follow-up (PR comment 7523464293): the portal's own 3-block-
+     * tall NETHER_PORTAL interior occupies {@code origin, origin+1,
+     * origin+2} ({@link #carveBelowBoundaryPortal}'s {@code l2} loop,
+     * 0..2) -- an origin of -1 (one block below the restriction) puts
+     * that interior at Y=-1,0,1, straddling the very boundary this
+     * method exists to stay clear of. -3 is the lowest origin whose
+     * entire 3-block interior (-3,-2,-1) still sits strictly below Y=0,
+     * clamped so a level with an unusually shallow min build height
+     * (not vanilla's -64, but a datapack could set one) never gets
+     * handed a Y outside its own world.
      */
     public static int forcedBelowBoundaryY(int minBuildHeight) {
-        return Math.max(minBuildHeight + 1, -1);
+        return Math.max(minBuildHeight + 1, -3);
     }
 
     /**
