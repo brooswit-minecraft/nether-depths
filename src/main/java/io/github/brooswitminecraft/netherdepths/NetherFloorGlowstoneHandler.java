@@ -234,7 +234,23 @@ public final class NetherFloorGlowstoneHandler {
      * reuse this exact same guard for route (2) -- one definition of
      * "what's a safe glowstone write" for both routes.
      */
-    static WorldGenLevel seamGuardedLevel(WorldGenLevel level) {
+    public static WorldGenLevel seamGuardedLevel(WorldGenLevel level) {
+        return seamGuardedLevel(level, NetherFloorOverworldPreset.bandBoundsFor(level.getMinBuildHeight()));
+    }
+
+    /**
+     * MINECRAFT-632 (John's follow-up, comment 58136): same guard as
+     * {@link #seamGuardedLevel(WorldGenLevel)}, but taking the active
+     * seam's {@code (lowerY, upperY)} bounds explicitly instead of
+     * re-deriving them from {@code level.getMinBuildHeight()} with the
+     * ticket's default 64-block depth -- needed by
+     * {@code ChunkGeneratorDecorationGuardMixin}'s route-2 guard for the
+     * new, Mixin-wired overlay, whose configured band depth
+     * ({@link NetherFloorOverlayConfig#depth()}) is not always the
+     * default. {@link #seamGuardedLevel(WorldGenLevel)} is unchanged in
+     * behavior -- it just supplies its own default-depth bounds to this.
+     */
+    public static WorldGenLevel seamGuardedLevel(WorldGenLevel level, NetherFloorOverworldPreset.Bounds bounds) {
         return interceptingProxy(WorldGenLevel.class, level, "setBlock", args -> {
             // MINECRAFT-612 review follow-up (John, comment 57551): checked
             // in this exact order deliberately -- state.is(GLOWSTONE) is a
@@ -251,7 +267,9 @@ public final class NetherFloorGlowstoneHandler {
             if (!state.is(Blocks.GLOWSTONE)) {
                 return false;
             }
-            double seam = NetherFloorOverworldPreset.seamHeight(level, pos.getX(), pos.getZ());
+            double seam = NetherFloorOverworldPreset.seamHeight(
+                    ((net.minecraft.server.level.ServerChunkCache) level.getChunkSource()).randomState(),
+                    pos.getX(), pos.getZ(), bounds);
             return shouldRejectWrite(true, pos.getY(), seam);
         });
     }

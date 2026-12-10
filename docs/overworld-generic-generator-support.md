@@ -1,5 +1,20 @@
 # Generic Overworld generator support (MINECRAFT-632)
 
+> **Superseded (this revision):** review 58135 (CHANGES_REQUESTED) rejected
+> the delegate-codec/JSON-swap approach documented below as "the"
+> compatibility path -- it still required picking/editing a specific
+> dimension JSON, not overlaying onto an operator's own already-selected,
+> completely untouched generator. John's follow-up (comment 58136)
+> authorized a minimal Mixin instead; see `changelog.d/MINECRAFT-632.md`
+> and the new `NetherFloorOverlayConfig`/`NetherFloorOverlayRegistry`/
+> `NetherFloorOverlayTerrain`/`NetherFloorOverlayBiomes`/
+> `io.github.brooswitminecraft.netherdepths.mixin` classes for the actual
+> shipped mechanism. Everything below this notice describes the PRIOR,
+> now-superseded revision -- kept for history (the demo preset and
+> delegate-codec machinery it describes are still present and unmodified,
+> for backward compatibility with any save already using them), not as a
+> description of the current compatibility story.
+
 Follow-up to MINECRAFT-618: the Nether floor must not be exclusive to the
 one opt-in `netherdepths:nether_floor_overworld` world preset
 (`NetherFloorOverworldPreset`, MINECRAFT-601/608/612). This slice decouples

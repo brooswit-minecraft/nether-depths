@@ -169,7 +169,8 @@ public final class NetherFloorOverworldPreset {
      */
     public static boolean isGenericNetherFloorBiomeSource(ServerLevel level) {
         return level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD)
-                && level.getChunkSource().getGenerator().getBiomeSource() instanceof NetherFloorBiomeSource;
+                && level.getChunkSource().getGenerator().getBiomeSource() instanceof NetherFloorBiomeSource biomeSource
+                && !NetherFloorNetherClimate.isDisabled(biomeSource);
     }
 
     /**
@@ -179,7 +180,40 @@ public final class NetherFloorOverworldPreset {
      * behavior change) of the original check.
      */
     public static boolean isNetherFloorActive(ServerLevel level) {
-        return isNetherFloorOverworld(level) || isGenericNetherFloorBiomeSource(level);
+        return isNetherFloorOverworld(level) || isGenericNetherFloorBiomeSource(level) || isGenericOverlayActive(level);
+    }
+
+    /**
+     * MINECRAFT-632 (John's follow-up, comment 58136): true iff {@code level}
+     * has a currently-valid, Mixin-wired Nether-floor OVERLAY registered for
+     * it ({@link NetherFloorOverlayRegistry}) -- the actual "overlay the
+     * selected generator" mechanism, as opposed to {@link #isGenericNetherFloorBiomeSource}'s
+     * "the installed biome source happens to be ours" check. Folded into
+     * {@link #isNetherFloorActive} so every existing seam-relative handler
+     * (bedrock sealing, glowstone, mob spawns, zombification, climate
+     * priming) picks up the new overlay mechanism for free, with no changes
+     * of their own.
+     */
+    public static boolean isGenericOverlayActive(ServerLevel level) {
+        return NetherFloorOverlayRegistry.isActiveFor(level.getChunkSource().getGenerator());
+    }
+
+    /**
+     * MINECRAFT-632 review (CHANGES_REQUESTED 58135, point 2): the fail-safe
+     * replacement for the old "warn and continue" behavior. True iff
+     * {@code [lowerY, upperY)} is both a valid ordering ({@link #isValidBoundary})
+     * AND actually fits inside the active dimension's own real build-height
+     * range -- the single check {@link NetherFloorOverlayRegistry#onLevelLoad}
+     * and {@link NetherFloorNetherClimate#warnIfMinYMismatched} both use to
+     * decide "apply the overlay/seam" vs. "disable it for this dimension
+     * and log loudly, once" rather than ever applying a divergent or
+     * out-of-bounds seam. Pure and engine-free -- see {@code NetherFloorFailSafeBoundsTest}.
+     */
+    public static boolean isSafeOverlayBand(int levelMinBuildHeight, int levelHeight, double lowerY, double upperY, double depth) {
+        return Double.isFinite(depth) && depth > 0.0
+                && isValidBoundary(lowerY, upperY)
+                && lowerY >= levelMinBuildHeight
+                && upperY <= (double) levelMinBuildHeight + levelHeight;
     }
 
     /**

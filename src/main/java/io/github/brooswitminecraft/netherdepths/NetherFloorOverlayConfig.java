@@ -1,0 +1,117 @@
+package io.github.brooswitminecraft.netherdepths;
+
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.common.ModConfigSpec;
+
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * MINECRAFT-632 (John's follow-up, comment 58136): the opt-in surface for
+ * the actual Nether-floor OVERLAY -- a Mixin-based mechanism
+ * ({@link NetherFloorOverlayRegistry}, wired by the two mixins in
+ * {@code io.github.brooswitminecraft.netherdepths.mixin}) that leaves an
+ * operator's own already-selected generator/settings/biome source
+ * completely untouched above a configurable bottom band, instead of the
+ * rejected "swap in a dimension JSON/World Type" approach
+ * ({@link NetherFloorOverworldPreset}/{@link NetherFloorBiomeSource}, kept
+ * unmodified for backward compatibility -- see class Javadocs there).
+ *
+ * <p>Since this mechanism no longer requires picking a specific World
+ * Type/dimension JSON to opt in, the opt-in surface itself has to move: a
+ * server operator now explicitly lists which dimension(s) the overlay
+ * applies to ({@link #ENABLED_DIMENSIONS}, default empty -- opt-in, never
+ * automatic for an ordinary vanilla world that never asked for this) and a
+ * single band {@link #DEPTH} (default {@link NetherFloorOverworldPreset#DEFAULT_DEPTH},
+ * 64) applied uniformly to every listed dimension. {@link NetherFloorOverlayRegistry#onLevelLoad}
+ * additionally hard-restricts activation to {@code minecraft:overworld}
+ * regardless of what this list contains (per John's own scope decision --
+ * "Scope this STRICTLY to: dimensions that are minecraft:overworld"), so a
+ * mistyped or forward-looking entry for some other dimension can never
+ * accidentally activate anything there; it is simply ignored.
+ */
+public final class NetherFloorOverlayConfig {
+
+    public static final ModConfigSpec SPEC;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> ENABLED_DIMENSIONS;
+    public static final ModConfigSpec.DoubleValue DEPTH;
+
+    static {
+        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+        ENABLED_DIMENSIONS = builder
+                .comment("Dimension IDs (e.g. \"minecraft:overworld\") the Nether-floor overlay applies to. "
+                        + "Empty by default -- this is opt-in. The overlay never replaces, forks, or requires "
+                        + "picking a specific World Type/dimension JSON/generator: it leaves whatever generator, "
+                        + "settings and biome source the operator already selected completely untouched above the "
+                        + "configured band. Only \"minecraft:overworld\" is actually honored in this release; any "
+                        + "other entry is accepted by this config (future-proofing the list shape) but ignored.")
+                .defineListAllowEmpty("netherFloorOverlayDimensions", List.of(), NetherFloorOverlayConfig::isValidDimensionId);
+        DEPTH = builder
+                .comment("Thickness (in blocks) of the opt-in Nether-floor overlay's bottom band, applied to every "
+                        + "dimension listed in netherFloorOverlayDimensions. Must be strictly positive and must fit "
+                        + "within the active dimension's own real height, or the overlay disables itself for that "
+                        + "dimension (logged once) rather than applying a divergent/invalid band. Default: 64.")
+                .defineInRange("netherFloorOverlayDepth", NetherFloorOverworldPreset.DEFAULT_DEPTH, 1.0, 4064.0);
+        SPEC = builder.build();
+    }
+
+    private NetherFloorOverlayConfig() {
+    }
+
+    private static boolean isValidDimensionId(Object value) {
+        return value instanceof String s && ResourceLocation.tryParse(s) != null;
+    }
+
+    /** The live set of dimension IDs listed in {@link #ENABLED_DIMENSIONS}, as parsed {@link ResourceLocation}s. */
+    private static Set<ResourceLocation> enabledDimensionIds() {
+        return parseDimensionIds(ENABLED_DIMENSIONS.get());
+    }
+
+    /**
+     * The pure parsing half of {@link #enabledDimensionIds()} -- given an
+     * already-resolved list of raw strings (rather than reading
+     * {@link #ENABLED_DIMENSIONS}'s own {@code ConfigValue#get()}, which
+     * throws {@link IllegalStateException} until the backing config is
+     * actually loaded, same limitation as {@link NetherFloorBoundaryConfig}'s
+     * own {@code ModConfigSpec} fields), parses each into a
+     * {@link ResourceLocation}, silently dropping anything unparseable
+     * (the config's own element validator already rejects those at
+     * load/edit time -- this is just defensive). No engine/registry
+     * dependency at all, so this is unit-testable directly -- see
+     * {@code NetherFloorFailSafeBoundsTest}.
+     */
+    public static Set<ResourceLocation> parseDimensionIds(List<? extends String> rawIds) {
+        return rawIds.stream()
+                .map(ResourceLocation::tryParse)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * True iff {@code dimension} is listed in {@link #ENABLED_DIMENSIONS}.
+     * Does NOT by itself restrict to {@code minecraft:overworld} -- see
+     * {@link NetherFloorOverlayRegistry#onLevelLoad} for that additional,
+     * hard-coded restriction.
+     */
+    public static boolean isDimensionListed(ResourceKey<Level> dimension) {
+        return isDimensionListed(enabledDimensionIds(), dimension);
+    }
+
+    /**
+     * The pure membership check {@link #isDimensionListed(ResourceKey)}
+     * delegates to, given an already-resolved set of enabled IDs -- see
+     * {@link #parseDimensionIds} for why this overload, not the live-config
+     * one, is what {@code NetherFloorFailSafeBoundsTest} actually exercises.
+     */
+    public static boolean isDimensionListed(Set<ResourceLocation> enabledIds, ResourceKey<Level> dimension) {
+        return enabledIds.contains(dimension.location());
+    }
+
+    /** The live, configured band depth -- see {@link #DEPTH}. */
+    public static double depth() {
+        return DEPTH.get();
+    }
+}

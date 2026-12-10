@@ -211,7 +211,10 @@ public final class NetherFloorBiomeSource extends BiomeSource {
 
     @Override
     public Holder<Biome> getNoiseBiome(int x, int y, int z, Climate.Sampler sampler) {
-        boolean belowSeam = isBelowSeam(sampler, x, y, z, minY, depth);
+        // MINECRAFT-632 review (CHANGES_REQUESTED 58135, point 2): a disabled instance
+        // (min_y mismatch -- see NetherFloorNetherClimate#validateMinY) never applies the
+        // below-seam branch at all, rather than applying a divergent seam.
+        boolean belowSeam = !NetherFloorNetherClimate.isDisabled(this) && isBelowSeam(sampler, x, y, z, minY, depth);
         if (!belowSeam) {
             // MINECRAFT-632 (comment 58105): delegate wholesale to the arbitrary
             // configured BiomeSource above the seam -- it does its own climate

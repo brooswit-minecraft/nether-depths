@@ -13,6 +13,7 @@ public class NetherDepthsMod {
 
     public NetherDepthsMod(IEventBus modEventBus, ModContainer modContainer) {
         modContainer.registerConfig(ModConfig.Type.SERVER, NetherFloorBoundaryConfig.SPEC);
+        modContainer.registerConfig(ModConfig.Type.SERVER, NetherFloorOverlayConfig.SPEC);
         ModAttachments.register(modEventBus);
         ModBiomeSources.register(modEventBus);
         ModDensityFunctions.register(modEventBus);
@@ -23,6 +24,7 @@ public class NetherDepthsMod {
         NeoForge.EVENT_BUS.register(NetherFloorBedrockFloorHandler.class);
         NeoForge.EVENT_BUS.register(NetherFloorZombificationHandler.class);
         NeoForge.EVENT_BUS.register(NetherFloorNetherClimate.class);
+        NeoForge.EVENT_BUS.register(NetherFloorOverlayRegistry.class);
         NeoForge.EVENT_BUS.register(NetherPortalRestrictionHandler.class);
         NeoForge.EVENT_BUS.register(NetherReturnPortalHandler.class);
     }
