@@ -1,7 +1,10 @@
 package io.github.brooswitminecraft.netherdepths;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -71,6 +74,30 @@ public final class NetherFloorOverlayTerrain {
      * {@code @Inject} glue on {@code fillFromNoise}'s return value, strictly
      * after vanilla's own noise fill for this chunk has already completed
      * (see that mixin's Javadoc for why that ordering is guaranteed).
+     *
+     * <p>Review 58147 (CHANGES_REQUESTED): below the seam this used to
+     * overwrite every block unconditionally, discarding whatever real
+     * fill vanilla's own generator already placed there. Per the same
+     * Deep Dark precedence required on the biome side
+     * ({@link NetherFloorOverlayBiomes#resolve}), a block must be left
+     * alone wherever its own column/quart-cell is already Deep Dark.
+     * That is checked here via {@code chunk.getNoiseBiome} rather than by
+     * re-deriving the original resolver's own decision: {@code chunk}'s
+     * biome storage is guaranteed already filled by the time this method
+     * runs, because vanilla's own {@code ChunkStatus} registration orders
+     * {@code BIOMES} strictly before {@code NOISE}
+     * ({@code NOISE = register("noise", BIOMES, ...)}), and
+     * {@code ChunkStatusTasks#generateBiomes}/{@code generateNoise} invoke
+     * {@code NoiseBasedChunkGenerator#createBiomes}/{@code #fillFromNoise}
+     * (this method's own caller) in exactly that same order for a given
+     * chunk -- confirmed directly against this project's own decompiled
+     * {@code ChunkStatus}/{@code ChunkStatusTasks}/{@code NoiseBasedChunkGenerator}
+     * sources for Minecraft 1.21.1 (NeoForge 21.1.250). So by the time
+     * this runs, {@code chunk}'s own biome storage already reflects
+     * {@link NetherFloorOverlayBiomes}'s Deep-Dark-preserving decision for
+     * this exact chunk, and reading it back via {@code getNoiseBiome} is
+     * both correct and far cheaper than re-sampling the original resolver
+     * a second time per block.
      */
     public static void applyOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
         ChunkPos chunkPos = chunk.getPos();
@@ -84,11 +111,29 @@ public final class NetherFloorOverlayTerrain {
                 double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
                 for (int y = minBuildHeight; y < seamFloor; y++) {
+                    Holder<Biome> biomeAtBlock = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
+                    if (shouldPreserveOriginal(biomeAtBlock)) {
+                        continue;
+                    }
                     BlockState state = blockStateAt(netherFinalDensity, x, y, z, entry.bounds().lowerY());
                     chunk.setBlockState(pos.set(x, y, z), state, false);
                 }
             }
         }
+    }
+
+    /**
+     * Pure Deep-Dark-precedence check for the terrain side, isolated from
+     * {@code ChunkAccess} so it is directly unit-testable with a fake
+     * {@link Holder} the same way {@link NetherFloorOverlayBiomes#selectBelowSeamBiome}
+     * is: {@code true} means "leave this block exactly as vanilla's own
+     * fill already left it" (i.e. do not overwrite with Netherrack/air).
+     * Delegates to {@link NetherFloorOverlayBiomes#isDeepDark} so biome
+     * and terrain never drift onto two independently-written Deep Dark
+     * checks.
+     */
+    static boolean shouldPreserveOriginal(Holder<Biome> biomeAtBlock) {
+        return NetherFloorOverlayBiomes.isDeepDark(biomeAtBlock);
     }
 
     /**
