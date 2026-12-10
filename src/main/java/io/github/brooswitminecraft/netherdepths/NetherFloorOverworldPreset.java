@@ -121,6 +121,14 @@ public final class NetherFloorOverworldPreset {
     public static final double DEFAULT_LOWER_Y = -64.0;
     /** Default upper Y bound of the seam's fluctuation range -- John's original Y=0 midpoint. */
     public static final double DEFAULT_UPPER_Y = 0.0;
+    /**
+     * MINECRAFT-632 review (comment 58094/58116): the ticket's default band
+     * depth -- {@code DEFAULT_UPPER_Y - DEFAULT_LOWER_Y}, i.e. exactly the
+     * existing preset's own 64-block range -- now an explicit, configurable
+     * value ({@link NetherFloorBiomeSource}'s own {@code depth} JSON field)
+     * rather than a width baked unconditionally into {@link #genericBandBounds}.
+     */
+    public static final double DEFAULT_DEPTH = DEFAULT_UPPER_Y - DEFAULT_LOWER_Y;
 
     private NetherFloorOverworldPreset() {
     }
@@ -225,32 +233,77 @@ public final class NetherFloorOverworldPreset {
     }
 
     /**
-     * MINECRAFT-632: the generalized {@code [minY, minY + 64)} band the
-     * ticket requires, derived purely from the active dimension's own
-     * actual {@code minY} -- never a hardcoded constant. Pure and
-     * engine-free -- see {@code NetherFloorGenericBandTest} for coverage at
-     * both this preset's own default floor (-64) and a deeper dimension's
-     * (-128, the ticket's own example).
+     * MINECRAFT-632, generalized by the review follow-up to take an
+     * explicit {@code depth} rather than a hardcoded 64: the
+     * {@code [minY, minY + depth)} band the ticket requires, derived
+     * purely from the active dimension's own actual {@code minY} and a
+     * caller-supplied band thickness -- never a hardcoded constant. Pure
+     * and engine-free -- see {@code NetherFloorGenericBandTest} for
+     * coverage at this preset's own default floor (-64), a deeper
+     * dimension's (-128, the ticket's own example), the default 64-block
+     * depth, and a non-default, non-64-aligned depth (65, per review).
      */
+    public static Bounds genericBandBounds(int minY, double depth) {
+        return new Bounds(minY, minY + depth);
+    }
+
+    /** Overload using the ticket's default 64-block depth -- see {@link #genericBandBounds(int, double)}. */
     public static Bounds genericBandBounds(int minY) {
-        return new Bounds(minY, minY + 64.0);
+        return genericBandBounds(minY, DEFAULT_DEPTH);
     }
 
     /**
      * MINECRAFT-632: resolves the seam's actual (lowerY, upperY) bounds for
-     * a dimension whose own build-height floor is {@code minY} -- reusing
+     * a dimension whose own build-height floor is {@code minY} and whose
+     * configured band thickness is {@code depth} -- reusing
      * {@link NetherFloorBoundaryConfig}'s live, user-configurable range
-     * when {@code minY} is this preset's own default floor ({@link
+     * when {@code minY} is this preset's own default floor AND
+     * {@code depth} is the ticket's own default ({@link
      * #usesConfiguredBounds}, which both the existing preset and a generic
-     * dimension sharing vanilla's default -64 floor satisfy), and
-     * {@link #genericBandBounds} otherwise. This is what lets {@link
+     * dimension sharing vanilla's default -64 floor and the default depth
+     * satisfy), and {@link #genericBandBounds(int, double)} otherwise.
+     * Reusing the configured range only when BOTH conditions hold avoids
+     * silently ignoring a server operator's explicit non-default
+     * {@code depth} just because {@code minY} happens to be -64 -- a
+     * review follow-up (comment 58116: "test both the default depth and a
+     * non-default, non-64-aligned depth"). This is what lets {@link
      * #seamHeight(ServerLevel, int, int)}/{@link #seamHeight(WorldGenLevel, int, int)}
      * and {@link NetherFloorBiomeSource#isBelowSeam} track the active
-     * dimension's own floor instead of a value baked in for one specific
-     * preset.
+     * dimension's own floor and configured depth instead of a value baked
+     * in for one specific preset.
      */
+    public static Bounds bandBoundsFor(int minY, double depth) {
+        return usesConfiguredBounds(minY) && depth == DEFAULT_DEPTH
+                ? NetherFloorBoundaryConfig.currentBounds()
+                : genericBandBounds(minY, depth);
+    }
+
+    /** Overload using the ticket's default 64-block depth -- see {@link #bandBoundsFor(int, double)}. */
     public static Bounds bandBoundsFor(int minY) {
-        return usesConfiguredBounds(minY) ? NetherFloorBoundaryConfig.currentBounds() : genericBandBounds(minY);
+        return bandBoundsFor(minY, DEFAULT_DEPTH);
+    }
+
+    /**
+     * MINECRAFT-632 review (comment 58094): single source-of-truth check
+     * between {@link NetherFloorBiomeSource}'s own decoded {@code min_y}
+     * JSON field and the active level's real {@code getMinBuildHeight()}
+     * -- these must never be allowed to silently disagree, since every
+     * seam-relative system that reads the level directly ({@link
+     * #seamHeight(ServerLevel, int, int)}, {@link #seamHeight(WorldGenLevel, int, int)})
+     * uses the LEVEL's {@code minY}, while {@link NetherFloorBiomeSource#getNoiseBiome}
+     * (which never receives the level -- see that class's Javadoc) uses its
+     * OWN decoded {@code min_y}; a mismatch there would silently split
+     * terrain and biomes at two different seams. Pure and engine-free (no
+     * {@code ServerLevel} dependency at all) so it is unit-testable
+     * directly against injected ints -- see
+     * {@code NetherFloorGenericBandTest}; the real wiring that calls this
+     * against production data lives in
+     * {@code NetherFloorNetherClimate#prime}, the one call site that
+     * already has both a real {@code ServerLevel} and its real
+     * {@code NetherFloorBiomeSource} instance at once.
+     */
+    public static boolean minYMatchesLevel(int biomeSourceMinY, int levelMinBuildHeight) {
+        return biomeSourceMinY == levelMinBuildHeight;
     }
 
     /**

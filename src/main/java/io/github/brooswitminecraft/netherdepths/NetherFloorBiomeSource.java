@@ -85,43 +85,98 @@ import java.util.stream.Stream;
  * already uses). It defaults to {@link NetherFloorOverworldPreset#DEFAULT_LOWER_Y}
  * (-64) so the existing preset's own {@code nether_floor_overworld.json}
  * entry, which never set this field, decodes identically to before --
- * zero behavior change. {@link #isBelowSeam} passes {@link #minY} into
- * {@link NetherFloorOverworldPreset#bandBoundsFor}, which resolves to the
- * exact same {@link NetherFloorBoundaryConfig#currentBounds()} this class
- * used unconditionally pre-632 whenever {@code minY} is -64, and to the
- * generalized {@code [minY, minY + 64)} band otherwise -- e.g. for a
- * generic dimension at a different floor.
+ * zero behavior change. {@link #isBelowSeam} passes {@link #minY} and
+ * {@link #depth} into {@link NetherFloorOverworldPreset#bandBoundsFor},
+ * which resolves to the exact same {@link NetherFloorBoundaryConfig#currentBounds()}
+ * this class used unconditionally pre-632 whenever {@code minY} is -64 and
+ * {@code depth} is the default 64, and to the generalized
+ * {@code [minY, minY + depth)} band otherwise -- e.g. for a generic
+ * dimension at a different floor, or a non-default band thickness.
+ * {@link NetherFloorOverworldPreset#minYMatchesLevel} is the single
+ * source-of-truth reconciliation this field needs against the active
+ * level's own real {@code getMinBuildHeight()} -- see
+ * {@link NetherFloorNetherClimate#prime} (the one real call site that has
+ * both this biome source instance and the real {@code ServerLevel} at
+ * once) for where that check actually runs against production data.
+ *
+ * <p><b>MINECRAFT-632 review (comment 58105) -- the delegate side is now a
+ * genuine, arbitrary {@link BiomeSource}, not hardcoded to
+ * {@link MultiNoiseBiomeSourceParameterList}:</b> {@link #overworldPreset}
+ * decodes via {@link BiomeSource#CODEC} -- the exact same registry-dispatch
+ * codec vanilla's own {@code minecraft:noise} generator type uses for ITS
+ * {@code biome_source} field -- so the "above the seam" side can be wired
+ * to literally any registered {@link BiomeSource} implementation (vanilla's
+ * own {@code minecraft:multi_noise}/{@code minecraft:the_end}/{@code
+ * minecraft:fixed}, or a third party's own registered biome source type),
+ * not only vanilla's named Overworld/Nether multi-noise presets. Above the
+ * seam, {@link #getNoiseBiome} now delegates to that {@code BiomeSource}'s
+ * own {@code getNoiseBiome} wholesale (letting it do its own climate
+ * sampling however it wants) instead of reaching into a
+ * {@code MultiNoiseBiomeSourceParameterList}'s parameters directly -- this
+ * is what actually fixes the composability gap: a server operator can now
+ * point {@code overworld_preset} at an arbitrary already-selected generator's
+ * own biome source entry (see {@code docs/overworld-generic-generator-support.md}),
+ * not just at a hand-picked vanilla preset name. The {@code nether_preset}
+ * side stays a {@link MultiNoiseBiomeSourceParameterList} -- below the seam
+ * this class still wants direct {@code Climate.ParameterList} access (to
+ * classify against the real Nether-native sampler built by
+ * {@link NetherFloorNetherClimate}), and the reviewer's complaint was
+ * specifically about composing with an arbitrary REAL-WORLD biome source
+ * above the seam, not about the Nether side.
  */
 public final class NetherFloorBiomeSource extends BiomeSource {
 
     public static final MapCodec<NetherFloorBiomeSource> CODEC = RecordCodecBuilder.mapCodec(
             instance -> instance.group(
-                            MultiNoiseBiomeSourceParameterList.CODEC.fieldOf("overworld_preset")
+                            BiomeSource.CODEC.fieldOf("overworld_preset")
                                     .forGetter(source -> source.overworldPreset),
                             MultiNoiseBiomeSourceParameterList.CODEC.fieldOf("nether_preset")
                                     .forGetter(source -> source.netherPreset),
                             com.mojang.serialization.Codec.INT
                                     .optionalFieldOf("min_y", (int) NetherFloorOverworldPreset.DEFAULT_LOWER_Y)
-                                    .forGetter(source -> source.minY))
+                                    .forGetter(source -> source.minY),
+                            com.mojang.serialization.Codec.DOUBLE
+                                    .optionalFieldOf("depth", NetherFloorOverworldPreset.DEFAULT_DEPTH)
+                                    .forGetter(source -> source.depth))
                     .apply(instance, NetherFloorBiomeSource::new));
 
-    private final Holder<MultiNoiseBiomeSourceParameterList> overworldPreset;
+    private final BiomeSource overworldPreset;
     private final Holder<MultiNoiseBiomeSourceParameterList> netherPreset;
     private final int minY;
+    private final double depth;
 
     public NetherFloorBiomeSource(
-            Holder<MultiNoiseBiomeSourceParameterList> overworldPreset,
+            BiomeSource overworldPreset,
             Holder<MultiNoiseBiomeSourceParameterList> netherPreset) {
-        this(overworldPreset, netherPreset, (int) NetherFloorOverworldPreset.DEFAULT_LOWER_Y);
+        this(overworldPreset, netherPreset, (int) NetherFloorOverworldPreset.DEFAULT_LOWER_Y, NetherFloorOverworldPreset.DEFAULT_DEPTH);
     }
 
     public NetherFloorBiomeSource(
-            Holder<MultiNoiseBiomeSourceParameterList> overworldPreset,
+            BiomeSource overworldPreset,
             Holder<MultiNoiseBiomeSourceParameterList> netherPreset,
             int minY) {
+        this(overworldPreset, netherPreset, minY, NetherFloorOverworldPreset.DEFAULT_DEPTH);
+    }
+
+    public NetherFloorBiomeSource(
+            BiomeSource overworldPreset,
+            Holder<MultiNoiseBiomeSourceParameterList> netherPreset,
+            int minY,
+            double depth) {
         this.overworldPreset = overworldPreset;
         this.netherPreset = netherPreset;
         this.minY = minY;
+        this.depth = depth;
+    }
+
+    /** This biome source's own decoded {@code min_y} -- see class Javadoc on reconciling this against a real level's {@code getMinBuildHeight()}. */
+    public int minY() {
+        return minY;
+    }
+
+    /** This biome source's own decoded band {@code depth} (default 64). */
+    public double depth() {
+        return depth;
     }
 
     @Override
@@ -132,7 +187,7 @@ public final class NetherFloorBiomeSource extends BiomeSource {
     @Override
     protected Stream<Holder<Biome>> collectPossibleBiomes() {
         return Stream.concat(
-                overworldPreset.value().parameters().values().stream().map(Pair::getSecond),
+                overworldPreset.possibleBiomes().stream(),
                 netherPreset.value().parameters().values().stream().map(Pair::getSecond));
     }
 
@@ -145,22 +200,26 @@ public final class NetherFloorBiomeSource extends BiomeSource {
      * {@code nether_floor_overworld.json}'s {@code final_density} uses, not
      * an independently-seeded approximation of it.
      */
-    public static boolean isBelowSeam(Climate.Sampler sampler, int quartX, int quartY, int quartZ, int minY) {
+    public static boolean isBelowSeam(Climate.Sampler sampler, int quartX, int quartY, int quartZ, int minY, double depth) {
         int blockX = QuartPos.toBlock(quartX);
         int blockZ = QuartPos.toBlock(quartZ);
         double continentalness = sampler.continentalness()
                 .compute(new DensityFunction.SinglePointContext(blockX, 0, blockZ));
-        NetherFloorOverworldPreset.Bounds bounds = NetherFloorOverworldPreset.bandBoundsFor(minY);
+        NetherFloorOverworldPreset.Bounds bounds = NetherFloorOverworldPreset.bandBoundsFor(minY, depth);
         return NetherFloorOverworldPreset.isBelowSeamGivenContinentalness(continentalness, quartY, bounds.lowerY(), bounds.upperY());
     }
 
     @Override
     public Holder<Biome> getNoiseBiome(int x, int y, int z, Climate.Sampler sampler) {
-        boolean belowSeam = isBelowSeam(sampler, x, y, z, minY);
-        Climate.Sampler samplingSampler = NetherFloorNetherClimate.nativeOrFallback(this, belowSeam, sampler);
+        boolean belowSeam = isBelowSeam(sampler, x, y, z, minY, depth);
+        if (!belowSeam) {
+            // MINECRAFT-632 (comment 58105): delegate wholesale to the arbitrary
+            // configured BiomeSource above the seam -- it does its own climate
+            // sampling however it wants, exactly as if it were installed directly.
+            return overworldPreset.getNoiseBiome(x, y, z, sampler);
+        }
+        Climate.Sampler samplingSampler = NetherFloorNetherClimate.nativeOrFallback(this, true, sampler);
         Climate.TargetPoint point = samplingSampler.sample(x, y, z);
-        Climate.ParameterList<Holder<Biome>> parameters =
-                belowSeam ? netherPreset.value().parameters() : overworldPreset.value().parameters();
-        return parameters.findValue(point);
+        return netherPreset.value().parameters().findValue(point);
     }
 }

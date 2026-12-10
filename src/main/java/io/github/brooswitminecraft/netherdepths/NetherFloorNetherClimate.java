@@ -117,6 +117,9 @@ public final class NetherFloorNetherClimate {
 
     private static final Map<NetherFloorBiomeSource, Climate.Sampler> NETHER_SAMPLER_BY_BIOME_SOURCE = new ConcurrentHashMap<>();
     private static volatile boolean loggedMissingPrime = false;
+    /** MINECRAFT-632: latches the min_y-mismatch warning to once per offending instance, not once per prime() call. */
+    private static final java.util.Set<NetherFloorBiomeSource> WARNED_MIN_Y_MISMATCH =
+            java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     private NetherFloorNetherClimate() {
     }
@@ -157,7 +160,33 @@ public final class NetherFloorNetherClimate {
         if (biomeSource == null) {
             return;
         }
+        warnIfMinYMismatched(level, biomeSource);
         NETHER_SAMPLER_BY_BIOME_SOURCE.computeIfAbsent(biomeSource, ignored -> buildForSeed(level.registryAccess(), level.getSeed()));
+    }
+
+    /**
+     * MINECRAFT-632 review (comment 58094): the one real production call
+     * site that has both {@code level}'s own real {@code getMinBuildHeight()}
+     * and {@code biomeSource}'s own decoded {@code min_y} JSON field at
+     * once -- reconciles them against
+     * {@link NetherFloorOverworldPreset#minYMatchesLevel} rather than
+     * silently letting the two sources of truth disagree. Logged once per
+     * mismatched biome source instance (same latch-style convention as
+     * {@link NetherFloorBoundaryConfig#WARNED_INVALID}), not thrown, since a
+     * mismatch is a datapack authoring mistake to surface loudly, not a
+     * reason to crash an otherwise-loadable world.
+     */
+    private static void warnIfMinYMismatched(ServerLevel level, NetherFloorBiomeSource biomeSource) {
+        int levelMinY = level.getMinBuildHeight();
+        if (!NetherFloorOverworldPreset.minYMatchesLevel(biomeSource.minY(), levelMinY)
+                && WARNED_MIN_Y_MISMATCH.add(biomeSource)) {
+            LOGGER.warn(
+                    "netherdepths: MINECRAFT-632: NetherFloorBiomeSource's own \"min_y\" ({}) does not match "
+                            + "its level's real getMinBuildHeight() ({}) for dimension {} -- the biome-selection "
+                            + "seam and the terrain/handler seam will disagree. Fix the datapack's biome_source "
+                            + "\"min_y\" field (or the dimension's noise \"min_y\") so they match.",
+                    biomeSource.minY(), levelMinY, level.dimension().location());
+        }
     }
 
     /**

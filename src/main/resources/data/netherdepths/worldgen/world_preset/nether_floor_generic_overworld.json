@@ -6,9 +6,10 @@
         "type": "minecraft:noise",
         "biome_source": {
           "type": "netherdepths:nether_floor_biome_source",
-          "overworld_preset": "minecraft:overworld",
+          "overworld_preset": { "type": "minecraft:multi_noise", "preset": "minecraft:overworld" },
           "nether_preset": "minecraft:nether",
-          "min_y": -64
+          "min_y": -64,
+          "depth": 64
         },
         "settings": "netherdepths:nether_floor_overworld"
       }
