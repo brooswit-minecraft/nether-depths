@@ -217,13 +217,90 @@ public final class NetherFloorOverworldPreset {
     }
 
     /**
+     * MINECRAFT-632 review follow-up (John's comment 58151): the single
+     * validated source of truth every LIVE caller (one holding an actual
+     * {@code ServerLevel}/{@code WorldGenLevel} at runtime, as opposed to
+     * generation-time code that already has its own resolved {@code Entry}
+     * or decoded config in hand) must resolve its seam bounds from, instead
+     * of ever re-deriving them via {@code bandBoundsFor(level.getMinBuildHeight())}
+     * -- which silently assumes the ticket's own default 64-block depth
+     * regardless of what is actually active for this level. Encodes exactly
+     * three cases, checked in this order:
+     * <ol>
+     * <li>{@link #isNetherFloorOverworld}: the original preset's own
+     * dimension. Its minY/depth are always -64/64 by construction, so
+     * {@link #bandBoundsFor(int)} (equivalently {@link NetherFloorBoundaryConfig#currentBounds()}
+     * here) is already correct and must stay exactly as it is -- no
+     * behavior change for this legacy case.</li>
+     * <li>{@link NetherFloorOverlayRegistry#activeFor}: the new,
+     * Mixin-wired generic overlay is active for this level's generator.
+     * Its cached {@link NetherFloorOverlayRegistry.Entry#bounds()} is the
+     * EXACT same validated bounds (including its real configured depth)
+     * {@code NoiseBasedChunkGeneratorOverlayMixin} already uses for
+     * generation -- reused directly, never re-derived via a default-depth
+     * path.</li>
+     * <li>Otherwise (nothing active for this level at all): falls back to
+     * {@link #bandBoundsFor(int)} at the level's own {@code minY} -- the
+     * same bounds a live call would have resolved before this fix. Every
+     * caller already gates on {@link #isNetherFloorActive}/{@link #isActiveBelowZero}
+     * before treating the result as meaningful, so an inexact fallback
+     * bound here changes nothing observable: it is only ever consulted
+     * when the caller is about to no-op anyway.</li>
+     * </ol>
+     */
+    public static Bounds liveBoundsFor(ServerLevel level) {
+        if (isNetherFloorOverworld(level)) {
+            return bandBoundsFor(level.getMinBuildHeight());
+        }
+        NetherFloorOverlayRegistry.Entry entry = NetherFloorOverlayRegistry.activeFor(level.getChunkSource().getGenerator());
+        if (entry != null) {
+            return entry.bounds();
+        }
+        return bandBoundsFor(level.getMinBuildHeight());
+    }
+
+    /**
+     * {@link #liveBoundsFor(ServerLevel)}'s {@link WorldGenLevel} overload --
+     * needed by {@link NetherFloorGlowstoneHandler#seamGuardedLevel(WorldGenLevel)},
+     * whose {@code setBlock} guard only ever has a {@code WorldGenLevel} (a
+     * {@code WorldGenRegion} during real chunk generation) in hand, never a
+     * {@code ServerLevel} directly. {@code WorldGenLevel} does not expose
+     * {@link #isNetherFloorOverworld}/{@link NetherFloorOverlayRegistry#activeFor}'s
+     * own {@code ServerLevel}-shaped checks directly, but every
+     * {@code ChunkGenerator} instance it carries is the same singleton key
+     * {@link NetherFloorOverlayRegistry} caches by, and {@link
+     * NoiseBasedChunkGenerator#stable} only needs the generator, not the
+     * level -- so both cases resolve identically without a real
+     * {@code ServerLevel} at all.
+     */
+    public static Bounds liveBoundsFor(WorldGenLevel level) {
+        net.minecraft.world.level.chunk.ChunkGenerator generator = level.getChunkSource() instanceof ServerChunkCache cache
+                ? cache.getGenerator()
+                : null;
+        if (generator instanceof NoiseBasedChunkGenerator noiseGenerator && noiseGenerator.stable(SETTINGS_KEY)) {
+            return bandBoundsFor(level.getMinBuildHeight());
+        }
+        NetherFloorOverlayRegistry.Entry entry = generator == null ? null : NetherFloorOverlayRegistry.activeFor(generator);
+        if (entry != null) {
+            return entry.bounds();
+        }
+        return bandBoundsFor(level.getMinBuildHeight());
+    }
+
+    /**
      * The local seam height at this column, in blocks -- 0 at
      * {@code continentalness == 0}, swinging up to +/- {@link #SEAM_AMPLITUDE_BLOCKS}
      * at the extremes. Matches {@code nether_floor_overworld.json}'s
      * {@code final_density.input} formula exactly (see class Javadoc).
+     *
+     * <p>MINECRAFT-632 review follow-up (58151): resolves its bounds via
+     * {@link #liveBoundsFor(ServerLevel)} -- the validated, three-way
+     * source of truth -- rather than {@code bandBoundsFor(level.getMinBuildHeight())},
+     * which silently assumed the default 64-block depth even when a
+     * non-default-depth overlay is actually active for this level.
      */
     public static double seamHeight(ServerLevel level, int x, int z) {
-        return seamHeight(level.getChunkSource().randomState(), x, z, bandBoundsFor(level.getMinBuildHeight()));
+        return seamHeight(level.getChunkSource().randomState(), x, z, liveBoundsFor(level));
     }
 
     /**
@@ -241,10 +318,14 @@ public final class NetherFloorOverworldPreset {
      * {@code NoiseBasedChunkGenerator}. See {@link #seamHeight(RandomState, int, int)}
      * for the shared core both this and {@link #seamHeight(ServerLevel, int, int)}
      * delegate to.
+     *
+     * <p>MINECRAFT-632 review follow-up (58151): resolves its bounds via
+     * {@link #liveBoundsFor(WorldGenLevel)}, same reasoning as {@link
+     * #seamHeight(ServerLevel, int, int)}'s own fix.
      */
     public static double seamHeight(WorldGenLevel level, int x, int z) {
         return seamHeight(((ServerChunkCache) level.getChunkSource()).randomState(), x, z,
-                bandBoundsFor(level.getMinBuildHeight()));
+                liveBoundsFor(level));
     }
 
     /** Shared core of both {@code seamHeight} overloads -- see their Javadoc. */
