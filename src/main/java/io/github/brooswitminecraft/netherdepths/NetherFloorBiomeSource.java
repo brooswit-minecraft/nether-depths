@@ -73,6 +73,24 @@ import java.util.stream.Stream;
  * terrain gate ({@link NetherFloorSeamGateDensityFunction}) and every
  * other seam-relative check in this mod now do, instead of a fixed
  * amplitude around Y=0.
+ *
+ * <p><b>MINECRAFT-632 -- generic generator support:</b> {@link #getNoiseBiome}
+ * is never handed the active dimension or its {@code minY} directly (only
+ * coordinates and a {@code Climate.Sampler} -- see
+ * {@link NetherFloorNetherClimate}'s class Javadoc for the same limitation
+ * affecting climate sampling), so this class now carries its own
+ * {@link #minY} field, decoded from this biome source's own JSON entry
+ * (mirroring the active dimension's own {@code noise.min_y}, the same
+ * "mirrors the JSON" convention {@link NetherFloorBoundaryConfig#WORLD_MIN_Y}
+ * already uses). It defaults to {@link NetherFloorOverworldPreset#DEFAULT_LOWER_Y}
+ * (-64) so the existing preset's own {@code nether_floor_overworld.json}
+ * entry, which never set this field, decodes identically to before --
+ * zero behavior change. {@link #isBelowSeam} passes {@link #minY} into
+ * {@link NetherFloorOverworldPreset#bandBoundsFor}, which resolves to the
+ * exact same {@link NetherFloorBoundaryConfig#currentBounds()} this class
+ * used unconditionally pre-632 whenever {@code minY} is -64, and to the
+ * generalized {@code [minY, minY + 64)} band otherwise -- e.g. for a
+ * generic dimension at a different floor.
  */
 public final class NetherFloorBiomeSource extends BiomeSource {
 
@@ -81,17 +99,29 @@ public final class NetherFloorBiomeSource extends BiomeSource {
                             MultiNoiseBiomeSourceParameterList.CODEC.fieldOf("overworld_preset")
                                     .forGetter(source -> source.overworldPreset),
                             MultiNoiseBiomeSourceParameterList.CODEC.fieldOf("nether_preset")
-                                    .forGetter(source -> source.netherPreset))
+                                    .forGetter(source -> source.netherPreset),
+                            com.mojang.serialization.Codec.INT
+                                    .optionalFieldOf("min_y", (int) NetherFloorOverworldPreset.DEFAULT_LOWER_Y)
+                                    .forGetter(source -> source.minY))
                     .apply(instance, NetherFloorBiomeSource::new));
 
     private final Holder<MultiNoiseBiomeSourceParameterList> overworldPreset;
     private final Holder<MultiNoiseBiomeSourceParameterList> netherPreset;
+    private final int minY;
 
     public NetherFloorBiomeSource(
             Holder<MultiNoiseBiomeSourceParameterList> overworldPreset,
             Holder<MultiNoiseBiomeSourceParameterList> netherPreset) {
+        this(overworldPreset, netherPreset, (int) NetherFloorOverworldPreset.DEFAULT_LOWER_Y);
+    }
+
+    public NetherFloorBiomeSource(
+            Holder<MultiNoiseBiomeSourceParameterList> overworldPreset,
+            Holder<MultiNoiseBiomeSourceParameterList> netherPreset,
+            int minY) {
         this.overworldPreset = overworldPreset;
         this.netherPreset = netherPreset;
+        this.minY = minY;
     }
 
     @Override
@@ -115,18 +145,18 @@ public final class NetherFloorBiomeSource extends BiomeSource {
      * {@code nether_floor_overworld.json}'s {@code final_density} uses, not
      * an independently-seeded approximation of it.
      */
-    public static boolean isBelowSeam(Climate.Sampler sampler, int quartX, int quartY, int quartZ) {
+    public static boolean isBelowSeam(Climate.Sampler sampler, int quartX, int quartY, int quartZ, int minY) {
         int blockX = QuartPos.toBlock(quartX);
         int blockZ = QuartPos.toBlock(quartZ);
         double continentalness = sampler.continentalness()
                 .compute(new DensityFunction.SinglePointContext(blockX, 0, blockZ));
-        NetherFloorOverworldPreset.Bounds bounds = NetherFloorBoundaryConfig.currentBounds();
+        NetherFloorOverworldPreset.Bounds bounds = NetherFloorOverworldPreset.bandBoundsFor(minY);
         return NetherFloorOverworldPreset.isBelowSeamGivenContinentalness(continentalness, quartY, bounds.lowerY(), bounds.upperY());
     }
 
     @Override
     public Holder<Biome> getNoiseBiome(int x, int y, int z, Climate.Sampler sampler) {
-        boolean belowSeam = isBelowSeam(sampler, x, y, z);
+        boolean belowSeam = isBelowSeam(sampler, x, y, z, minY);
         Climate.Sampler samplingSampler = NetherFloorNetherClimate.nativeOrFallback(this, belowSeam, sampler);
         Climate.TargetPoint point = samplingSampler.sample(x, y, z);
         Climate.ParameterList<Holder<Biome>> parameters =

@@ -127,7 +127,7 @@ public final class NetherFloorBedrockFloorHandler {
 
     @SubscribeEvent
     public static void onChunkLoad(ChunkEvent.Load event) {
-        if (!(event.getLevel() instanceof ServerLevel level) || !NetherFloorOverworldPreset.isNetherFloorOverworld(level)) {
+        if (!(event.getLevel() instanceof ServerLevel level) || !NetherFloorOverworldPreset.isNetherFloorActive(level)) {
             return;
         }
         ChunkAccess chunk = event.getChunk();
@@ -151,7 +151,7 @@ public final class NetherFloorBedrockFloorHandler {
 
     @SubscribeEvent
     public static void onLevelTick(LevelTickEvent.Post event) {
-        if (!(event.getLevel() instanceof ServerLevel level) || !NetherFloorOverworldPreset.isNetherFloorOverworld(level)) {
+        if (!(event.getLevel() instanceof ServerLevel level) || !NetherFloorOverworldPreset.isNetherFloorActive(level)) {
             return;
         }
         Queue<ChunkPos> queue = PENDING.get(level);

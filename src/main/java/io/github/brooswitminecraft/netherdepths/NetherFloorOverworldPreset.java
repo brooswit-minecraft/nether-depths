@@ -70,6 +70,46 @@ import net.minecraft.world.level.levelgen.RandomState;
  * require Minecraft's registries, keeping the bounds as plain parameters
  * here means this class's no-boot guarantee never depends on that staying
  * true.
+ *
+ * <p><b>MINECRAFT-632 -- generic generator support, decoupling "is the
+ * Nether floor active here" from this one preset's generator-class
+ * identity:</b> {@link #isNetherFloorOverworld} stays exactly as it was
+ * (same identity check, same behavior, no regression) -- it is still the
+ * ONLY signal used by anything that must keep working exactly as before.
+ * {@link #isNetherFloorActive} is the new, additional entry point every
+ * seam-relative handler now gates on: {@code isNetherFloorOverworld(level)
+ * || isGenericNetherFloorBiomeSource(level)}. The second disjunct is
+ * generator-class-agnostic by construction -- {@link #isGenericNetherFloorBiomeSource}
+ * only ever asks {@link net.minecraft.world.level.chunk.ChunkGenerator#getBiomeSource()}
+ * (a method every {@code ChunkGenerator} subclass has, not just
+ * {@code NoiseBasedChunkGenerator}) whether the biome source actually
+ * installed there is a {@link NetherFloorBiomeSource} -- true for vanilla's
+ * own {@code minecraft:noise} generator type when a dimension JSON's own
+ * {@code biome_source} field is set to our registered
+ * {@code netherdepths:nether_floor_biome_source} type (vanilla's generator
+ * type is data-driven/open for exactly this substitution), and in
+ * principle true for any third-party {@code ChunkGenerator} whose own
+ * dimension JSON format allows the same {@code biome_source} substitution
+ * -- see {@code docs/overworld-generic-generator-support.md} for which
+ * generators this is actually confirmed against versus merely documented
+ * as a compatibility story. Gated additionally on {@code level.dimension()
+ * == Level.OVERWORLD} so a biome source installed somewhere unrelated
+ * (not this ticket's concern) can never accidentally suppress
+ * zombification or widen mob spawns outside the Overworld, and so the real
+ * Nether/End are never affected even if, hypothetically, misconfigured.
+ *
+ * <p>The seam's own Y-bounds generalize the same way: {@link #bandBoundsFor}
+ * uses {@link NetherFloorBoundaryConfig}'s live, user-configurable range
+ * when the active dimension's {@code minY} is this preset's own default
+ * ({@link #DEFAULT_LOWER_Y}, -64 -- true for both the existing preset and
+ * for a generic dimension sharing vanilla's own default Overworld floor),
+ * and otherwise falls back to {@link #genericBandBounds}, which derives
+ * the ticket's required {@code [minY, minY + 64)} band directly from
+ * whatever {@code minY} the active dimension actually reports (e.g.
+ * {@code [-128, -64)} for a deeper dimension) -- never a hardcoded
+ * constant. This exactly preserves the existing preset's behavior (its own
+ * {@code minY} is always -64) while generalizing to any other dimension's
+ * own floor.
  */
 public final class NetherFloorOverworldPreset {
 
@@ -111,13 +151,37 @@ public final class NetherFloorOverworldPreset {
     }
 
     /**
+     * MINECRAFT-632: true iff {@code level}'s own {@code minecraft:overworld}
+     * dimension is using our registered {@link NetherFloorBiomeSource} as
+     * its {@code ChunkGenerator#getBiomeSource()} -- generator-class-agnostic
+     * by construction (see class Javadoc): vanilla's own {@code minecraft:noise}
+     * generator type qualifies directly, since it reads {@code biome_source}
+     * as an ordinary substitutable field, with no custom chunk-generator
+     * subclass required at all.
+     */
+    public static boolean isGenericNetherFloorBiomeSource(ServerLevel level) {
+        return level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD)
+                && level.getChunkSource().getGenerator().getBiomeSource() instanceof NetherFloorBiomeSource;
+    }
+
+    /**
+     * MINECRAFT-632: the generalized activation check every seam-relative
+     * handler now gates on, in place of {@link #isNetherFloorOverworld}
+     * alone -- see class Javadoc for why this is a strict superset (never a
+     * behavior change) of the original check.
+     */
+    public static boolean isNetherFloorActive(ServerLevel level) {
+        return isNetherFloorOverworld(level) || isGenericNetherFloorBiomeSource(level);
+    }
+
+    /**
      * The local seam height at this column, in blocks -- 0 at
      * {@code continentalness == 0}, swinging up to +/- {@link #SEAM_AMPLITUDE_BLOCKS}
      * at the extremes. Matches {@code nether_floor_overworld.json}'s
      * {@code final_density.input} formula exactly (see class Javadoc).
      */
     public static double seamHeight(ServerLevel level, int x, int z) {
-        return seamHeight(level.getChunkSource().randomState(), x, z);
+        return seamHeight(level.getChunkSource().randomState(), x, z, bandBoundsFor(level.getMinBuildHeight()));
     }
 
     /**
@@ -137,15 +201,56 @@ public final class NetherFloorOverworldPreset {
      * delegate to.
      */
     public static double seamHeight(WorldGenLevel level, int x, int z) {
-        return seamHeight(((ServerChunkCache) level.getChunkSource()).randomState(), x, z);
+        return seamHeight(((ServerChunkCache) level.getChunkSource()).randomState(), x, z,
+                bandBoundsFor(level.getMinBuildHeight()));
     }
 
     /** Shared core of both {@code seamHeight} overloads -- see their Javadoc. */
-    public static double seamHeight(RandomState randomState, int x, int z) {
+    public static double seamHeight(RandomState randomState, int x, int z, Bounds bounds) {
         DensityFunction continentalness = randomState.sampler().continentalness();
         double sample = continentalness.compute(new DensityFunction.SinglePointContext(x, 0, z));
-        Bounds bounds = NetherFloorBoundaryConfig.currentBounds();
         return seamHeightFromContinentalness(sample, bounds.lowerY(), bounds.upperY());
+    }
+
+    /**
+     * MINECRAFT-632: true iff {@code minY} is this preset's own default
+     * world floor ({@link #DEFAULT_LOWER_Y}, -64) -- the case where
+     * {@link NetherFloorBoundaryConfig}'s live, user-configurable range
+     * (which defaults to exactly {@code [-64, 0)}, and is itself clamped to
+     * a -64..320 world) remains meaningful. Pure and engine-free so it can
+     * be unit tested directly -- see {@code NetherFloorGenericBandTest}.
+     */
+    public static boolean usesConfiguredBounds(int minY) {
+        return minY == (int) DEFAULT_LOWER_Y;
+    }
+
+    /**
+     * MINECRAFT-632: the generalized {@code [minY, minY + 64)} band the
+     * ticket requires, derived purely from the active dimension's own
+     * actual {@code minY} -- never a hardcoded constant. Pure and
+     * engine-free -- see {@code NetherFloorGenericBandTest} for coverage at
+     * both this preset's own default floor (-64) and a deeper dimension's
+     * (-128, the ticket's own example).
+     */
+    public static Bounds genericBandBounds(int minY) {
+        return new Bounds(minY, minY + 64.0);
+    }
+
+    /**
+     * MINECRAFT-632: resolves the seam's actual (lowerY, upperY) bounds for
+     * a dimension whose own build-height floor is {@code minY} -- reusing
+     * {@link NetherFloorBoundaryConfig}'s live, user-configurable range
+     * when {@code minY} is this preset's own default floor ({@link
+     * #usesConfiguredBounds}, which both the existing preset and a generic
+     * dimension sharing vanilla's default -64 floor satisfy), and
+     * {@link #genericBandBounds} otherwise. This is what lets {@link
+     * #seamHeight(ServerLevel, int, int)}/{@link #seamHeight(WorldGenLevel, int, int)}
+     * and {@link NetherFloorBiomeSource#isBelowSeam} track the active
+     * dimension's own floor instead of a value baked in for one specific
+     * preset.
+     */
+    public static Bounds bandBoundsFor(int minY) {
+        return usesConfiguredBounds(minY) ? NetherFloorBoundaryConfig.currentBounds() : genericBandBounds(minY);
     }
 
     /**
@@ -198,6 +303,6 @@ public final class NetherFloorOverworldPreset {
 
     /** True at (x, y, z) strictly below this column's local seam height -- see class Javadoc. */
     public static boolean isActiveBelowZero(ServerLevel level, int x, int y, int z) {
-        return isNetherFloorOverworld(level) && y < seamHeight(level, x, z);
+        return isNetherFloorActive(level) && y < seamHeight(level, x, z);
     }
 }

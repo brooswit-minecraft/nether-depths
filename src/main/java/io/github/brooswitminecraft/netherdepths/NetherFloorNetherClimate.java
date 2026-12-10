@@ -123,7 +123,7 @@ public final class NetherFloorNetherClimate {
 
     @SubscribeEvent
     public static void onLevelLoad(LevelEvent.Load event) {
-        if (event.getLevel() instanceof ServerLevel level && NetherFloorOverworldPreset.isNetherFloorOverworld(level)) {
+        if (event.getLevel() instanceof ServerLevel level && NetherFloorOverworldPreset.isNetherFloorActive(level)) {
             prime(level);
         }
     }
