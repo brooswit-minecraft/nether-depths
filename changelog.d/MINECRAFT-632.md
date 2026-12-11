@@ -52,6 +52,14 @@ bump: minor
   this write-time guard is quartz's only retrofit protection, so for this
   first bounded pass a write outside the generating chunk is rejected
   outright rather than trusted.
+- `NetherFloorOverlayRegistry`'s own `minecraft:ore_quartz_nether` key is
+  now covered by a focused no-boot registry-lookup contract
+  (`NetherFloorOverlayRegistryLookupContractTest`), and
+  `ChunkGeneratorDecorationGuardMixin`'s own registry-lookup/null-check/
+  delegate dispatch for the quartz feature pass is extracted into a plain,
+  independently-tested method (`NetherFloorOverlayFeatures#dispatch`,
+  `NetherFloorOverlayFeaturesDispatchTest`) instead of living untested
+  inside the Mixin's own `@Inject` body.
 - A fail-safe bounds check (`NetherFloorOverworldPreset#isSafeOverlayBand`):
   an invalid or out-of-range band (non-positive depth, inverted bounds, or
   a band that doesn't fit the active dimension's real height) now disables

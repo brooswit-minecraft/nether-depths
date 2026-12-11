@@ -56,8 +56,18 @@ public final class NetherFloorOverlayRegistry {
      * places below the band -- real vanilla Nether quartz ore, resolved
      * once here (not per-chunk) the same way {@link #NETHER_PARAMETER_LIST}
      * already is.
+     *
+     * <p>Package-visible (MINECRAFT-632 review, self-review kickback on
+     * de052d7) so {@code NetherFloorOverlayRegistryLookupContractTest} can
+     * assert this is genuinely the real vanilla
+     * {@code minecraft:ore_quartz_nether} resource location -- {@code
+     * ResourceKey.create} is the same boot-free construction already used
+     * throughout this suite (e.g. {@link #NETHER_PARAMETER_LIST} above,
+     * {@code Biomes.DEEP_DARK}'s own equality check in {@code
+     * NetherFloorOverlayDeepDarkPrecedenceTest}), so referencing this
+     * constant triggers no registry/{@code Bootstrap} static init.
      */
-    private static final ResourceKey<PlacedFeature> ORE_QUARTZ_NETHER = ResourceKey.create(
+    static final ResourceKey<PlacedFeature> ORE_QUARTZ_NETHER = ResourceKey.create(
             Registries.PLACED_FEATURE, ResourceLocation.withDefaultNamespace("ore_quartz_nether"));
 
     private static final Map<ChunkGenerator, Entry> ACTIVE = new ConcurrentHashMap<>();

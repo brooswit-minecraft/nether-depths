@@ -125,6 +125,44 @@ public final class NetherFloorOverlayFeatures {
     }
 
     /**
+     * MINECRAFT-632 review (self-review kickback on de052d7): the
+     * registry-lookup -&gt; null-check -&gt; delegate dispatch decision,
+     * extracted out of {@code ChunkGeneratorDecorationGuardMixin}'s own
+     * {@code @Inject} body into this plain, package-visible method so it
+     * is independently unit-testable -- the Mixin's own glue is now a
+     * single one-line call to this. Mirrors this ticket's established
+     * "thin Mixin glue, real logic in a plain testable class" convention
+     * already used throughout (see {@code NoiseBasedChunkGeneratorOverlayMixin}'s
+     * own class Javadoc). A {@code null} {@code entry} (not opted in,
+     * wrong generator class, or a failed fail-safe bounds check -- see
+     * {@link NetherFloorOverlayRegistry#activeFor}) is a complete no-op;
+     * a non-null one delegates to {@link #placeBelowBandFeatures} exactly
+     * once. {@code entry} is the CALLER's responsibility to resolve (the
+     * Mixin passes {@code NetherFloorOverlayRegistry.activeFor(generator)}
+     * directly) -- this method itself never touches the registry, so a
+     * test can exercise both branches with a synthetic {@code Entry} or
+     * {@code null}, without needing a real {@code ChunkGenerator} key to
+     * look up.
+     */
+    public static void dispatch(WorldGenLevel level, ChunkGenerator generator, ChunkPos chunkPos, NetherFloorOverlayRegistry.Entry entry) {
+        dispatch(level, generator, chunkPos, entry, REAL_PLACER);
+    }
+
+    /**
+     * The real implementation behind {@link #dispatch(WorldGenLevel, ChunkGenerator, ChunkPos, NetherFloorOverlayRegistry.Entry)},
+     * with the actual placement call factored out behind {@link FeaturePlacer}
+     * for the same reason {@link #placeBelowBandFeatures(WorldGenLevel, ChunkGenerator, ChunkPos, NetherFloorOverlayRegistry.Entry, FeaturePlacer)}
+     * already exists -- see that method's own Javadoc.
+     */
+    static void dispatch(
+            WorldGenLevel level, ChunkGenerator generator, ChunkPos chunkPos, NetherFloorOverlayRegistry.Entry entry, FeaturePlacer placer) {
+        if (entry == null) {
+            return;
+        }
+        placeBelowBandFeatures(level, generator, chunkPos, entry, placer);
+    }
+
+    /**
      * Performs exactly ONE deterministic {@code placeWithBiomeCheck} call
      * per chunk, at this chunk's own origin column -- matching this mod's
      * own established "one per-chunk deterministic call" convention (see

@@ -69,15 +69,19 @@ public abstract class ChunkGeneratorDecorationGuardMixin {
      * the raw, not-yet-glowstone-guarded {@code level} parameter here is
      * correct and simpler than depending on {@code @ModifyVariable}/{@code
      * @Inject} ordering at the same injection point.
+     *
+     * <p>MINECRAFT-632 review (self-review kickback on de052d7): the
+     * registry-lookup -&gt; null-check -&gt; delegate decision itself now
+     * lives in {@link NetherFloorOverlayFeatures#dispatch}, a plain
+     * package-visible method with its own unit test -- this method's own
+     * body is reduced to resolving the one real {@code Entry} (which
+     * genuinely needs the registry, hence stays here) and a single
+     * one-line call.
      */
     @Inject(method = "applyBiomeDecoration", at = @At("HEAD"))
     private void netherdepths$placeBelowBandFeatures(
             WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager, CallbackInfo ci) {
         ChunkGenerator generator = (ChunkGenerator) (Object) this;
-        NetherFloorOverlayRegistry.Entry entry = NetherFloorOverlayRegistry.activeFor(generator);
-        if (entry == null) {
-            return;
-        }
-        NetherFloorOverlayFeatures.placeBelowBandFeatures(level, generator, chunk.getPos(), entry);
+        NetherFloorOverlayFeatures.dispatch(level, generator, chunk.getPos(), NetherFloorOverlayRegistry.activeFor(generator));
     }
 }
