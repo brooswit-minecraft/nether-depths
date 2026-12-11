@@ -135,6 +135,55 @@ bump: minor
   real proof is Tayne's own paired-seed Zippy re-run against both vanilla
   and FreeTerraForged; this fix is backed by decompiled-source evidence
   for the mechanism, not a live boot.
+- A SECOND, independent root cause behind the same above-band divergence
+  (comment 58288's own follow-up, John's 58281 point, confirmed
+  independently against this environment's own decompiled
+  `net.minecraft.world.level.biome.BiomeManager`): `BiomeFilter` -- gating
+  nearly every vanilla-placed feature, including this mod's own quartz
+  pass -- never queries this overlay's biome override directly; it goes
+  through `LevelReader#getBiome(BlockPos) -> BiomeManager#getBiome`, which
+  fuzzily "zooms" between a query position's own quart cell and one of two
+  adjacent quart cells per axis (seed-dependent, codec-free, a fixed
+  engine constant). Because this overlay's biome override creates a hard
+  Nether/original discontinuity exactly at the seam, a `BiomeFilter` check
+  at a position strictly above the seam could still land on the
+  Nether-substituted neighbor within the zoom's reach and get a wrong
+  (suppressed or substituted) placement decision -- entirely independent
+  of the terrain-timing mechanism above, since the biome override happens
+  unconditionally at `BIOMES` status regardless of when any terrain carve
+  runs.
+  Derived the exact structural bound directly from `BiomeManager#getBiome`'s
+  own fixed arithmetic (`pos.getY() - 2`, `>> 2`, two Y-axis quart
+  candidates `i1`/`i1 + 1`): the lower candidate's own block anchor can
+  land up to exactly 5 blocks below the query position (`i1`'s anchor
+  ranges over `[yQuery - 5, yQuery - 2]`), and this bound is tight/exact,
+  not an estimate -- a margin of 4 provably fails the exact case
+  `yQuery == seam`, `seam mod 4 == 1`. New
+  `NetherFloorOverlayBiomes.BIOME_ZOOM_MARGIN` (5) mirrors the terrain
+  fix's deep/near-seam split applied to biome selection instead:
+  `NetherFloorOverlayBiomes#resolve` now keeps the operator's own original
+  biome (not just above the seam, but also) within the thin
+  `[seam - 5, seam)` margin slice immediately below it, so no hard
+  discontinuity ever sits within the zoom's structural reach of an
+  above-seam query. Deep Dark precedence is unaffected: the margin slice
+  returns the real `originalBiome` unconditionally (same as the existing
+  above-seam path), so Deep Dark wherever the operator's own biome source
+  already legitimately placed it is preserved exactly as before, and the
+  existing `selectBelowSeamBiome` Deep-Dark check is only reached for the
+  genuinely-deep-Nether zone, unchanged.
+  Two accepted, documented trade-offs, smaller in scope than the gap they
+  close: (1) `NetherFloorOverlayTerrain`'s own near-seam carve
+  (`applyMarginOverlay`, 32-block margin, strictly larger than and nesting
+  this new 5-block biome margin) still unconditionally carves this thin
+  slice into Netherrack/air after decoration completes, so those 5 blocks
+  end up with the operator's original (non-Nether) biome tag sitting over
+  Netherrack terrain -- purely cosmetic (every decoration-time
+  `BiomeFilter` check has already observed the correct biome there by the
+  time that carve runs, so no decoration-divergence bug survives), not
+  given a third cascading terrain margin in this pass; (2) this also
+  further narrows the "really Nether" biome zone the quartz pass's own
+  `BiomeFilter` relies on by this same 5 blocks -- a further small
+  reduction in an already-thin-band quartz yield, not a correctness bug.
 
 ### Known limitation
 - Native per-biome decoration exclusive to real Nether biomes still does
@@ -175,7 +224,28 @@ bump: minor
   terrain near the seam.~~ Fixed above (review 58277's kickback): this is
   no longer an open limitation for that confirmed mechanism -- see the
   "Fixed" entry above for the deep/near-seam carve split that closes it.
-  Still true, and unrelated to that fix: the generator-wide blocked
+  ~~A second, independent root cause behind the same divergence (comment
+  58288/John's 58281 point): `BiomeManager#getBiome`'s own zoom could
+  observe this overlay's hard biome discontinuity at the seam from an
+  above-seam query.~~ Also fixed above: the `BIOME_ZOOM_MARGIN` split.
+  **Honest final assessment:** both confirmed root causes behind the
+  Zippy-observed above-band block-state divergence are now fixed with
+  structural-bound (not merely-observed-value) margins, backed by
+  decompiled-source evidence and no-boot unit tests for the pure
+  arithmetic in each. This is NOT claimed as a byte-exact, 100%-closed
+  guarantee: (a) neither fix has yet been re-validated by Tayne's own
+  live, paired-seed Zippy re-run against vanilla and FreeTerraForged --
+  every claim here rests on decompiled-source derivation and unit tests,
+  not a real boot; (b) a decoration/placement mechanism with a structural
+  reach this investigation did not find (neither `EnvironmentScanPlacement`-style
+  nor `BiomeManager`-zoom-style) would not be covered by either margin;
+  (c) two small, deliberately accepted, documented trade-offs remain by
+  design, not by oversight: a thin 5-block slice just below the seam now
+  has the operator's original biome tag sitting over this overlay's own
+  Netherrack terrain (cosmetic only -- decoration has already observed the
+  correct biome there before that terrain is carved), and quartz-ore yield
+  is further (slightly) reduced in that same thin slice. Still true, and
+  unrelated to either terrain/biome-margin fix: the generator-wide blocked
   decoration loop described in the entry immediately above (Nether-
   exclusive features never getting a slot in the operator's own declared
   `BiomeSource#possibleBiomes()`) remains a separate, still-open

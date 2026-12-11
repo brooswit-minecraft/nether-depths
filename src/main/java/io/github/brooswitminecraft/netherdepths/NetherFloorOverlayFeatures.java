@@ -91,6 +91,20 @@ import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
  * vanilla's own per-chunk decoration-seed formula gives a result that is
  * both deterministic AND reproduces the exact seeding convention real
  * decoration already uses at this call site.
+ *
+ * <p><b>MINECRAFT-632 follow-up (comment 58288's biome-zoom gap, closed by
+ * {@link NetherFloorOverlayBiomes#BIOME_ZOOM_MARGIN}):</b> this class's own
+ * {@code placeWithBiomeCheck} call ends in {@code BiomeFilter.biome()},
+ * which (see class Javadoc above) queries the real Nether biome below the
+ * seam. The biome-zoom fix narrows "really Nether" by {@code
+ * BIOME_ZOOM_MARGIN} (5) blocks immediately below the seam -- a candidate
+ * quartz write landing in that thin slice now has {@code BiomeFilter} see
+ * the operator's original (non-Nether) biome there and reject the
+ * candidate, same as a write landing in {@link
+ * NetherFloorOverlayTerrain}'s own larger near-seam margin already could.
+ * This is a further, smaller reduction in quartz yield in an already-thin
+ * band, not a correctness bug -- the same accepted trade-off category as
+ * the terrain-side one, confirmed here rather than merely assumed.
  */
 public final class NetherFloorOverlayFeatures {
 

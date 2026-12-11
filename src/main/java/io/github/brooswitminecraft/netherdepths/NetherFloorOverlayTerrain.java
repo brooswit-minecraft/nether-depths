@@ -124,6 +124,33 @@ public final class NetherFloorOverlayTerrain {
      * own write-time clip) -- a reduced yield in a thin band, not a
      * correctness bug, and smaller in scope than discarding the quartz
      * pass review 58208 explicitly asked for.
+     *
+     * <p><b>MINECRAFT-632 follow-up (comment 58288's own identified second
+     * gap, now closed by {@link NetherFloorOverlayBiomes#BIOME_ZOOM_MARGIN}):</b>
+     * that separate biome-zoom margin is only {@code 5} blocks -- strictly
+     * smaller than this {@code SEAM_SCAN_MARGIN} ({@code 32}) -- so the
+     * thin {@code [seam - 5, seam)} slice where the biome now reads
+     * "original" is always fully NESTED inside this class's own
+     * {@code [seam - 32, seam)} near-seam slice, which {@link
+     * #applyMarginOverlay} still carves unconditionally (Deep Dark aside)
+     * AFTER decoration completes. This is deliberately left as-is, not
+     * given a third cascading margin: by the time {@link
+     * #applyMarginOverlay} runs, every decoration-time {@code BiomeFilter}
+     * check (including this mod's own quartz pass) has already observed
+     * the CORRECT biome there (the biome-zoom fix's entire purpose), so no
+     * decoration-divergence bug survives in this slice -- what remains is
+     * purely cosmetic: those 5 blocks end up with the operator's original
+     * (non-Nether) biome tag sitting over Netherrack terrain, the same
+     * category of accepted trade-off as the quartz-yield loss already
+     * documented above, not a new correctness defect. Adding a matching
+     * terrain-side margin here would mean checking the NEW biome (now
+     * "original" in that slice) via {@code shouldPreserveOriginal} and
+     * skipping the carve too -- straightforward in principle, but not
+     * pursued in this pass: it would leave a biome-correct-but-terrain-odd
+     * thin pocket of original terrain sitting directly on top of this
+     * overlay's own Nether floor, trading one small cosmetic mismatch for
+     * a different one, with no net correctness gain. See the final ticket
+     * report/changelog for this explicit, deliberate judgment call.
      */
     static final int SEAM_SCAN_MARGIN = 32;
 
