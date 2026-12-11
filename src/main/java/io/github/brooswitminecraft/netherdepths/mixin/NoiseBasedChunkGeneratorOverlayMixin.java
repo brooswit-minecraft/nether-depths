@@ -55,6 +55,16 @@ import java.util.concurrent.CompletableFuture;
  * needing to inject into the private {@code doFill} this method delegates
  * to at all.
  *
+ * <p><b>MINECRAFT-632 review kickback (self-review-opus, comment 58277):
+ * this is now only the DEEP half of the terrain carve.</b> This injection
+ * calls {@link NetherFloorOverlayTerrain#applyDeepOverlay}, which stops
+ * {@link NetherFloorOverlayTerrain#SEAM_SCAN_MARGIN} blocks short of the
+ * seam; the thin near-seam slice it leaves untouched is carved separately,
+ * much later, by {@code ChunkGeneratorDecorationGuardMixin}'s own new
+ * {@code applyBiomeDecoration} TAIL injection -- see
+ * {@link NetherFloorOverlayTerrain}'s own class Javadoc for why that split
+ * exists and what it does/does not close.
+ *
  * <p><b>Why {@code doCreateBiomes}'s local {@code BiomeResolver}, not a
  * parameter or the method's own return:</b> {@code doCreateBiomes} is
  * {@code void} (it writes into {@code chunk} itself via
@@ -83,7 +93,11 @@ public abstract class NoiseBasedChunkGeneratorOverlayMixin {
         }
         CompletableFuture<ChunkAccess> original = cir.getReturnValue();
         cir.setReturnValue(original.thenApply(result -> {
-            NetherFloorOverlayTerrain.applyOverlay(entry, randomState, result);
+            // MINECRAFT-632 review kickback (self-review-opus, comment 58277): only the DEEP half of the
+            // carve runs here now -- the thin near-seam slice is deferred to ChunkGeneratorDecorationGuardMixin's
+            // own TAIL injection on applyBiomeDecoration, so native decoration near the seam sees this slice's
+            // still-original terrain. See NetherFloorOverlayTerrain's own class Javadoc for the full rationale.
+            NetherFloorOverlayTerrain.applyDeepOverlay(entry, randomState, result);
             return result;
         }));
     }

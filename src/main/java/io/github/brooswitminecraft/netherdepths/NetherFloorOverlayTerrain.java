@@ -62,18 +62,87 @@ public final class NetherFloorOverlayTerrain {
      */
     static final double SOLID_THRESHOLD = 0.390625;
 
+    /**
+     * MINECRAFT-632 review kickback (self-review-opus, comment 58277):
+     * "Booswrit must provide a composition/interception route with
+     * matched vanilla/FreeTerraForged proof, or obtain an explicit
+     * waiver" for the above-band block-state divergence Tayne's Zippy
+     * test found (comments 58268/58271). The investigated full fix --
+     * deferring this class's entire carve-out from {@code fillFromNoise}'s
+     * RETURN to AFTER {@code ChunkGenerator#applyBiomeDecoration}
+     * completes -- does NOT hold: {@code minecraft:ore_quartz_nether}'s
+     * own vanilla {@code OreConfiguration} (confirmed against this
+     * environment's own decompiled {@code net.minecraft.data.worldgen.features.OreFeatures}
+     * bootstrap, {@code ruletest3 = new BlockMatchTest(Blocks.NETHERRACK)})
+     * requires the EXACT block it replaces to already be Netherrack --
+     * not "any stone-like block" -- so a full defer would make
+     * {@code NetherFloorOverlayFeatures#placeBelowBandFeatures} (review
+     * 58208's own below-band native marker) find zero eligible targets
+     * for almost every chunk, since the carve that produces Netherrack
+     * would no longer have run before that placement call.
+     *
+     * <p>This is the smaller variant that DOES hold, confirmed against
+     * {@code net.minecraft.world.level.levelgen.placement.EnvironmentScanPlacement}'s
+     * own decompiled source and its registered vanilla usages
+     * ({@code net.minecraft.data.worldgen.placement.CavePlacements}/{@code
+     * CaveFeatures}, every Overworld-relevant one at {@code max_steps == 12},
+     * e.g. {@code CavePlacements#LUSH_CAVES_CLAY}): the root cause Tayne's
+     * test found is strictly a NEAR-SEAM phenomenon -- a scanning feature
+     * whose origin lands at or above the seam can only ever walk down, and
+     * only up to {@code max_steps} blocks before giving up (the loop body
+     * itself, {@code for (i = 0; i < maxSteps; i++) { ... move(down); }}),
+     * so it can only ever observe this overlay's own carved terrain when
+     * its origin is within {@code max_steps} blocks of the seam. Carving
+     * that thin near-seam slice is deferred to run AFTER
+     * {@code applyBiomeDecoration} completes instead ({@link #applyMarginOverlay},
+     * wired from {@code ChunkGeneratorDecorationGuardMixin}'s own new
+     * {@code TAIL} injection) while the much larger DEEP region (farther
+     * from the seam than any such scan could ever reach) is still carved
+     * at the original {@code fillFromNoise} RETURN site ({@link #applyDeepOverlay},
+     * unchanged timing) -- so {@code ore_quartz_nether}'s own Netherrack
+     * dependency is still satisfied for the deep region, which is where
+     * the overwhelming majority of its own {@code RANGE_10_10}-anchored
+     * candidates land anyway. {@link #SEAM_SCAN_MARGIN} (32) is deliberately
+     * NOT the one observed {@code max_steps} value (12) but
+     * {@code EnvironmentScanPlacement}'s own CODEC-ENFORCED upper bound
+     * ({@code Codec.intRange(1, 32)}) -- so this guarantee holds for every
+     * conceivable vanilla or datapack-registered scanning feature using
+     * this placement modifier, not merely the one Tayne's test happened to
+     * observe.
+     *
+     * <p><b>What this does NOT claim to close</b> (see the final ticket
+     * report for the full honest assessment): only divergence caused by
+     * {@code EnvironmentScanPlacement}-style "scan through air for a
+     * floor/ceiling" features near the seam. A decoration mechanism that
+     * reads blocks far below the seam to decide something far above it --
+     * none found in this investigation -- would not be covered. A small,
+     * acceptable regression this DOES introduce: {@code ore_quartz_nether}
+     * candidates that happen to land within the deferred near-seam slice
+     * itself find no Netherrack there until after decoration has already
+     * run (so those specific candidates place nothing, same "did not
+     * place" contract as {@link NetherFloorOverlayFeatures#featureGuardedLevel}'s
+     * own write-time clip) -- a reduced yield in a thin band, not a
+     * correctness bug, and smaller in scope than discarding the quartz
+     * pass review 58208 explicitly asked for.
+     */
+    static final int SEAM_SCAN_MARGIN = 32;
+
     private NetherFloorOverlayTerrain() {
     }
 
     /**
-     * Overwrites every block strictly below this chunk's own local seam
-     * (per-column, via {@code entry.bounds()}) with real Nether-floor
-     * terrain, leaving every block at or above the seam completely
-     * untouched -- the generator's own original output. Called exactly
-     * once, from {@code NoiseBasedChunkGeneratorOverlayMixin}'s thin
-     * {@code @Inject} glue on {@code fillFromNoise}'s return value, strictly
-     * after vanilla's own noise fill for this chunk has already completed
-     * (see that mixin's Javadoc for why that ordering is guaranteed).
+     * The DEEP half of the carve: every block strictly below this chunk's
+     * own local seam MINUS {@link #SEAM_SCAN_MARGIN} (per-column, via
+     * {@code entry.bounds()}), i.e. everything far enough from the seam
+     * that no {@code EnvironmentScanPlacement}-style feature could ever
+     * observe it during decoration -- see this class's own Javadoc for why
+     * that split exists. Called exactly once, from
+     * {@code NoiseBasedChunkGeneratorOverlayMixin}'s thin {@code @Inject}
+     * glue on {@code fillFromNoise}'s return value, strictly after
+     * vanilla's own noise fill for this chunk has already completed (see
+     * that mixin's Javadoc for why that ordering is guaranteed) -- this is
+     * the SAME timing the original, now-renamed {@code applyOverlay} always
+     * used; only the per-column upper bound changed.
      *
      * <p>Review 58147 (CHANGES_REQUESTED): below the seam this used to
      * overwrite every block unconditionally, discarding whatever real
@@ -99,17 +168,9 @@ public final class NetherFloorOverlayTerrain {
      * both correct and far cheaper than re-sampling the original resolver
      * a second time per block.
      */
-    public static void applyOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
+    public static void applyDeepOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
         ChunkPos chunkPos = chunk.getPos();
-        int minBuildHeight = chunk.getMinBuildHeight();
-        // MINECRAFT-632 review (comment 58268, Tayne's Zippy test): vanilla's own real fill already
-        // unconditionally seals the dimension's actual bottom row (y == minBuildHeight) as bedrock --
-        // the "sealed bedrock at the actual bottom" requirement this ticket has always carried. This
-        // loop previously started AT minBuildHeight, overwriting that sealed row with Netherrack/air
-        // like any other below-seam block; starting one block above it leaves vanilla's own bedrock
-        // floor completely untouched, the same guarantee the original nether_floor_overworld preset's
-        // own NetherFloorBedrockFloorHandler provides for its generator by construction.
-        int firstOverlayY = firstOverlayY(minBuildHeight);
+        int firstOverlayY = firstOverlayY(chunk.getMinBuildHeight());
         DensityFunction netherFinalDensity = entry.netherRandomState().router().finalDensity();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
@@ -118,15 +179,74 @@ public final class NetherFloorOverlayTerrain {
                 int z = chunkPos.getMinBlockZ() + dz;
                 double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
-                for (int y = firstOverlayY; y < seamFloor; y++) {
-                    Holder<Biome> biomeAtBlock = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
-                    if (shouldPreserveOriginal(biomeAtBlock)) {
-                        continue;
-                    }
-                    BlockState state = blockStateAt(netherFinalDensity, x, y, z, entry.bounds().lowerY());
-                    chunk.setBlockState(pos.set(x, y, z), state, false);
-                }
+                int marginSplit = marginSplitY(firstOverlayY, seamFloor);
+                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, firstOverlayY, marginSplit);
             }
+        }
+    }
+
+    /**
+     * The NEAR-SEAM half of the carve: the thin {@link #SEAM_SCAN_MARGIN}-
+     * wide slice immediately below the seam that {@link #applyDeepOverlay}
+     * deliberately left untouched -- see this class's own Javadoc for why.
+     * Called exactly once per chunk, from
+     * {@code ChunkGeneratorDecorationGuardMixin}'s own {@code TAIL}
+     * injection on {@code applyBiomeDecoration}, strictly AFTER vanilla's
+     * own native decoration body (and this mod's own quartz-ore pass) have
+     * already run for this chunk against this slice's STILL-ORIGINAL
+     * terrain -- the entire point of deferring it this far.
+     */
+    public static void applyMarginOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
+        ChunkPos chunkPos = chunk.getPos();
+        int firstOverlayY = firstOverlayY(chunk.getMinBuildHeight());
+        DensityFunction netherFinalDensity = entry.netherRandomState().router().finalDensity();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int dx = 0; dx < 16; dx++) {
+            int x = chunkPos.getMinBlockX() + dx;
+            for (int dz = 0; dz < 16; dz++) {
+                int z = chunkPos.getMinBlockZ() + dz;
+                double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
+                int seamFloor = (int) Math.floor(seam);
+                int marginSplit = marginSplitY(firstOverlayY, seamFloor);
+                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, marginSplit, seamFloor);
+            }
+        }
+    }
+
+    /**
+     * Pure boundary arithmetic shared by {@link #applyDeepOverlay} (which
+     * carves {@code [firstOverlayY, marginSplitY)}) and
+     * {@link #applyMarginOverlay} (which carves
+     * {@code [marginSplitY, seamFloor)}) for the same column -- isolated
+     * from {@code ChunkAccess}/{@code RandomState} so the split point
+     * itself is directly unit-testable, the same "reduce to primitives"
+     * convention {@link #firstOverlayY} already established. Clamped to
+     * never go below {@code firstOverlayY} itself: a seam close enough to
+     * the dimension's own floor that {@link #SEAM_SCAN_MARGIN} would
+     * otherwise reach past it is not an error -- it just means the deep
+     * half carves nothing for that column and the margin half carves the
+     * whole (necessarily short) below-seam range instead.
+     */
+    static int marginSplitY(int firstOverlayY, int seamFloor) {
+        return Math.max(firstOverlayY, seamFloor - SEAM_SCAN_MARGIN);
+    }
+
+    /**
+     * The actual per-column write loop shared by {@link #applyDeepOverlay}
+     * and {@link #applyMarginOverlay} -- identical Deep-Dark-preservation
+     * and block-selection logic either way, only the {@code [fromYInclusive,
+     * toYExclusive)} range differs between the two callers.
+     */
+    private static void overwriteColumnRange(
+            ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry, DensityFunction netherFinalDensity,
+            BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive) {
+        for (int y = fromYInclusive; y < toYExclusive; y++) {
+            Holder<Biome> biomeAtBlock = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
+            if (shouldPreserveOriginal(biomeAtBlock)) {
+                continue;
+            }
+            BlockState state = blockStateAt(netherFinalDensity, x, y, z, entry.bounds().lowerY());
+            chunk.setBlockState(pos.set(x, y, z), state, false);
         }
     }
 

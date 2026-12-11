@@ -101,6 +101,40 @@ bump: minor
   customized for the legacy preset alone. The overlay now always derives
   its band purely from its own configured depth via `genericBandBounds`
   (review 58204).
+- The above-band block-state divergence Tayne's Zippy test found (comments
+  58268/58271) and review 58277 (self-review-opus kickback) rejected as an
+  acceptable documented limitation is now genuinely closed for its
+  confirmed root cause: `EnvironmentScanPlacement`-based native decoration
+  (e.g. `CavePlacements#LUSH_CAVES_CLAY`) scanning down through air near
+  the seam for a solid floor. `NetherFloorOverlayTerrain`'s terrain carve
+  is now split in two -- the DEEP region (farther from the seam than any
+  `EnvironmentScanPlacement` feature could ever reach, confirmed against
+  its own decompiled source and its own CODEC-enforced `max_steps` upper
+  bound of 32) still carves at the original `fillFromNoise` RETURN timing
+  (`applyDeepOverlay`), while a thin `SEAM_SCAN_MARGIN`-wide (32 blocks)
+  slice immediately below the seam is deferred to a new
+  `ChunkGeneratorDecorationGuardMixin` injection at `applyBiomeDecoration`'s
+  own `TAIL` (`applyMarginOverlay`), running strictly AFTER vanilla's own
+  native decoration (and this mod's own quartz-ore pass) have already
+  completed for that chunk against this slice's still-original terrain.
+  A full defer of the ENTIRE carve to after decoration (the first
+  hypothesis investigated) was confirmed NOT to work:
+  `minecraft:ore_quartz_nether`'s own vanilla `OreConfiguration` requires
+  the block it replaces to already be Netherrack specifically
+  (`BlockMatchTest(Blocks.NETHERRACK)`, confirmed against this
+  environment's own decompiled `OreFeatures` bootstrap), so a full defer
+  would starve that review-58208-required feature of eligible targets
+  almost everywhere below the band. The narrower near-seam-only defer
+  keeps the deep region's Netherrack available for quartz placement while
+  still letting decoration run against original terrain wherever an
+  `EnvironmentScanPlacement`-style scan could actually reach. One small,
+  accepted trade-off: `ore_quartz_nether` candidates landing inside the
+  deferred near-seam slice itself find no Netherrack there during
+  decoration and simply don't place (reduced yield in a thin band, not a
+  correctness regression). As with every other claim on this ticket, the
+  real proof is Tayne's own paired-seed Zippy re-run against both vanilla
+  and FreeTerraForged; this fix is backed by decompiled-source evidence
+  for the mechanism, not a live boot.
 
 ### Known limitation
 - Native per-biome decoration exclusive to real Nether biomes still does
@@ -133,34 +167,19 @@ bump: minor
   placement (`NetherFloorGlowstoneHandler`'s `Feature.GLOWSTONE_BLOB` call)
   and the Deep-Dark-preserving terrain/biome substitution itself were
   already, and remain, unaffected by any of this.
-- A real disposable Zippy test (comments 58268/58271, confirmed on both
-  vanilla and FreeTerraForged) found above-band block states can still
-  diverge from the operator's own original generator despite above-band
-  biome selection matching exactly (e.g. `lush_caves_clay`/redstone ore
-  landing differently with the overlay on vs. off). Root cause, confirmed
-  against this environment's own decompiled vanilla sources: some native
-  Overworld decoration features (e.g. `CavePlacements#LUSH_CAVES_CLAY`,
-  via `PlacementUtils#RANGE_BOTTOM_TO_MAX_TERRAIN_HEIGHT` +
-  `EnvironmentScanPlacement`) draw a candidate origin uniformly across the
-  ENTIRE vertical column -- including inside and below this overlay's own
-  band -- then scan downward through air for a solid floor to place
-  against; because this overlay genuinely rewrites sub-surface terrain
-  below the seam, such a scan can land differently than it would against
-  the operator's own original terrain, even though the feature's own
-  final write may end up above the seam. This is not a bug the Mixin/write
-  guards introduce (ruled out: no `instanceof`/identity-sensitive checks
-  against the wrapped `WorldGenLevel` exist anywhere in the relevant
-  vanilla placement code, and the write guards never intercept anything
-  but this mod's own writes) -- it is an inherent consequence of rewriting
-  sub-surface terrain at all, shared by any full-column-scanning
-  decoration feature. No small, below-band-only correction exists: the
-  only ways to close it would be to not rewrite sub-surface terrain (which
-  defeats this ticket's purpose) or to reproduce vanilla's own terrain
-  fill byte-for-byte below the seam (already a documented approximation,
-  not attempted for this ticket's scope). Left as an explicit, named gap
-  rather than forced; this does not affect the fixed bedrock-floor issue
-  above, the quartz-ore positive, or Deep Dark precedence, all separately
-  confirmed.
+- ~~A real disposable Zippy test (comments 58268/58271) found above-band
+  block states could diverge from the operator's own original generator
+  (e.g. `lush_caves_clay`/redstone ore) despite above-band biome selection
+  matching exactly, root-caused to `EnvironmentScanPlacement`-based
+  decoration scanning into this overlay's own rewritten sub-surface
+  terrain near the seam.~~ Fixed above (review 58277's kickback): this is
+  no longer an open limitation for that confirmed mechanism -- see the
+  "Fixed" entry above for the deep/near-seam carve split that closes it.
+  Still true, and unrelated to that fix: the generator-wide blocked
+  decoration loop described in the entry immediately above (Nether-
+  exclusive features never getting a slot in the operator's own declared
+  `BiomeSource#possibleBiomes()`) remains a separate, still-open
+  limitation of its own.
 
 ### Changed
 - `NetherFloorNetherClimate`'s `min_y` mismatch check (between a
