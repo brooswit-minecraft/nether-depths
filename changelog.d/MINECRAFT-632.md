@@ -202,6 +202,62 @@ bump: minor
   Quartz coverage in the near-seam slice now strictly improves (every
   candidate there has real Netherrack to target) at every configured
   depth; no yield trade-off remains from this specific mechanism.
+- A THIRD, independent root cause behind the same above-band divergence
+  family, found by a LIVE Zippy re-run at exact head 680e4f5 (comment
+  58370, John Winstead): `minecraft:disk_clay` (registered via
+  `PlacementUtils#HEIGHTMAP_TOP_SOLID` = `HeightmapPlacement.onHeightmap(OCEAN_FLOOR_WG)`,
+  confirmed against decompiled `net.minecraft.data.worldgen.placement.MiscOverworldPlacements`/
+  `features.MiscOverworldFeatures`) placed clay at Y=0 where a read-only
+  decode of the matched OFF chunk confirmed real deepslate -- even though
+  `NetherFloorOverlayTerrain#applyDeepOverlay`/`applyMarginOverlay` never
+  write at or above Y=0 under any configuration. Root-caused to a THIRD
+  mechanism, unrelated to `EnvironmentScanPlacement`'s `max_steps` bound
+  or `BiomeManager`'s zoom, and with NO such bound at all: confirmed
+  directly against decompiled `net.minecraft.world.level.chunk.ProtoChunk#setBlockState`
+  that every `ChunkAccess#setBlockState` call unconditionally loops
+  `getPersistedStatus().heightmapsAfter()` and updates each live
+  `Heightmap`, and confirmed against decompiled `Heightmap#update` that a
+  write can move a column's recorded heightmap value DOWN (not just up)
+  when it lands at/above the column's own current recorded top. Confirmed
+  against decompiled `ChunkStatus`/`ChunkStep`/`ChunkStatusTasks` that
+  `applyDeepOverlay`'s own call time (inside `fillFromNoise`'s returned
+  future, strictly before that chunk's status is ever advanced to `NOISE`)
+  leaves `OCEAN_FLOOR_WG`/`WORLD_SURFACE_WG` -- exactly DISK_CLAY's own
+  anchor type -- live and incrementally updated by every write, for any
+  column whose real, uncarved terrain already has its topmost-relevant
+  block within reach of the carve's own write range (a deep trench,
+  ravine, or natural subsurface void -- ordinary vanilla terrain shapes,
+  not an edge case). Fixed by giving `applyDeepOverlay`'s own writes a
+  heightmap-bypassing write path (`NetherFloorOverlayTerrain#writeBlock`,
+  `bypassHeightmaps = true`): writes go directly through
+  `ChunkAccess#getSection`/`LevelChunkSection#setBlockState` -- the same
+  real, public section-level call `ProtoChunk#setBlockState` itself makes
+  internally -- instead of through `ChunkAccess#setBlockState`, which
+  skips the heightmap-update loop (and the light-engine notification,
+  already unconditionally a no-op at this call's own generation stage)
+  entirely, making this carve's own blocks permanently invisible to
+  `OCEAN_FLOOR_WG`/`WORLD_SURFACE_WG` while still really placed for
+  everything that reads blocks directly. `applyMarginOverlay` is
+  deliberately NOT given this same bypass: by its own `TAIL`-of-
+  `applyBiomeDecoration` call time the chunk's status is already `CARVERS`,
+  so its own live heightmap set is already the FINAL types
+  (`OCEAN_FLOOR`/`WORLD_SURFACE`/`MOTION_BLOCKING`/`MOTION_BLOCKING_NO_LEAVES`),
+  never the WG types any decoration-time `HeightmapPlacement` reads from
+  -- every such read has already happened by then, and those FINAL types
+  are correctly, desirably updated to reflect this overlay's real terrain
+  for post-decoration consumers (mob spawning, light, structures). The
+  FINAL types' own wholesale re-prime at the very start of
+  `ChunkStatusTasks#generateFeatures` (confirmed in that decompiled
+  source, running before `applyBiomeDecoration` and thus before
+  `applyMarginOverlay` too) rescans this chunk's own actual block data
+  directly, not any heightmap field, so it is unaffected by (and
+  unfixable via) either heightmap-field change -- no vanilla decoration
+  placement found in this investigation anchors on a FINAL type via
+  `HeightmapPlacement` in the first place. New no-boot regression:
+  `NetherFloorOverlayTerrainHeightmapBypassTest`, asserting against the
+  real vanilla `Heightmap.Types` enum (no registry bootstrap needed) that
+  the two types this fix protects are exactly the two types the engine
+  itself classifies as WORLDGEN-only (`keepAfterWorldgen() == false`).
 
 ### Known limitation
 - Native per-biome decoration exclusive to real Nether biomes still does
@@ -246,26 +302,44 @@ bump: minor
   58288/John's 58281 point): `BiomeManager#getBiome`'s own zoom could
   observe this overlay's hard biome discontinuity at the seam from an
   above-seam query.~~ Also fixed above: the `BIOME_ZOOM_MARGIN` split.
-  **Honest final assessment:** both confirmed root causes behind the
-  Zippy-observed above-band block-state divergence are now fixed with
-  structural-bound (not merely-observed-value) margins, backed by
-  decompiled-source evidence and no-boot unit tests for the pure
-  arithmetic in each. This is NOT claimed as a byte-exact, 100%-closed
-  guarantee: (a) neither fix has yet been re-validated by Tayne's own
-  live, paired-seed Zippy re-run against vanilla and FreeTerraForged --
-  every claim here rests on decompiled-source derivation and unit tests,
-  not a real boot; (b) a decoration/placement mechanism with a structural
-  reach this investigation did not find (neither `EnvironmentScanPlacement`-style
-  nor `BiomeManager`-zoom-style) would not be covered by either margin;
-  (c) two small, deliberately accepted, documented trade-offs remain by
-  design, not by oversight: a thin 5-block slice just below the seam now
-  has the operator's original biome tag sitting over this overlay's own
-  Netherrack terrain (cosmetic only -- decoration has already observed the
-  correct biome there before that terrain is carved), and quartz-ore yield
-  is further (slightly) reduced in that same thin slice. Still true, and
-  unrelated to either terrain/biome-margin fix: the generator-wide blocked
-  decoration loop described in the entry immediately above (Nether-
-  exclusive features never getting a slot in the operator's own declared
+  ~~A THIRD, independent root cause (comment 58370, found by a LIVE Zippy
+  re-run at exact head 680e4f5, which had already shipped both fixes
+  above and was rejected anyway): `ChunkAccess#setBlockState`'s own
+  unconditional heightmap-update loop let `applyDeepOverlay`'s below-seam
+  writes silently corrupt `OCEAN_FLOOR_WG`/`WORLD_SURFACE_WG` for any
+  column whose real terrain already reached into the carve's range,
+  feeding a wrong Y into `minecraft:disk_clay` and any other
+  `HeightmapPlacement`-on-a-WG-type decoration feature.~~ Also fixed
+  above: `applyDeepOverlay`'s own heightmap-bypassing write path.
+  **Honest assessment, corrected from this changelog's own prior wording:**
+  this entry previously read as though the Zippy-observed above-band
+  divergence was fully closed once the `EnvironmentScanPlacement` and
+  `BiomeManager`-zoom mechanisms were fixed. A live re-run at that exact
+  head (680e4f5) showed that framing was premature -- a third,
+  independent mechanism (the heightmap one just above) was still live and
+  producing a real, witnessed divergence at that same head. Three
+  confirmed root causes are now fixed, each with decompiled-source
+  evidence and no-boot unit tests for the pure arithmetic/classification
+  involved. This is still NOT claimed as a byte-exact, 100%-closed
+  guarantee, for reasons that have not changed in kind across any of
+  these passes: (a) none of the three fixes has yet been re-validated by
+  Tayne's own live, paired-seed Zippy re-run against vanilla and
+  FreeTerraForged -- every claim here rests on decompiled-source
+  derivation and unit tests, not a real boot, and this exact category of
+  gap (a mechanism this investigation did not find) is precisely how the
+  heightmap mechanism itself was missed in the prior pass; (b) a
+  decoration/placement mechanism with a structural reach none of these
+  three investigations found would not be covered by any of the three
+  fixes; (c) two small, deliberately accepted, documented trade-offs
+  remain by design, not by oversight: a thin 5-block slice just below the
+  seam now has the operator's original biome tag sitting over this
+  overlay's own Netherrack terrain (cosmetic only -- decoration has
+  already observed the correct biome there before that terrain is
+  carved), and quartz-ore yield is further (slightly) reduced in that
+  same thin slice. Still true, and unrelated to any of the three
+  terrain/biome fixes: the generator-wide blocked decoration loop
+  described in the entry immediately above (Nether-exclusive features
+  never getting a slot in the operator's own declared
   `BiomeSource#possibleBiomes()`) remains a separate, still-open
   limitation of its own.
 

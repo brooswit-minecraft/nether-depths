@@ -3,11 +3,13 @@ package io.github.brooswitminecraft.netherdepths;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.RandomState;
 
@@ -160,6 +162,109 @@ public final class NetherFloorOverlayTerrain {
      * overlay's own Nether floor, trading one small cosmetic mismatch for
      * a different one, with no net correctness gain. See the final ticket
      * report/changelog for this explicit, deliberate judgment call.
+     *
+     * <p><b>MINECRAFT-632 live Zippy re-run at exact head (comment 58370,
+     * John Winstead): a THIRD, previously-unconsidered divergence vector,
+     * now closed by {@link #applyDeepOverlay}'s own heightmap-bypassing
+     * write path (see that method's Javadoc).</b> The {@code
+     * EnvironmentScanPlacement}/{@code max_steps} mechanism above is a
+     * block-scan phenomenon; this one is a HEIGHTMAP phenomenon and has NO
+     * {@code max_steps}-style bound at all -- confirmed directly against
+     * this environment's own decompiled {@code net.minecraft.world.level.chunk.ProtoChunk#setBlockState}
+     * (lines ~114-168): every {@code ChunkAccess#setBlockState} call,
+     * including every block {@link #applyDeepOverlay} itself writes at ANY
+     * depth, unconditionally loops {@code this.getPersistedStatus().heightmapsAfter()}
+     * and calls {@code heightmap.update(...)} for each live type, regardless
+     * of the {@code isMoving} parameter (that method body never references
+     * it for this purpose). {@code Heightmap#update} (decompiled {@code
+     * net.minecraft.world.level.levelgen.Heightmap}, lines ~74-96) can move
+     * a column's recorded value DOWN, not just up: writing a non-opaque
+     * (air) state at exactly the column's current recorded top-minus-one
+     * triggers a full downward rescan that adopts whatever the new
+     * topmost-opaque block now is. A write by {@link #applyDeepOverlay} far
+     * below an ORDINARY column's real surface is a correctness no-op here
+     * ({@code if (y <= i - 2) return false;} in that same method -- more
+     * than one block below the current top never does anything), but for a
+     * column whose real, UNCARVED vanilla terrain already has its
+     * topmost-relevant block sitting at or within one block of this
+     * carve's own write range (a deep ocean trench, a ravine, a natural
+     * noise-driven subsurface void -- all ordinary, unremarkable vanilla
+     * terrain shapes), the carve's write silently rewrites that column's
+     * heightmap to a value {@code finalDensity}-derived, not vanilla's own,
+     * EVEN THOUGH {@link #applyDeepOverlay} never writes at or above Y=0
+     * itself.
+     *
+     * <p>Decisive because of WHEN this matters, confirmed against decompiled
+     * {@code net.minecraft.world.level.chunk.status.ChunkStatus}/{@code
+     * ChunkStep}/{@code ChunkStatusTasks}: {@link #applyDeepOverlay} runs
+     * inside {@code fillFromNoise}'s own returned future, strictly BEFORE
+     * {@code ChunkStep#completeChunkGeneration} ever advances
+     * {@code chunk.getPersistedStatus()} to {@code NOISE} (that happens in
+     * a {@code .thenApply} chained ONTO the already-resolved future this
+     * carve itself runs inside of) -- so at the exact moment this carve
+     * writes, {@code getPersistedStatus()} is still the PRIOR status
+     * ({@code BIOMES} or earlier), and {@code ChunkStatus}'s own registration
+     * (`EMPTY` through `SURFACE`) gives every one of those statuses the
+     * SAME {@code heightmapsAfter()} set, {@code WORLDGEN_HEIGHTMAPS =
+     * EnumSet.of(OCEAN_FLOOR_WG, WORLD_SURFACE_WG)} -- not the FINAL
+     * {@code OCEAN_FLOOR}/{@code WORLD_SURFACE}/{@code MOTION_BLOCKING}/{@code
+     * MOTION_BLOCKING_NO_LEAVES} types, which only become live from
+     * {@code CARVERS} onward. Those exact two WG types are precisely what
+     * {@code net.minecraft.data.worldgen.placement.PlacementUtils#HEIGHTMAP_TOP_SOLID}/{@code
+     * HEIGHTMAP_WORLD_SURFACE} resolve to ({@code HeightmapPlacement.onHeightmap(OCEAN_FLOOR_WG)}/{@code
+     * onHeightmap(WORLD_SURFACE_WG)}) -- and {@code
+     * net.minecraft.data.worldgen.features.MiscOverworldFeatures#DISK_CLAY}'s
+     * own registered {@code PlacedFeature} (confirmed in decompiled {@code
+     * net.minecraft.data.worldgen.placement.MiscOverworldPlacements}) is
+     * placed via EXACTLY {@code HEIGHTMAP_TOP_SOLID} -- the real, decoration-time,
+     * HEIGHTMAP-anchored "clay near water" feature John's witness observed
+     * (distinct from the already-fixed {@code EnvironmentScanPlacement}/
+     * {@code CavePlacements#LUSH_CAVES_CLAY} mechanism), run during {@code
+     * applyBiomeDecoration} (status still {@code CARVERS} at that point --
+     * WG types are no longer re-primed, but DISK_CLAY reads whatever
+     * incremental value {@link #applyDeepOverlay}'s own earlier writes left
+     * in {@code OCEAN_FLOOR_WG} for that column). This reconciles John's
+     * exact witness: clay placed at Y=0 where OFF confirms real deepslate,
+     * basalt deltas (a real Nether biome, consistent with carved terrain)
+     * visible at Y=-42 nearby, bedrock at Y=-64 untouched (outside this
+     * carve's own write range and this mechanism both) -- a HEIGHTMAP-driven
+     * divergence, not a new terrain-write-range bug: {@link #applyDeepOverlay}
+     * truly never writes at or above Y=0 (confirmed again below), yet can
+     * still change what a Y=0 decoration decision sees.
+     *
+     * <p><b>Why FINAL-type heightmaps (re-primed wholesale at the START of
+     * {@code ChunkStatusTasks#generateFeatures}, confirmed in that
+     * decompiled source: {@code Heightmap.primeHeightmaps(chunk,
+     * EnumSet.of(MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES, OCEAN_FLOOR,
+     * WORLD_SURFACE))}, BEFORE {@code applyBiomeDecoration} is even called)
+     * are deliberately NOT given the same treatment here:</b> that prime
+     * call rescans this chunk's own ACTUAL block data directly (not any
+     * heightmap field) -- it would observe this carve's real written blocks
+     * regardless of what this fix does to the WG-type heightmap fields, so
+     * protecting only those fields could not change its outcome either way.
+     * No vanilla decoration placement found in this investigation anchors
+     * on the FINAL types via {@code HeightmapPlacement} (every registered
+     * vanilla usage found uses the WG variants specifically, for exactly
+     * this "before decoration, not yet final" reason); the FINAL types
+     * exist for post-decoration consumers (mob spawning, sea level,
+     * structure/light calculations) that correctly WANT to see this
+     * overlay's real terrain, not vanilla's original. Reconstructing a
+     * "what FINAL would have been without this carve" value and feeding it
+     * back into those consumers would be wrong, not merely unnecessary.
+     *
+     * <p><b>Why {@link #applyMarginOverlay} needs no equivalent change:</b>
+     * it runs at {@code applyBiomeDecoration}'s own {@code TAIL} --
+     * strictly after {@code CARVERS} has already completed for this chunk
+     * (confirmed via the same {@code ChunkStep#completeChunkGeneration}
+     * sequencing above), so {@code getPersistedStatus()} is already {@code
+     * CARVERS} by the time it writes, meaning its own {@code
+     * heightmapsAfter()} is already the FINAL set, not the WG set -- its
+     * writes cannot touch {@code OCEAN_FLOOR_WG}/{@code WORLD_SURFACE_WG}
+     * at all, and every decoration-time consumer of those WG types (DISK_CLAY
+     * included) has already run and already recorded its placement by the
+     * time {@link #applyMarginOverlay} fires, so there is nothing left for
+     * it to retroactively corrupt. Its own updates to the FINAL types are
+     * exactly the correct, desired behavior described above.
      */
     static final int SEAM_SCAN_MARGIN = 32;
 
@@ -203,6 +308,25 @@ public final class NetherFloorOverlayTerrain {
      * this exact chunk, and reading it back via {@code getNoiseBiome} is
      * both correct and far cheaper than re-sampling the original resolver
      * a second time per block.
+     *
+     * <p><b>MINECRAFT-632 live Zippy re-run (comment 58370): this method's
+     * own writes now deliberately bypass the engine's own incremental
+     * heightmap-update loop entirely</b> -- see {@link #SEAM_SCAN_MARGIN}'s
+     * own Javadoc for the full decompiled-source investigation. Routed
+     * through {@link #overwriteColumnRange}'s {@code bypassHeightmaps = true}
+     * path, which writes directly via {@code ChunkAccess#getSection}/{@code
+     * LevelChunkSection#setBlockState} instead of {@code ChunkAccess#setBlockState}
+     * -- the exact same section-level call vanilla's own {@code
+     * ProtoChunk#setBlockState} already makes internally, just without the
+     * heightmap (and light-engine, itself already a no-op before {@code
+     * INITIALIZE_LIGHT}) bookkeeping layered on top of it. This makes this
+     * carve's blocks permanently invisible to {@code OCEAN_FLOOR_WG}/{@code
+     * WORLD_SURFACE_WG} -- the only two heightmap types live at this
+     * method's own call time -- exactly matching what those heightmaps
+     * would have reported against the operator's own original, uncarved
+     * terrain, while the blocks themselves are still really placed for
+     * everything that reads them directly (quartz, the margin carve's own
+     * Deep-Dark check, a real boot's own rendering).
      */
     public static void applyDeepOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
         ChunkPos chunkPos = chunk.getPos();
@@ -216,7 +340,7 @@ public final class NetherFloorOverlayTerrain {
                 double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
                 int marginSplit = marginSplitY(firstOverlayY, seamFloor);
-                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, firstOverlayY, marginSplit);
+                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, firstOverlayY, marginSplit, true);
             }
         }
     }
@@ -231,6 +355,22 @@ public final class NetherFloorOverlayTerrain {
      * own native decoration body (and this mod's own quartz-ore pass) have
      * already run for this chunk against this slice's STILL-ORIGINAL
      * terrain -- the entire point of deferring it this far.
+     *
+     * <p><b>MINECRAFT-632 live Zippy re-run (comment 58370): deliberately
+     * NOT given {@link #applyDeepOverlay}'s own heightmap bypass</b> -- by
+     * this method's own call time {@code chunk.getPersistedStatus()} is
+     * already {@code CARVERS} (committed before {@code FEATURES}, which is
+     * the status this method itself runs under), so its own {@code
+     * heightmapsAfter()} is already the FINAL set ({@code OCEAN_FLOOR}/{@code
+     * WORLD_SURFACE}/{@code MOTION_BLOCKING}/{@code MOTION_BLOCKING_NO_LEAVES}),
+     * never the WG types any decoration-time {@code HeightmapPlacement}
+     * reads from -- every such read already happened before this method's
+     * own {@code TAIL} timing. Updating the FINAL types correctly, as
+     * {@code ChunkAccess#setBlockState} already does unmodified, is the
+     * right, desired behavior here: those types are consumed by
+     * post-decoration machinery (mob spawning, light, structures) that
+     * should see this overlay's real terrain. See {@link #SEAM_SCAN_MARGIN}'s
+     * own Javadoc for the full investigation this rests on.
      */
     public static void applyMarginOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
         ChunkPos chunkPos = chunk.getPos();
@@ -244,7 +384,7 @@ public final class NetherFloorOverlayTerrain {
                 double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
                 int marginSplit = marginSplitY(firstOverlayY, seamFloor);
-                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, marginSplit, seamFloor);
+                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, marginSplit, seamFloor, false);
             }
         }
     }
@@ -271,19 +411,62 @@ public final class NetherFloorOverlayTerrain {
      * The actual per-column write loop shared by {@link #applyDeepOverlay}
      * and {@link #applyMarginOverlay} -- identical Deep-Dark-preservation
      * and block-selection logic either way, only the {@code [fromYInclusive,
-     * toYExclusive)} range differs between the two callers.
+     * toYExclusive)} range and {@code bypassHeightmaps} differ between the
+     * two callers. {@code bypassHeightmaps} selects which of
+     * {@link #writeBlock}'s two write paths is used for every block in
+     * this range -- see {@link #applyDeepOverlay}/{@link #applyMarginOverlay}'s
+     * own Javadoc, and {@link #SEAM_SCAN_MARGIN}'s, for why they differ.
      */
     private static void overwriteColumnRange(
             ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry, DensityFunction netherFinalDensity,
-            BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive) {
+            BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive, boolean bypassHeightmaps) {
         for (int y = fromYInclusive; y < toYExclusive; y++) {
             Holder<Biome> biomeAtBlock = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
             if (shouldPreserveOriginal(biomeAtBlock)) {
                 continue;
             }
             BlockState state = blockStateAt(netherFinalDensity, x, y, z, entry.bounds().lowerY());
-            chunk.setBlockState(pos.set(x, y, z), state, false);
+            writeBlock(chunk, pos.set(x, y, z), state, bypassHeightmaps);
         }
+    }
+
+    /**
+     * MINECRAFT-632 live Zippy re-run (comment 58370): the actual two write
+     * paths {@link #overwriteColumnRange} picks between. {@code
+     * bypassHeightmaps = false} is just {@code ChunkAccess#setBlockState}
+     * unchanged -- the same call this class always made. {@code
+     * bypassHeightmaps = true} writes directly to the backing {@link
+     * LevelChunkSection} instead, via {@code ChunkAccess#getSection}/{@code
+     * #getSectionIndex} and {@link SectionPos#sectionRelative} -- the same
+     * real, public vanilla API {@code ProtoChunk#setBlockState} itself
+     * calls internally (confirmed in that decompiled source) -- which
+     * updates the section's own block/fluid bookkeeping exactly as before
+     * but skips BOTH of the two things {@code ChunkAccess#setBlockState}
+     * layers on top of it: the light-engine notification (already
+     * unconditionally skipped at this call's own generation stage, since
+     * {@code chunk}'s light engine is not yet installed before {@code
+     * INITIALIZE_LIGHT}) and, the actual point of this path, the
+     * incremental heightmap-update loop over {@code
+     * getPersistedStatus().heightmapsAfter()} -- see {@link
+     * #SEAM_SCAN_MARGIN}'s own Javadoc for the full investigation this
+     * bypass exists to fix. No heightmap snapshot/restore is needed: never
+     * running the update in the first place is simpler and strictly
+     * equivalent to "restore to the value it would have had," without any
+     * risk of the restored value itself drifting from a correct
+     * reconstruction.
+     */
+    private static void writeBlock(ChunkAccess chunk, BlockPos pos, BlockState state, boolean bypassHeightmaps) {
+        if (!bypassHeightmaps) {
+            chunk.setBlockState(pos, state, false);
+            return;
+        }
+        int y = pos.getY();
+        LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(y));
+        section.setBlockState(
+                SectionPos.sectionRelative(pos.getX()),
+                SectionPos.sectionRelative(y),
+                SectionPos.sectionRelative(pos.getZ()),
+                state);
     }
 
     /**
