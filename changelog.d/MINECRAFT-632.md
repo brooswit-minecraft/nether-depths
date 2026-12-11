@@ -67,6 +67,15 @@ bump: minor
   divergent seam.
 
 ### Fixed
+- `NetherFloorOverlayTerrain#applyOverlay` no longer overwrites the active
+  dimension's own sealed bedrock row at its actual floor (`minBuildHeight`)
+  -- confirmed by a real disposable Zippy test (comment 58268) that
+  21,504/79,616 Y=floor cells across 311 matched interior chunks had
+  become Netherrack where vanilla's own fill, with the overlay off, left
+  solid bedrock. The overlay's below-seam write loop now starts one block
+  above the floor (`NetherFloorOverlayTerrain#firstOverlayY`), leaving
+  vanilla's own sealed floor completely untouched regardless of how deep
+  the local seam reaches.
 - The overlay's own opt-in config (`NetherFloorOverlayConfig`) now registers
   under an explicit, unique file name instead of colliding with
   `NetherFloorBoundaryConfig`'s own default-derived SERVER-type config
@@ -124,6 +133,34 @@ bump: minor
   placement (`NetherFloorGlowstoneHandler`'s `Feature.GLOWSTONE_BLOB` call)
   and the Deep-Dark-preserving terrain/biome substitution itself were
   already, and remain, unaffected by any of this.
+- A real disposable Zippy test (comments 58268/58271, confirmed on both
+  vanilla and FreeTerraForged) found above-band block states can still
+  diverge from the operator's own original generator despite above-band
+  biome selection matching exactly (e.g. `lush_caves_clay`/redstone ore
+  landing differently with the overlay on vs. off). Root cause, confirmed
+  against this environment's own decompiled vanilla sources: some native
+  Overworld decoration features (e.g. `CavePlacements#LUSH_CAVES_CLAY`,
+  via `PlacementUtils#RANGE_BOTTOM_TO_MAX_TERRAIN_HEIGHT` +
+  `EnvironmentScanPlacement`) draw a candidate origin uniformly across the
+  ENTIRE vertical column -- including inside and below this overlay's own
+  band -- then scan downward through air for a solid floor to place
+  against; because this overlay genuinely rewrites sub-surface terrain
+  below the seam, such a scan can land differently than it would against
+  the operator's own original terrain, even though the feature's own
+  final write may end up above the seam. This is not a bug the Mixin/write
+  guards introduce (ruled out: no `instanceof`/identity-sensitive checks
+  against the wrapped `WorldGenLevel` exist anywhere in the relevant
+  vanilla placement code, and the write guards never intercept anything
+  but this mod's own writes) -- it is an inherent consequence of rewriting
+  sub-surface terrain at all, shared by any full-column-scanning
+  decoration feature. No small, below-band-only correction exists: the
+  only ways to close it would be to not rewrite sub-surface terrain (which
+  defeats this ticket's purpose) or to reproduce vanilla's own terrain
+  fill byte-for-byte below the seam (already a documented approximation,
+  not attempted for this ticket's scope). Left as an explicit, named gap
+  rather than forced; this does not affect the fixed bedrock-floor issue
+  above, the quartz-ore positive, or Deep Dark precedence, all separately
+  confirmed.
 
 ### Changed
 - `NetherFloorNetherClimate`'s `min_y` mismatch check (between a

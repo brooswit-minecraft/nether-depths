@@ -102,6 +102,14 @@ public final class NetherFloorOverlayTerrain {
     public static void applyOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
         ChunkPos chunkPos = chunk.getPos();
         int minBuildHeight = chunk.getMinBuildHeight();
+        // MINECRAFT-632 review (comment 58268, Tayne's Zippy test): vanilla's own real fill already
+        // unconditionally seals the dimension's actual bottom row (y == minBuildHeight) as bedrock --
+        // the "sealed bedrock at the actual bottom" requirement this ticket has always carried. This
+        // loop previously started AT minBuildHeight, overwriting that sealed row with Netherrack/air
+        // like any other below-seam block; starting one block above it leaves vanilla's own bedrock
+        // floor completely untouched, the same guarantee the original nether_floor_overworld preset's
+        // own NetherFloorBedrockFloorHandler provides for its generator by construction.
+        int firstOverlayY = firstOverlayY(minBuildHeight);
         DensityFunction netherFinalDensity = entry.netherRandomState().router().finalDensity();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
@@ -110,7 +118,7 @@ public final class NetherFloorOverlayTerrain {
                 int z = chunkPos.getMinBlockZ() + dz;
                 double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
-                for (int y = minBuildHeight; y < seamFloor; y++) {
+                for (int y = firstOverlayY; y < seamFloor; y++) {
                     Holder<Biome> biomeAtBlock = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
                     if (shouldPreserveOriginal(biomeAtBlock)) {
                         continue;
@@ -120,6 +128,19 @@ public final class NetherFloorOverlayTerrain {
                 }
             }
         }
+    }
+
+    /**
+     * MINECRAFT-632 review (comment 58268): the first Y this overlay is
+     * ever allowed to overwrite -- one block above the dimension's own
+     * actual floor, so vanilla's own sealed bedrock row at {@code
+     * minBuildHeight} itself is never touched, no matter how deep the
+     * local seam reaches. Pure and engine-free so the exclusion itself is
+     * directly unit-testable without a real chunk -- see
+     * {@code NetherFloorOverlayTerrainBedrockPreservationTest}.
+     */
+    static int firstOverlayY(int minBuildHeight) {
+        return minBuildHeight + 1;
     }
 
     /**
