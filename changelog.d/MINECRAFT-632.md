@@ -43,6 +43,15 @@ bump: minor
   position and the level's real `minBuildHeight`, and that the per-chunk
   seeding is genuinely deterministic across repeated calls with the same
   inputs -- not merely documented as such.
+- `NetherFloorOverlayFeatures#featureGuardedLevel` also rejects any write
+  outside the chunk actually being generated right now (review 58214):
+  `ore_quartz_nether`'s own `InSquarePlacement` modifier can spread a
+  candidate write into a neighboring chunk whose own new-chunk provenance
+  this guard has no way to establish -- unlike `NetherFloorGlowstoneHandler`
+  (protected by a separate durable pending-flag/`ChunkEvent.Load` gate),
+  this write-time guard is quartz's only retrofit protection, so for this
+  first bounded pass a write outside the generating chunk is rejected
+  outright rather than trusted.
 - A fail-safe bounds check (`NetherFloorOverworldPreset#isSafeOverlayBand`):
   an invalid or out-of-range band (non-positive depth, inverted bounds, or
   a band that doesn't fit the active dimension's real height) now disables

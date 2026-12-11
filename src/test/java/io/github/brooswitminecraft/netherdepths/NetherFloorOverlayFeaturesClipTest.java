@@ -37,9 +37,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class NetherFloorOverlayFeaturesClipTest {
 
-    /** Same tiny stand-in {@code NetherFloorInterceptingProxyTest} uses, generalized to carry a destination Y and a deep-dark flag instead of a glowstone flag. */
+    /** Same tiny stand-in {@code NetherFloorInterceptingProxyTest} uses, generalized to carry a destination Y, a deep-dark flag, and (review 58214) an outside-generating-chunk flag instead of a glowstone flag. */
     private interface FakeWriter {
-        boolean setBlock(int destinationY, boolean destinationIsDeepDark, int flags);
+        boolean setBlock(int destinationY, boolean destinationIsDeepDark, boolean destinationOutsideGeneratingChunk, int flags);
 
         boolean otherMethod();
     }
@@ -49,7 +49,7 @@ class NetherFloorOverlayFeaturesClipTest {
         boolean otherMethodReached;
 
         @Override
-        public boolean setBlock(int destinationY, boolean destinationIsDeepDark, int flags) {
+        public boolean setBlock(int destinationY, boolean destinationIsDeepDark, boolean destinationOutsideGeneratingChunk, int flags) {
             setBlockReached = true;
             return true;
         }
@@ -63,7 +63,7 @@ class NetherFloorOverlayFeaturesClipTest {
 
     /** Same shape as {@code featureGuardedLevel}'s own predicate: reject unless {@code shouldAllowWrite} says yes for the injected seam. */
     private static java.util.function.Predicate<Object[]> rejectUnlessAllowed(double seam) {
-        return args -> !NetherFloorOverlayFeatures.shouldAllowWrite((boolean) args[1], (int) args[0], seam);
+        return args -> !NetherFloorOverlayFeatures.shouldAllowWrite((boolean) args[1], (boolean) args[2], (int) args[0], seam);
     }
 
     @Test
@@ -72,7 +72,7 @@ class NetherFloorOverlayFeaturesClipTest {
         FakeWriter guarded = NetherFloorGlowstoneHandler.interceptingProxy(
                 FakeWriter.class, recorder, "setBlock", rejectUnlessAllowed(10.0));
 
-        boolean result = guarded.setBlock(20, false, 3); // not Deep Dark, but at/above the injected seam
+        boolean result = guarded.setBlock(20, false, false, 3); // not Deep Dark, inside the generating chunk, but at/above the injected seam
 
         assertFalse(result, "a rejected call's own return value must be false");
         assertFalse(recorder.setBlockReached, "the delegate must never be invoked for a clipped write");
@@ -84,7 +84,7 @@ class NetherFloorOverlayFeaturesClipTest {
         FakeWriter guarded = NetherFloorGlowstoneHandler.interceptingProxy(
                 FakeWriter.class, recorder, "setBlock", rejectUnlessAllowed(10.0));
 
-        boolean result = guarded.setBlock(5, true, 3); // strictly below the injected seam, but Deep Dark
+        boolean result = guarded.setBlock(5, true, false, 3); // strictly below the injected seam, inside the generating chunk, but Deep Dark
 
         assertFalse(result, "Deep Dark must take precedence even on an otherwise-eligible write");
         assertFalse(recorder.setBlockReached, "the delegate must never be invoked for a Deep Dark destination");
@@ -96,10 +96,23 @@ class NetherFloorOverlayFeaturesClipTest {
         FakeWriter guarded = NetherFloorGlowstoneHandler.interceptingProxy(
                 FakeWriter.class, recorder, "setBlock", rejectUnlessAllowed(10.0));
 
-        boolean result = guarded.setBlock(5, false, 3); // strictly below the injected seam, not Deep Dark
+        boolean result = guarded.setBlock(5, false, false, 3); // strictly below the injected seam, not Deep Dark, inside the generating chunk
 
         assertTrue(result, "an allowed call must return the real delegate's own result");
         assertTrue(recorder.setBlockReached, "the delegate must actually be invoked for an allowed write");
+    }
+
+    @Test
+    void writeOutsideTheGeneratingChunkNeverReachesTheDelegateEvenBelowSeamAndNotDeepDark() {
+        // MINECRAFT-632 review (comment 58214): the adjacent-chunk border control John asked for.
+        RecordingFakeWriter recorder = new RecordingFakeWriter();
+        FakeWriter guarded = NetherFloorGlowstoneHandler.interceptingProxy(
+                FakeWriter.class, recorder, "setBlock", rejectUnlessAllowed(10.0));
+
+        boolean result = guarded.setBlock(5, false, true, 3); // strictly below the injected seam, not Deep Dark, but OUTSIDE the generating chunk
+
+        assertFalse(result, "a write outside the generating chunk must never reach the delegate, even when otherwise eligible");
+        assertFalse(recorder.setBlockReached, "the delegate must never be invoked for a write into a neighboring chunk");
     }
 
     @Test

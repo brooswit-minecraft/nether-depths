@@ -29,16 +29,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class NetherFloorOverlayFeaturesWriteGuardTest {
 
     @Test
-    void allowsWriteStrictlyBelowSeamWhenNotDeepDark() {
-        assertTrue(NetherFloorOverlayFeatures.shouldAllowWrite(false, 9, 10.0));
-        assertTrue(NetherFloorOverlayFeatures.shouldAllowWrite(false, -40, -32.0));
+    void allowsWriteStrictlyBelowSeamWhenNotDeepDarkAndInsideTheGeneratingChunk() {
+        assertTrue(NetherFloorOverlayFeatures.shouldAllowWrite(false, false, 9, 10.0));
+        assertTrue(NetherFloorOverlayFeatures.shouldAllowWrite(false, false, -40, -32.0));
     }
 
     @Test
     void rejectsWriteAtOrAboveItsDestinationSeamRegardlessOfBiome() {
-        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(false, 10, 10.0), "at the seam exactly");
-        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(false, 11, 10.0), "above the seam");
-        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(true, 300, -32.0), "far above a deeply negative seam, and Deep Dark");
+        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(false, false, 10, 10.0), "at the seam exactly");
+        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(false, false, 11, 10.0), "above the seam");
+        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(true, false, 300, -32.0), "far above a deeply negative seam, and Deep Dark");
     }
 
     @Test
@@ -48,7 +48,19 @@ class NetherFloorOverlayFeaturesWriteGuardTest {
         // NetherFloorOverlayBiomes#selectBelowSeamBiome and
         // NetherFloorOverlayTerrain#shouldPreserveOriginal already
         // guarantee for biome selection and terrain.
-        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(true, 9, 10.0));
-        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(true, -40, -32.0));
+        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(true, false, 9, 10.0));
+        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(true, false, -40, -32.0));
+    }
+
+    @Test
+    void rejectsWriteOutsideTheGeneratingChunkEvenWhenBelowSeamAndNotDeepDark() {
+        // MINECRAFT-632 review (comment 58214): ore_quartz_nether's own
+        // InSquarePlacement modifier can spread a candidate write into a
+        // neighboring chunk whose own new-chunk provenance this guard has
+        // no way to establish -- rejected outright for this first bounded
+        // pass, even though the write is otherwise perfectly eligible on
+        // seam/Deep-Dark grounds alone.
+        assertFalse(NetherFloorOverlayFeatures.shouldAllowWrite(false, true, 9, 10.0),
+                "an otherwise-eligible write outside the generating chunk must still be rejected");
     }
 }

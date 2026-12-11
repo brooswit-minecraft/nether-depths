@@ -156,7 +156,7 @@ public final class NetherFloorOverlayFeatures {
         int originY = level.getMinBuildHeight();
         WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(RandomSupport.generateUniqueSeed()));
         random.setDecorationSeed(level.getSeed(), originX, originZ);
-        WorldGenLevel guarded = featureGuardedLevel(level, entry);
+        WorldGenLevel guarded = featureGuardedLevel(level, chunkPos, entry);
         placer.place(entry.oreQuartzNetherFeature(), guarded, generator, random, new BlockPos(originX, originY, originZ));
     }
 
@@ -170,38 +170,55 @@ public final class NetherFloorOverlayFeatures {
      * than a parallel {@code Proxy} mechanism. Package-visible so {@code
      * NetherFloorOverlayFeaturesClipTest} can exercise the same real
      * dispatch this production call site uses.
+     *
+     * <p>MINECRAFT-632 review follow-up (comment 58214): also rejects any
+     * write outside {@code generatingChunk} -- the one chunk this exact
+     * {@code applyBiomeDecoration} call is actually generating right now.
+     * {@code ore_quartz_nether}'s own {@code InSquarePlacement} modifier can
+     * spread a candidate write into a NEIGHBORING chunk, and merely being
+     * invoked from the FEATURES status of the chunk currently generating
+     * does not by itself establish that a neighbor is also new -- unlike
+     * {@link NetherFloorGlowstoneHandler}, which has a separate durable
+     * pending-flag/{@code ChunkEvent.Load} gate protecting every chunk it
+     * ever touches, this write-time guard is quartz's ONLY retrofit
+     * protection, so for this first bounded pass a write outside the
+     * generating chunk is rejected outright rather than trusted.
      */
-    static WorldGenLevel featureGuardedLevel(WorldGenLevel level, NetherFloorOverlayRegistry.Entry entry) {
+    static WorldGenLevel featureGuardedLevel(WorldGenLevel level, ChunkPos generatingChunk, NetherFloorOverlayRegistry.Entry entry) {
         return NetherFloorGlowstoneHandler.interceptingProxy(WorldGenLevel.class, level, "setBlock", args -> {
             if (!(args.length >= 1 && args[0] instanceof BlockPos pos)) {
                 return false;
             }
+            boolean destinationOutsideGeneratingChunk = new ChunkPos(pos).x != generatingChunk.x || new ChunkPos(pos).z != generatingChunk.z;
             double seam = NetherFloorOverworldPreset.seamHeight(
                     ((ServerChunkCache) level.getChunkSource()).randomState(),
                     pos.getX(), pos.getZ(), entry.bounds());
             Holder<Biome> destinationBiome = level.getBiome(pos);
             boolean destinationIsDeepDark = NetherFloorOverlayBiomes.isDeepDark(destinationBiome);
-            return !shouldAllowWrite(destinationIsDeepDark, pos.getY(), seam);
+            return !shouldAllowWrite(destinationIsDeepDark, destinationOutsideGeneratingChunk, pos.getY(), seam);
         });
     }
 
     /**
      * The pure write-allow decision, with no {@code BlockPos}/{@code
-     * Holder}/engine dependency at all -- same "reduce to primitives"
-     * convention {@link NetherFloorGlowstoneHandler#shouldRejectWrite}
+     * Holder}/{@code ChunkPos} dependency at all -- same "reduce to
+     * primitives" convention {@link NetherFloorGlowstoneHandler#shouldRejectWrite}
      * already established for the exact same kind of write-time guard.
      * {@code true} iff the write's destination is strictly below its own
-     * column's local seam AND that destination's already-resolved biome is
-     * not Deep Dark -- Deep Dark always wins, matching the same precedence
-     * {@link NetherFloorOverlayBiomes#selectBelowSeamBiome}/{@link
+     * column's local seam, is NOT outside the chunk actually being
+     * generated right now (review 58214), AND that destination's
+     * already-resolved biome is not Deep Dark -- Deep Dark always wins,
+     * matching the same precedence {@link NetherFloorOverlayBiomes#selectBelowSeamBiome}/{@link
      * NetherFloorOverlayTerrain#shouldPreserveOriginal} already guarantee
      * for biome selection and terrain.
      *
-     * @param destinationIsDeepDark whether the write's destination column's own already-resolved biome is Deep Dark.
-     * @param destinationY          the write's own destination Y.
-     * @param destinationSeam       {@link NetherFloorOverworldPreset#seamHeight} at the write's own destination column (x, z).
+     * @param destinationIsDeepDark          whether the write's destination column's own already-resolved biome is Deep Dark.
+     * @param destinationOutsideGeneratingChunk whether the write's destination column falls outside the one chunk actually being generated right now.
+     * @param destinationY                   the write's own destination Y.
+     * @param destinationSeam                {@link NetherFloorOverworldPreset#seamHeight} at the write's own destination column (x, z).
      */
-    public static boolean shouldAllowWrite(boolean destinationIsDeepDark, int destinationY, double destinationSeam) {
-        return destinationY < destinationSeam && !destinationIsDeepDark;
+    public static boolean shouldAllowWrite(
+            boolean destinationIsDeepDark, boolean destinationOutsideGeneratingChunk, int destinationY, double destinationSeam) {
+        return destinationY < destinationSeam && !destinationIsDeepDark && !destinationOutsideGeneratingChunk;
     }
 }
