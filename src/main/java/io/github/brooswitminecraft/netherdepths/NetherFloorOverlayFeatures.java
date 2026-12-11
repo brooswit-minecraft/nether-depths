@@ -3,12 +3,13 @@ package io.github.brooswitminecraft.netherdepths;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomSupport;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 
@@ -93,6 +94,33 @@ import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
  */
 public final class NetherFloorOverlayFeatures {
 
+    /**
+     * MINECRAFT-632 review (self-review finding on 2da8357): the exact
+     * real-vs-fake seam a focused integration-path regression needs.
+     * {@code placeWithBiomeCheck} itself is a real vanilla method on a
+     * real registered {@code PlacedFeature} -- calling it for real in a
+     * plain JUnit test would need a real {@code ChunkGenerator}/{@code
+     * BiomeSource} the same way every other "needs the real engine" case
+     * in this suite already does (see {@code NetherFloorOverworldPresetDatapackContractTest}'s
+     * own class Javadoc for why merely referencing some vanilla classes'
+     * static initializers already fails outside NeoForge's own modlauncher
+     * boot). {@link #placeBelowBandFeatures} always uses {@link #REAL_PLACER}
+     * in production; the package-visible overload below lets a test inject
+     * a recording fake instead, so everything AROUND the real placement
+     * call -- which feature holder is selected, that it is invoked exactly
+     * once, that the level handed to it is the write-guarded wrapper (not
+     * the raw level), the computed origin, and that the per-chunk seeding
+     * is genuinely deterministic -- is covered for real, without needing
+     * the real placement call itself to run.
+     */
+    @FunctionalInterface
+    interface FeaturePlacer {
+        boolean place(Holder<PlacedFeature> feature, WorldGenLevel level, ChunkGenerator generator, RandomSource random, BlockPos pos);
+    }
+
+    private static final FeaturePlacer REAL_PLACER =
+            (feature, level, generator, random, pos) -> feature.value().placeWithBiomeCheck(level, generator, random, pos);
+
     private NetherFloorOverlayFeatures() {
     }
 
@@ -108,16 +136,28 @@ public final class NetherFloorOverlayFeatures {
      * subject to {@link #featureGuardedLevel}'s write-time clip.
      */
     public static void placeBelowBandFeatures(
-            WorldGenLevel level, ChunkGenerator generator, ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry) {
-        ChunkPos chunkPos = chunk.getPos();
+            WorldGenLevel level, ChunkGenerator generator, ChunkPos chunkPos, NetherFloorOverlayRegistry.Entry entry) {
+        placeBelowBandFeatures(level, generator, chunkPos, entry, REAL_PLACER);
+    }
+
+    /**
+     * The real implementation, with the actual placement call factored out
+     * behind {@link FeaturePlacer} -- see that interface's own Javadoc for
+     * why. {@code placeBelowBandFeatures(WorldGenLevel, ChunkGenerator,
+     * ChunkPos, Entry)} is the only production entry point ({@link
+     * #REAL_PLACER} is always used there); this overload exists purely so
+     * {@code NetherFloorOverlayFeaturesIntegrationPathTest} can observe
+     * everything else this method does around that one call.
+     */
+    static void placeBelowBandFeatures(
+            WorldGenLevel level, ChunkGenerator generator, ChunkPos chunkPos, NetherFloorOverlayRegistry.Entry entry, FeaturePlacer placer) {
         int originX = chunkPos.getMinBlockX();
         int originZ = chunkPos.getMinBlockZ();
         int originY = level.getMinBuildHeight();
         WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(RandomSupport.generateUniqueSeed()));
         random.setDecorationSeed(level.getSeed(), originX, originZ);
         WorldGenLevel guarded = featureGuardedLevel(level, entry);
-        entry.oreQuartzNetherFeature().value()
-                .placeWithBiomeCheck(guarded, generator, random, new BlockPos(originX, originY, originZ));
+        placer.place(entry.oreQuartzNetherFeature(), guarded, generator, random, new BlockPos(originX, originY, originZ));
     }
 
     /**

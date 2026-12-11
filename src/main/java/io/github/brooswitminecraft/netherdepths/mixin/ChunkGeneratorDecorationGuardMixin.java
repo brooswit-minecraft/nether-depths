@@ -78,6 +78,6 @@ public abstract class ChunkGeneratorDecorationGuardMixin {
         if (entry == null) {
             return;
         }
-        NetherFloorOverlayFeatures.placeBelowBandFeatures(level, generator, chunk, entry);
+        NetherFloorOverlayFeatures.placeBelowBandFeatures(level, generator, chunk.getPos(), entry);
     }
 }

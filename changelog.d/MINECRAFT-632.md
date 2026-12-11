@@ -34,7 +34,15 @@ bump: minor
   build-height range, not this overlay's configured band. Wired into
   `ChunkGeneratorDecorationGuardMixin`'s `applyBiomeDecoration` injection
   (which already receives a real `WorldGenLevel`), not the terrain/biome
-  mixin's `fillFromNoise` injection (which never does).
+  mixin's `fillFromNoise` injection (which never does). A focused
+  integration-path regression (`NetherFloorOverlayFeaturesIntegrationPathTest`,
+  via an injectable `FeaturePlacer` seam production never uses) confirms
+  the real `placeBelowBandFeatures` call resolves and invokes the Entry's
+  own quartz feature exactly once, hands the real write-guarded level (not
+  the raw one) to that call, computes the origin from the chunk's own
+  position and the level's real `minBuildHeight`, and that the per-chunk
+  seeding is genuinely deterministic across repeated calls with the same
+  inputs -- not merely documented as such.
 - A fail-safe bounds check (`NetherFloorOverworldPreset#isSafeOverlayBand`):
   an invalid or out-of-range band (non-positive depth, inverted bounds, or
   a band that doesn't fit the active dimension's real height) now disables
