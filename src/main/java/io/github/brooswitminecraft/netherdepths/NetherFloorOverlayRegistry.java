@@ -117,7 +117,15 @@ public final class NetherFloorOverlayRegistry {
         int minBuildHeight = level.getMinBuildHeight();
         int height = level.getHeight();
         double depth = NetherFloorOverlayConfig.depth();
-        NetherFloorOverworldPreset.Bounds bounds = NetherFloorOverworldPreset.bandBoundsFor(minBuildHeight, depth);
+        // MINECRAFT-632 review (comment 58204, finding 1): NEVER bandBoundsFor(minBuildHeight, depth) here --
+        // that helper deliberately defers to the legacy NetherFloorBoundaryConfig TOML whenever
+        // (minBuildHeight, depth) happens to equal (-64, DEFAULT_DEPTH), which is correct for the ORIGINAL
+        // preset (whose own minY/depth are always exactly that pair) but wrong for this overlay: a vanilla
+        // Overworld (minY -64) left at this overlay's own default depth (64) would otherwise silently inherit
+        // whatever band an operator customized in the UNRELATED legacy config, instead of this overlay's own
+        // [minY, minY + depth) computed purely from its own netherFloorOverlayDepth. genericBandBounds never
+        // consults the legacy config at all, so the two specs can never cross-contaminate each other's bounds.
+        NetherFloorOverworldPreset.Bounds bounds = NetherFloorOverworldPreset.genericBandBounds(minBuildHeight, depth);
         if (!NetherFloorOverworldPreset.isSafeOverlayBand(minBuildHeight, height, bounds.lowerY(), bounds.upperY(), depth)) {
             ACTIVE.remove(generator);
             if (WARNED_UNSAFE_BAND.add(level.dimension().location())) {

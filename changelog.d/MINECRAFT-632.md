@@ -37,6 +37,41 @@ bump: minor
   (including the active overlay's real configured depth) generation
   itself uses, instead of silently assuming the default 64-block depth
   for every live caller (review 58151).
+- The overlay's own band (`NetherFloorOverlayRegistry#prime`) no longer
+  routes through `NetherFloorOverworldPreset#bandBoundsFor`, which
+  deliberately defers to the UNRELATED legacy `NetherFloorBoundaryConfig`
+  TOML whenever the active dimension's `(minY, depth)` happens to equal
+  `(-64, 64)` -- a vanilla Overworld overlay left at its own default depth
+  could previously have silently inherited whatever band an operator
+  customized for the legacy preset alone. The overlay now always derives
+  its band purely from its own configured depth via `genericBandBounds`
+  (review 58204).
+
+### Known limitation
+- Native per-biome decoration exclusive to real Nether biomes (e.g.
+  `glowstone_extra`, Nether quartz ore) does not occur below the band
+  under the new generic overlay specifically (the original
+  `nether_floor_overworld` preset is unaffected). Vanilla's chunk
+  generator builds its entire feature-selection machinery
+  (`ChunkGenerator#featuresPerStep`, and `applyBiomeDecoration`'s own
+  `set.retainAll(biomeSource.possibleBiomes())`) from the generator's
+  real, DECLARED `BiomeSource#possibleBiomes()` -- which this overlay
+  deliberately never replaces (that's the whole point: the operator's own
+  selected generator/biome source stay untouched). Since a vanilla
+  Overworld's own biome source never declares any Nether biome as
+  possible, Nether-exclusive features are never assigned a slot in that
+  machinery at all, and are additionally stripped from each chunk's own
+  candidate-biome set before the per-biome feature loop runs. This mod's
+  own explicit direct placement (`NetherFloorGlowstoneHandler`'s
+  `Feature.GLOWSTONE_BLOB` call) and the Deep-Dark-preserving
+  terrain/biome substitution itself are unaffected -- only decoration
+  that depends on vanilla's own native per-biome feature selection is
+  not reproduced below the band. No small, below-band-only correction
+  exists: the only way to make vanilla's own machinery select Nether
+  features would be to amend `BiomeSource#possibleBiomes()` itself, which
+  is also consulted by structure-placement eligibility and
+  locate-biome/structure-search machinery well above the band, so doing
+  so would not stay scoped to below the band (review 58204).
 
 ### Changed
 - `NetherFloorNetherClimate`'s `min_y` mismatch check (between a
