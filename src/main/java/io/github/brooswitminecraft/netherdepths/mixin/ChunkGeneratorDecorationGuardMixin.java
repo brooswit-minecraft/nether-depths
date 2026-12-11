@@ -1,12 +1,17 @@
 package io.github.brooswitminecraft.netherdepths.mixin;
 
 import io.github.brooswitminecraft.netherdepths.NetherFloorGlowstoneHandler;
+import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayFeatures;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayRegistry;
+import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * MINECRAFT-632 (John's follow-up, comment 58136): route-2 of the
@@ -42,5 +47,37 @@ public abstract class ChunkGeneratorDecorationGuardMixin {
     private WorldGenLevel netherdepths$guardGlowstoneDecoration(WorldGenLevel level) {
         NetherFloorOverlayRegistry.Entry entry = NetherFloorOverlayRegistry.activeFor((ChunkGenerator) (Object) this);
         return entry == null ? level : NetherFloorGlowstoneHandler.seamGuardedLevel(level, entry.bounds());
+    }
+
+    /**
+     * MINECRAFT-632 (John's review comment 58208): the below-band native-
+     * feature pass (see {@link NetherFloorOverlayFeatures}'s class
+     * Javadoc for why it is wired HERE -- {@code applyBiomeDecoration},
+     * which already receives a real {@link WorldGenLevel} -- and not
+     * {@code NoiseBasedChunkGeneratorOverlayMixin}'s {@code fillFromNoise}
+     * injection, which never does). A plain {@code @Inject} at {@code
+     * HEAD}, deliberately separate from {@link
+     * #netherdepths$guardGlowstoneDecoration} above: that method's own
+     * {@link NetherFloorGlowstoneHandler#seamGuardedLevel} guard is
+     * glowstone-block-specific and shared with vanilla's own broader
+     * decoration body below it, while {@link
+     * NetherFloorOverlayFeatures#placeBelowBandFeatures} needs its OWN
+     * {@link NetherFloorOverlayFeatures#featureGuardedLevel}-wrapped level
+     * (deep-dark + seam, not glowstone-specific), used ONLY for this one
+     * explicit placement call -- the two guards never interact and do not
+     * need to be composed or ordered relative to each other, so reading
+     * the raw, not-yet-glowstone-guarded {@code level} parameter here is
+     * correct and simpler than depending on {@code @ModifyVariable}/{@code
+     * @Inject} ordering at the same injection point.
+     */
+    @Inject(method = "applyBiomeDecoration", at = @At("HEAD"))
+    private void netherdepths$placeBelowBandFeatures(
+            WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager, CallbackInfo ci) {
+        ChunkGenerator generator = (ChunkGenerator) (Object) this;
+        NetherFloorOverlayRegistry.Entry entry = NetherFloorOverlayRegistry.activeFor(generator);
+        if (entry == null) {
+            return;
+        }
+        NetherFloorOverlayFeatures.placeBelowBandFeatures(level, generator, chunk, entry);
     }
 }

@@ -14,6 +14,27 @@ bump: minor
   below the band's own seam for newly-generated chunks only, and
   extending the existing glowstone write-guard to vanilla Nether biomes'
   own native decoration for this path too.
+- A separate, explicit, deterministic below-band NATIVE feature pass
+  (`NetherFloorOverlayFeatures`), covering real vanilla Nether quartz ore
+  (`minecraft:ore_quartz_nether`) as its first marker: one per-chunk
+  `PlacedFeature#placeWithBiomeCheck` call (seeded via vanilla's own
+  `WorldgenRandom#setDecorationSeed`, keyed off the real level seed and the
+  chunk's own origin) against that feature's own placement-modifier chain.
+  This sidesteps the generator-wide blocked decoration loop described
+  below entirely instead of unblocking it, by calling the feature
+  directly -- its own trailing `BiomeFilter` checks the real,
+  per-position-resolved biome (already a real Nether biome below the seam
+  via this overlay's own biome substitution), not the blocked index. A new
+  write-time guard (`NetherFloorOverlayFeatures#featureGuardedLevel`,
+  reusing `NetherFloorGlowstoneHandler#interceptingProxy`) clips every
+  candidate write to strictly below that column's own local seam, with
+  Deep Dark precedence preserved exactly as biome selection and terrain
+  already guarantee -- needed because this feature's own height-range
+  placement modifier is relative to the active dimension's full real
+  build-height range, not this overlay's configured band. Wired into
+  `ChunkGeneratorDecorationGuardMixin`'s `applyBiomeDecoration` injection
+  (which already receives a real `WorldGenLevel`), not the terrain/biome
+  mixin's `fillFromNoise` injection (which never does).
 - A fail-safe bounds check (`NetherFloorOverworldPreset#isSafeOverlayBand`):
   an invalid or out-of-range band (non-positive depth, inverted bounds, or
   a band that doesn't fit the active dimension's real height) now disables
@@ -48,9 +69,9 @@ bump: minor
   (review 58204).
 
 ### Known limitation
-- Native per-biome decoration exclusive to real Nether biomes (e.g.
-  `glowstone_extra`, Nether quartz ore) does not occur below the band
-  under the new generic overlay specifically (the original
+- Native per-biome decoration exclusive to real Nether biomes still does
+  not occur below the band via vanilla's OWN generator-wide decoration
+  loop under the new generic overlay specifically (the original
   `nether_floor_overworld` preset is unaffected). Vanilla's chunk
   generator builds its entire feature-selection machinery
   (`ChunkGenerator#featuresPerStep`, and `applyBiomeDecoration`'s own
@@ -61,17 +82,23 @@ bump: minor
   Overworld's own biome source never declares any Nether biome as
   possible, Nether-exclusive features are never assigned a slot in that
   machinery at all, and are additionally stripped from each chunk's own
-  candidate-biome set before the per-biome feature loop runs. This mod's
-  own explicit direct placement (`NetherFloorGlowstoneHandler`'s
-  `Feature.GLOWSTONE_BLOB` call) and the Deep-Dark-preserving
-  terrain/biome substitution itself are unaffected -- only decoration
-  that depends on vanilla's own native per-biome feature selection is
-  not reproduced below the band. No small, below-band-only correction
-  exists: the only way to make vanilla's own machinery select Nether
-  features would be to amend `BiomeSource#possibleBiomes()` itself, which
-  is also consulted by structure-placement eligibility and
-  locate-biome/structure-search machinery well above the band, so doing
-  so would not stay scoped to below the band (review 58204).
+  candidate-biome set before the per-biome feature loop runs. No small,
+  below-band-only correction to THAT generator-wide machinery exists: the
+  only way to make it select Nether features would be to amend
+  `BiomeSource#possibleBiomes()` itself, which is also consulted by
+  structure-placement eligibility and locate-biome/structure-search
+  machinery well above the band, so doing so would not stay scoped to
+  below the band (review 58204). Review comment 58208 asked for -- and the
+  "Added" section above now covers -- a SEPARATE, explicit, deterministic
+  path around that specific blocked loop, starting with one native marker
+  (`minecraft:ore_quartz_nether`); this limitation entry now describes only
+  the generator-wide loop itself, not every native feature's
+  reachability. Other native Nether-exclusive features (e.g.
+  `glowstone_extra`) remain unreachable below the band until given the
+  same explicit treatment. This mod's own pre-existing explicit direct
+  placement (`NetherFloorGlowstoneHandler`'s `Feature.GLOWSTONE_BLOB` call)
+  and the Deep-Dark-preserving terrain/biome substitution itself were
+  already, and remain, unaffected by any of this.
 
 ### Changed
 - `NetherFloorNetherClimate`'s `min_y` mismatch check (between a

@@ -10,6 +10,7 @@ import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -49,6 +50,15 @@ public final class NetherFloorOverlayRegistry {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final ResourceKey<MultiNoiseBiomeSourceParameterList> NETHER_PARAMETER_LIST = ResourceKey.create(
             Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST, ResourceLocation.withDefaultNamespace("nether"));
+    /**
+     * MINECRAFT-632 (John's follow-up, comment 58208): the one native
+     * Nether marker feature {@link NetherFloorOverlayFeatures} explicitly
+     * places below the band -- real vanilla Nether quartz ore, resolved
+     * once here (not per-chunk) the same way {@link #NETHER_PARAMETER_LIST}
+     * already is.
+     */
+    private static final ResourceKey<PlacedFeature> ORE_QUARTZ_NETHER = ResourceKey.create(
+            Registries.PLACED_FEATURE, ResourceLocation.withDefaultNamespace("ore_quartz_nether"));
 
     private static final Map<ChunkGenerator, Entry> ACTIVE = new ConcurrentHashMap<>();
     private static final java.util.Set<ResourceLocation> WARNED_UNSAFE_BAND =
@@ -74,7 +84,8 @@ public final class NetherFloorOverlayRegistry {
     public record Entry(
             NetherFloorOverworldPreset.Bounds bounds,
             RandomState netherRandomState,
-            Holder<MultiNoiseBiomeSourceParameterList> netherPreset) {
+            Holder<MultiNoiseBiomeSourceParameterList> netherPreset,
+            Holder<PlacedFeature> oreQuartzNetherFeature) {
     }
 
     @SubscribeEvent
@@ -141,7 +152,9 @@ public final class NetherFloorOverlayRegistry {
         Holder<MultiNoiseBiomeSourceParameterList> netherPreset =
                 level.registryAccess().lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST).getOrThrow(NETHER_PARAMETER_LIST);
         RandomState netherRandomState = NetherFloorNetherClimate.buildRandomStateForSeed(level.registryAccess(), level.getSeed());
-        ACTIVE.put(generator, new Entry(bounds, netherRandomState, netherPreset));
+        Holder<PlacedFeature> oreQuartzNetherFeature =
+                level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE).getOrThrow(ORE_QUARTZ_NETHER);
+        ACTIVE.put(generator, new Entry(bounds, netherRandomState, netherPreset, oreQuartzNetherFeature));
     }
 
     /** The validated {@link Entry} for {@code generator}, or {@code null} if the overlay is not active for it. */
