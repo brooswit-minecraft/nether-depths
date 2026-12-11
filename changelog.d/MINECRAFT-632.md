@@ -20,6 +20,24 @@ bump: minor
   the overlay for that dimension (logged once) instead of applying a
   divergent seam.
 
+### Fixed
+- The overlay's own opt-in config (`NetherFloorOverlayConfig`) now registers
+  under an explicit, unique file name instead of colliding with
+  `NetherFloorBoundaryConfig`'s own default-derived SERVER-type config
+  file, which crashed the loader on startup with a "config file conflict"
+  error whenever both specs were registered (review 58182).
+- `NetherFloorGlowstoneHandler` no longer enqueues, marks, or writes an
+  old chunk that predates this mod/overlay ever being active on its
+  dimension -- first-time decoration work is now gated to a genuine
+  `ChunkEvent.Load#isNewChunk()` event (or an already-pending retry this
+  handler itself marked), mirroring `NetherFloorBedrockFloorHandler`'s own
+  durable-pending pattern (review 58151).
+- Live seam-height helpers used directly by glowstone placement, mob
+  spawning, and zombification now resolve the same validated bounds
+  (including the active overlay's real configured depth) generation
+  itself uses, instead of silently assuming the default 64-block depth
+  for every live caller (review 58151).
+
 ### Changed
 - `NetherFloorNetherClimate`'s `min_y` mismatch check (between a
   `NetherFloorBiomeSource`'s own decoded `min_y` and its level's real

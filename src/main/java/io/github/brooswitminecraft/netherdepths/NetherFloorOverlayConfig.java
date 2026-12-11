@@ -35,6 +35,20 @@ import java.util.stream.Collectors;
  */
 public final class NetherFloorOverlayConfig {
 
+    /**
+     * MINECRAFT-632 review (comment 58182): an explicit, unique config
+     * filename for this additive spec, passed to {@code ModContainer}'s
+     * 3-arg {@code registerConfig} overload in {@link NetherDepthsMod}. The
+     * 2-arg overload derives {@code "<modid>-<type>.toml"} from the mod id
+     * alone, which collided with {@link NetherFloorBoundaryConfig}'s own
+     * file (both SERVER-type) -- FancyModLoader's {@code ConfigTracker}
+     * throws on the second such registration. {@link NetherFloorBoundaryConfig}'s
+     * own file name/keys are deliberately left exactly as they were (no
+     * behavior/compat change there); only this newer, additive spec needs
+     * a name of its own.
+     */
+    public static final String FILE_NAME = NetherDepthsMod.MODID + "-overlay-server.toml";
+
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.ConfigValue<List<? extends String>> ENABLED_DIMENSIONS;
     public static final ModConfigSpec.DoubleValue DEPTH;
