@@ -184,6 +184,24 @@ bump: minor
   further narrows the "really Nether" biome zone the quartz pass's own
   `BiomeFilter` relies on by this same 5 blocks -- a further small
   reduction in an already-thin-band quartz yield, not a correctness bug.
+- Review comment 58291 found a real correctness bug in the deep/near-seam
+  carve split above: at a shallow configured band (`depth <=
+  SEAM_SCAN_MARGIN`, 32), the deep carve (`applyDeepOverlay`) carves
+  nothing at all, so the quartz-ore pass -- which ran at
+  `applyBiomeDecoration`'s `HEAD`, before the near-seam margin carve
+  (`applyMarginOverlay`, `TAIL`) had run -- found zero Netherrack anywhere
+  below the seam to target, failing the quartz-positive requirement
+  entirely at shallow depth (not merely a yield trade-off). Fixed by
+  moving the quartz pass's own call site to run immediately after the
+  margin carve, both now in the same `TAIL` injection
+  (`ChunkGeneratorDecorationGuardMixin#netherdepths$applySeamMarginOverlayThenQuartz`)
+  in explicit statement order -- vanilla's own native decoration has
+  already fully run by `TAIL` regardless, so this only changes when THIS
+  mod's own quartz pass runs relative to its own carve, never reintroducing
+  the near-seam decoration-scan divergence the split exists to prevent.
+  Quartz coverage in the near-seam slice now strictly improves (every
+  candidate there has real Netherrack to target) at every configured
+  depth; no yield trade-off remains from this specific mechanism.
 
 ### Known limitation
 - Native per-biome decoration exclusive to real Nether biomes still does

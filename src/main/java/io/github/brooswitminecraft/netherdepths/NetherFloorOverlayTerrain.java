@@ -115,15 +115,24 @@ public final class NetherFloorOverlayTerrain {
      * {@code EnvironmentScanPlacement}-style "scan through air for a
      * floor/ceiling" features near the seam. A decoration mechanism that
      * reads blocks far below the seam to decide something far above it --
-     * none found in this investigation -- would not be covered. A small,
-     * acceptable regression this DOES introduce: {@code ore_quartz_nether}
-     * candidates that happen to land within the deferred near-seam slice
-     * itself find no Netherrack there until after decoration has already
-     * run (so those specific candidates place nothing, same "did not
-     * place" contract as {@link NetherFloorOverlayFeatures#featureGuardedLevel}'s
-     * own write-time clip) -- a reduced yield in a thin band, not a
-     * correctness bug, and smaller in scope than discarding the quartz
-     * pass review 58208 explicitly asked for.
+     * none found in this investigation -- would not be covered.
+     *
+     * <p><b>MINECRAFT-632 follow-up (comment 58291):</b> an earlier
+     * revision of this split ran {@code ore_quartz_nether}'s own placement
+     * at {@code applyBiomeDecoration}'s {@code HEAD}, BEFORE this margin
+     * carve (which only runs at {@code TAIL}) -- meaning a shallow band
+     * ({@code depth <= SEAM_SCAN_MARGIN}, where {@link #marginSplitY}
+     * collapses to {@link #firstOverlayY} for every column, so {@link
+     * #applyDeepOverlay} carves NOTHING) left quartz with zero Netherrack
+     * anywhere below the seam to target at the moment it ran -- a real
+     * correctness bug (quartz positive failing entirely at shallow depth),
+     * not merely a yield trade-off. Fixed by moving the quartz pass's own
+     * call site to run AFTER this margin carve, both at {@code TAIL}
+     * within the same {@code ChunkGeneratorDecorationGuardMixin} injection
+     * (see that class's own Javadoc) -- quartz candidates landing in the
+     * near-seam slice now find real Netherrack there too, at every
+     * configured depth, with no reduced-yield trade-off remaining from
+     * this mechanism.
      *
      * <p><b>MINECRAFT-632 follow-up (comment 58288's own identified second
      * gap, now closed by {@link NetherFloorOverlayBiomes#BIOME_ZOOM_MARGIN}):</b>

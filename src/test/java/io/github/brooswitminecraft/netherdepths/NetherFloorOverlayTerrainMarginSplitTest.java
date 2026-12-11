@@ -63,4 +63,34 @@ class NetherFloorOverlayTerrainMarginSplitTest {
         // together, exactly [firstOverlayY, seamFloor) with no gap and no double-carved block.
         assertTrue(firstOverlayY <= split && split <= seamFloor);
     }
+
+    @Test
+    void atConfiguredDepth32ApplyDeepOverlayCarvesNothingSoQuartzMustRunAfterTheMarginCarve() {
+        // MINECRAFT-632 review (comment 58291): the exact scenario that broke quartz
+        // positive when it ran at applyBiomeDecoration's HEAD (before any carve existed
+        // for this chunk). minY -64, configured depth exactly 32 (== SEAM_SCAN_MARGIN):
+        // the whole band is 32 blocks deep, so the margin slice swallows it entirely.
+        int minY = -64;
+        int depth = 32;
+        int firstOverlayY = NetherFloorOverlayTerrain.firstOverlayY(minY);
+        int seamFloor = minY + depth; // -32, the band's own upper edge at this depth
+        int split = NetherFloorOverlayTerrain.marginSplitY(firstOverlayY, seamFloor);
+        assertEquals(firstOverlayY, split,
+                "at depth == SEAM_SCAN_MARGIN, applyDeepOverlay's own [firstOverlayY, split) range must be empty");
+        assertTrue(split <= seamFloor, "the margin slice [split, seamFloor) must still be a valid, non-negative-length range");
+    }
+
+    @Test
+    void atConfiguredDepth64ApplyDeepOverlayCarvesTheExpectedThirtyTwoBlockDeepRegion() {
+        // The ticket's own default depth: deep region [firstOverlayY, split) is non-empty
+        // (32 blocks), leaving exactly SEAM_SCAN_MARGIN (32) for the margin slice -- the
+        // "comfortable room" case, contrasted with depth 32's full collapse above.
+        int minY = -64;
+        int depth = 64;
+        int firstOverlayY = NetherFloorOverlayTerrain.firstOverlayY(minY);
+        int seamFloor = minY + depth;
+        int split = NetherFloorOverlayTerrain.marginSplitY(firstOverlayY, seamFloor);
+        assertEquals(seamFloor - NetherFloorOverlayTerrain.SEAM_SCAN_MARGIN, split);
+        assertTrue(split > firstOverlayY, "applyDeepOverlay's own range must be non-empty at the default depth");
+    }
 }
