@@ -388,6 +388,82 @@ bump: minor
     escape this diagnostic and corrupt real chunk generation.
 
 ### Known limitation
+- A FOURTH above-band divergence, found by John's live Zippy re-run at
+  exact head b31b33c with the diagnostic-only mixin applied (comment
+  58520), parked here rather than given another speculative fix, per
+  explicit instruction ("no more boots" for this investigation; do a
+  bounded no-boot source check, then report the smallest fix or
+  recommend parking it): at `(-99, 0, -144)`, overlay ON's saved chunk
+  shows clay CONTINUOUSLY from `Y=-3` to `Y=3` (7 blocks); the matched
+  OFF save shows deepslate `Y=-3..0` and clay `Y=1..3` (3 blocks) --
+  same lush caves biome both sides, bedrock intact at `Y=-64`. The
+  replacement diagnostic mixin (`WorldGenRegionWriteDiagnosticMixin`)
+  stayed silent on this run -- production NeoForge's own logging setup
+  overwrote the launcher's log XML before TRACE could be captured for
+  this specific logger, so no first-writer receipt was obtained; no
+  further boots are being requested for this investigation.
+  - Ruled out, confirmed directly from decompiled source:
+    `minecraft:disk_clay` (`Feature.DISK`, `DiskConfiguration`) -- its
+    own registered `target` predicate is
+    `BlockPredicate.matchesBlocks(List.of(Blocks.DIRT, Blocks.CLAY))`,
+    which never matches deepslate, so it cannot be the feature
+    replacing deepslate with clay here regardless of any heightmap
+    question. (This also means the bcd6225 heightmap-bypass fix, aimed
+    at exactly this feature, was never going to touch this particular
+    witness -- consistent with Tayne's repeated finding that the
+    witness survived that fix.)
+  - Identified, also confirmed from decompiled source: the real
+    responsible feature is `minecraft:lush_caves_clay`
+    (`Feature.RANDOM_BOOLEAN_SELECTOR` between `clay_with_dripleaves`
+    and `clay_pool_with_dripleaves`, both `VegetationPatchConfiguration`/
+    `VegetationPatchFeature` or `WaterloggedVegetationPatchFeature`).
+    Read `VegetationPatchFeature#placeGroundPatch`/`placeGround`
+    directly: each application finds a "floor" via a bounded air-then-
+    solid scan (`verticalRange`, 2 or 5 depending on which of the two
+    sub-features), then digs DOWNWARD from that floor a FIXED number of
+    blocks (`depth = ConstantInt.of(3)` for both, plus at most one more
+    via `extraBottomBlockChance = 0.8F`) -- so a single application can
+    place AT MOST 4 clay blocks, never 7. The observed 7-block column
+    cannot be one application; it requires either two independently-
+    originated applications landing on overlapping columns, or a
+    terrain-content difference at one application's own floor-finding/
+    validity check -- and distinguishing those needs to see the actual
+    candidate origins and real block content at this exact seed/column,
+    which requires a live trace, not source reading.
+  - A structural fact that reopens an assumption several earlier passes
+    on this ticket made without checking it: `NetherFloorOverworldPreset#seamHeight`
+    is NOT a flat plane at the configured depth's nominal boundary --
+    confirmed directly in that class's own `seamHeightFromContinentalness`:
+    `Mth.lerp((clamp(continentalness, -1, 1) + 1) * 0.5, lowerY, upperY)`,
+    sampling the REAL `continentalness` density function per column. For
+    this witness's depth-64 config (`lowerY=-64`, `upperY=0`), the local
+    seam for THIS specific column could sit anywhere in `[-64, 0]`
+    depending on local continentalness -- NOT necessarily at `Y=0`. Every
+    margin/deep-carve-boundary reasoning on this ticket so far (including
+    this entry's own earlier ones) implicitly assumed a seam near `Y=0`
+    for worked examples; the ACTUAL per-column seam, and therefore the
+    real `marginSplitY`/deep-zone boundary for this exact column, is not
+    determinable from source alone -- it requires evaluating the real
+    noise function for this seed, which this environment cannot do
+    without booting.
+  - **Recommendation: park this as a known limitation**, not ship
+    another speculative fix. Unlike the three previously-confirmed
+    mechanisms (`EnvironmentScanPlacement` margin, `BiomeManager` zoom,
+    heightmap corruption), this one has no small, source-verifiable
+    correction available without either a live trace (ruled out for
+    this investigation) or evaluating the real per-column seam height
+    for this seed (also effectively requires booting). In scope, it
+    matches the character of the already-accepted near-seam trade-offs
+    on this ticket: one native decoration feature, one extra patch-
+    depth-sized layer (at most ~4 blocks per the feature's own hard
+    cap), immediately adjacent to the band's own fluctuating edge -- not
+    a systemic leak and not Nether-block content appearing where it
+    shouldn't (the opposite: native content persisting slightly further
+    than native-only generation would place it). If this needs to be
+    closed later, the next concrete step is a live, instrumented trace
+    specifically at this feature's own candidate-origin and floor-
+    finding calls (not another general write-receipt mixin), or
+    accepting it as documented.
 - Native per-biome decoration exclusive to real Nether biomes still does
   not occur below the band via vanilla's OWN generator-wide decoration
   loop under the new generic overlay specifically (the original
