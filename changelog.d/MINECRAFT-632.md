@@ -284,19 +284,29 @@ bump: minor
   overlay ON's saved chunk shows clay continuously from `Y=-3` to `Y=3`
   (7 blocks); the matched OFF save shows deepslate `Y=-3..0` and clay
   `Y=1..3` (3 blocks) -- same lush caves biome both sides, bedrock
-  intact at `Y=-64`. This observed shape is verified (live, matched
-  ON/OFF saves). A diagnostic-only mixin was tried for a first-writer
-  trace and stayed silent on that run (a logging-configuration issue,
-  not informative either way); no further live traces are being run
+  intact at `Y=-64`. Of those four differing blocks, only `Y=0` is
+  actually outside this witness's own configured band; the rest sit
+  within it. This observed shape is verified (live, matched ON/OFF
+  saves). A diagnostic-only mixin was tried for a first-writer trace
+  and stayed silent on that run (a logging-configuration issue, not
+  informative either way); no further live traces are being run
   against this witness. Source reading ruled out `disk_clay` as the
   cause (its own target predicate never matches deepslate) and
   suggested a native lush-cave clay-placement feature plus a non-flat,
   per-column seam height as plausible contributors -- but which native
   feature, and the exact local seam at this column, remain hypotheses,
-  not measured causes; no live trace confirms either. No small,
-  source-verified correction was found, and none is being shipped
-  speculatively. Parked as a known limitation pending either a future
-  targeted live trace or acceptance as documented.
+  not measured causes; no live trace confirms either.
+  - Broader matched sampling (comment 58477/58481/58528): vanilla
+    differed by 3,183 of 409,600 above-band block states (~0.78%);
+    actual FreeTerraForged differed by 3,965 of 1,441,792 (~0.28%).
+    Sampled biomes matched in both; no above-band Nether blocks were
+    observed in either. These are sample findings from the specific
+    chunks checked, not a universal bound on every possible column.
+  - **Release scope, approved by John Winstead (comment 58528):** exact
+    native block parity above the configurable band is explicitly NOT
+    a release condition for this PR. Ships with this limitation fully
+    documented, as above, rather than with a further speculative fix or
+    additional live tracing.
 - Native per-biome decoration exclusive to real Nether biomes still does
   not occur below the band via vanilla's OWN generator-wide decoration
   loop under the new generic overlay specifically (the original
