@@ -1,5 +1,6 @@
 package io.github.brooswitminecraft.netherdepths;
 
+import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
@@ -12,6 +13,7 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.RandomState;
+import org.slf4j.Logger;
 
 /**
  * MINECRAFT-632 (John's follow-up, comment 58136): the actual below-band
@@ -53,6 +55,28 @@ import net.minecraft.world.level.levelgen.RandomState;
  * "fully equivalent" to a real Nether floor.
  */
 public final class NetherFloorOverlayTerrain {
+
+    /**
+     * MINECRAFT-632 (John's live Zippy witness, seed 500500500, {@code
+     * (-99, 0, -144)}, depth 64): bounded diagnostic instrumentation added
+     * for a single disposable retest, NOT a shipped fix -- see this class's
+     * own {@link #SEAM_SCAN_MARGIN} Javadoc for the investigation that
+     * motivated it and why no code fix accompanies it. Every call site below
+     * is guarded by {@code LOGGER.isTraceEnabled()} (TRACE is silent by
+     * default in every normal build/test run) specifically so this never
+     * costs anything -- not even a format-string allocation -- unless an
+     * operator explicitly raises this class's log level for a targeted
+     * re-run. Logged, at every write this class itself performs:
+     * the destination chunk, the exact block position, which of the two
+     * carve phases (DEEP vs MARGIN) performed the write, and whether
+     * {@code bypassHeightmaps} was used for it; and, once per carve call,
+     * the chunk's own {@code getPersistedStatus()} at that exact moment --
+     * letting a live trace directly confirm or refute the BIOMES/NOISE
+     * (deep carve) vs CARVERS (margin carve) status-timing claims this
+     * class's own Javadoc already makes from decompiled-source reading
+     * alone.
+     */
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     /**
      * Vanilla's own solidity threshold, reused directly from
@@ -331,6 +355,10 @@ public final class NetherFloorOverlayTerrain {
     public static void applyDeepOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
         ChunkPos chunkPos = chunk.getPos();
         int firstOverlayY = firstOverlayY(chunk.getMinBuildHeight());
+        if (LOGGER.isTraceEnabled()) {
+            LOGGER.trace("netherdepths deep-overlay carve starting chunk=({},{}) persistedStatus={} firstOverlayY={}",
+                    chunkPos.x, chunkPos.z, chunk.getPersistedStatus(), firstOverlayY);
+        }
         DensityFunction netherFinalDensity = entry.netherRandomState().router().finalDensity();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
@@ -340,7 +368,7 @@ public final class NetherFloorOverlayTerrain {
                 double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
                 int marginSplit = marginSplitY(firstOverlayY, seamFloor);
-                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, firstOverlayY, marginSplit, true);
+                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, firstOverlayY, marginSplit, true, "DEEP");
             }
         }
     }
@@ -375,6 +403,10 @@ public final class NetherFloorOverlayTerrain {
     public static void applyMarginOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
         ChunkPos chunkPos = chunk.getPos();
         int firstOverlayY = firstOverlayY(chunk.getMinBuildHeight());
+        if (LOGGER.isTraceEnabled()) {
+            LOGGER.trace("netherdepths margin-overlay carve starting chunk=({},{}) persistedStatus={} firstOverlayY={}",
+                    chunkPos.x, chunkPos.z, chunk.getPersistedStatus(), firstOverlayY);
+        }
         DensityFunction netherFinalDensity = entry.netherRandomState().router().finalDensity();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
@@ -384,7 +416,7 @@ public final class NetherFloorOverlayTerrain {
                 double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
                 int marginSplit = marginSplitY(firstOverlayY, seamFloor);
-                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, marginSplit, seamFloor, false);
+                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, marginSplit, seamFloor, false, "MARGIN");
             }
         }
     }
@@ -419,14 +451,15 @@ public final class NetherFloorOverlayTerrain {
      */
     private static void overwriteColumnRange(
             ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry, DensityFunction netherFinalDensity,
-            BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive, boolean bypassHeightmaps) {
+            BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive, boolean bypassHeightmaps,
+            String phase) {
         for (int y = fromYInclusive; y < toYExclusive; y++) {
             Holder<Biome> biomeAtBlock = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
             if (shouldPreserveOriginal(biomeAtBlock)) {
                 continue;
             }
             BlockState state = blockStateAt(netherFinalDensity, x, y, z, entry.bounds().lowerY());
-            writeBlock(chunk, pos.set(x, y, z), state, bypassHeightmaps);
+            writeBlock(chunk, pos.set(x, y, z), state, bypassHeightmaps, phase);
         }
     }
 
@@ -455,7 +488,12 @@ public final class NetherFloorOverlayTerrain {
      * risk of the restored value itself drifting from a correct
      * reconstruction.
      */
-    private static void writeBlock(ChunkAccess chunk, BlockPos pos, BlockState state, boolean bypassHeightmaps) {
+    private static void writeBlock(ChunkAccess chunk, BlockPos pos, BlockState state, boolean bypassHeightmaps, String phase) {
+        if (LOGGER.isTraceEnabled()) {
+            ChunkPos chunkPos = chunk.getPos();
+            LOGGER.trace("netherdepths overlay write chunk=({},{}) pos=({},{},{}) phase={} bypassHeightmaps={} state={}",
+                    chunkPos.x, chunkPos.z, pos.getX(), pos.getY(), pos.getZ(), phase, bypassHeightmaps, state);
+        }
         if (!bypassHeightmaps) {
             chunk.setBlockState(pos, state, false);
             return;

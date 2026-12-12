@@ -259,6 +259,90 @@ bump: minor
   the two types this fix protects are exactly the two types the engine
   itself classifies as WORLDGEN-only (`keepAfterWorldgen() == false`).
 
+### Investigation (no fix shipped)
+- A live disposable Zippy re-run at exact head bcd6225 (seed 500500500,
+  vanilla Overworld, depth 64) found YET ANOTHER reproducible above-band
+  divergence surviving all three previously-fixed mechanisms: at
+  `(-99, 0, -144)`, overlay ON reads clay, overlay OFF reads deepslate
+  (both report biome "lush caves"; bedrock at `(-99,-64,-144)` correct in
+  both); a broader 5-chunk comparison found ~0.78% of above-band block
+  states differing (ores, rock/clay, cave vegetation, spruce), with no
+  biome differences and no Nether-block leakage above the band. Bounded
+  investigation (no boot available in this environment; decompiled-source
+  reading only), scoped to confirm/refute one specific hypothesis and
+  ship diagnostics -- explicitly NOT authorized to ship a speculative
+  margin-width change without a live trace proving the mechanism:
+  - The specific hypothesis investigated -- that `CavePlacements#LUSH_CAVES_CLAY`'s
+    `EnvironmentScanPlacement` scan (candidate Y anywhere in
+    `[bottom, 256]` via `PlacementUtils#RANGE_BOTTOM_TO_MAX_TERRAIN_HEIGHT`,
+    a plain uniform `HeightRangePlacement`, confirmed NOT heightmap-anchored)
+    scans down into this overlay's own `applyMarginOverlay` zone
+    (`[marginSplitY, seamFloor)`, `[-32, 0)` for this exact witness) before
+    that zone has been carved -- does NOT hold under careful timing
+    analysis: `applyMarginOverlay` runs at `applyBiomeDecoration`'s own
+    `TAIL`, strictly AFTER vanilla's native decoration body (including
+    `LUSH_CAVES_CLAY`) has already run; at scan time the margin zone,
+    like the seam block itself (`Y=0`, never written by either carve
+    under any configuration), is still untouched, original terrain,
+    bit-identical between ON and OFF. This witness's own geometry was
+    checked explicitly: `marginSplitY(-63, 0) = -32`, so the scan's
+    found-solid position (`Y=-1`, implied by `RandomOffsetPlacement.vertical(+1)`
+    placing clay at `Y=0`) sits inside the margin zone, which is
+    unmodified at native-decoration time either way.
+  - Checked, and refuted, the RNG-divergence alternative the hypothesis
+    also asked about: confirmed directly against decompiled
+    `ChunkGenerator#applyBiomeDecoration` that `WorldgenRandom#setFeatureSeed(decorationSeed, globalFeatureIndex, step)`
+    is called fresh immediately before every single placed feature's own
+    placement call, fully reseeding the RNG from values intrinsic to that
+    feature alone (the decoration seed, that feature's own fixed global
+    index in `ChunkGenerator#featuresPerStep`, and the step) -- never
+    accumulated across features or dependent on which OTHER features ran
+    before it. `NetherFloorOverlayTerrain`'s own carve uses only
+    `DensityFunction#compute` (no `RandomSource` at all, confirmed by
+    reading `blockStateAt`), and nothing in this mod touches vanilla's
+    decoration `WorldgenRandom` before or during the native decoration
+    body (`applyMarginOverlay`/quartz dispatch both run at `TAIL`, after
+    that body has already finished). So `LUSH_CAVES_CLAY`'s own candidate
+    draws for a given chunk are provably bit-identical ON vs OFF.
+  - A genuinely new, confirmed-from-source structural fact surfaced during
+    this reading, NOT previously documented on this ticket and not fully
+    explaining this exact witness either: `ChunkGenerator#applyBiomeDecoration`
+    builds its per-chunk decoration feature-inclusion set by scanning
+    EVERY `LevelChunkSection` (the chunk's entire height, not just near
+    the seam) across a 3x3-chunk neighborhood, collecting every biome
+    present anywhere in that volume. Since this overlay substitutes real
+    Nether biomes below the seam, that collected set genuinely differs
+    between ON and OFF for the same chunk (and, via the 3x3 neighborhood,
+    for its neighbors' own decoration passes too) -- but each feature's
+    own seed/RNG draws remain independent of that set's contents (see
+    above), so this changes only WHICH features are even considered, not
+    how an already-included feature behaves. Flagged here as a
+    real, source-confirmed divergence vector worth a future look, not
+    claimed as this witness's root cause.
+  - Net conclusion: **inconclusive, needs a live trace** -- the specific
+    scan-into-margin-zone mechanism this task asked to check does not
+    hold for this witness's own timing/geometry, and RNG sharing is ruled
+    out by source, but no alternative mechanism in this pass fully
+    reconciles "decoration-time content at the scanned positions is
+    provably identical between ON and OFF" with "the live Zippy run
+    observed a real difference in the feature's own outcome." Per this
+    ticket owner's explicit instruction, no margin-width or other
+    speculative terrain change is shipped without a live trace actually
+    showing which specific read diverges and when.
+  - Bounded, DEBUG/TRACE-gated diagnostic logging added instead
+    (`NetherFloorOverlayTerrain`, guarded by `Logger#isTraceEnabled()` so
+    it costs nothing -- not even a format-string allocation -- unless an
+    operator raises this class's log level for a targeted retest): one
+    line per carve-phase start (`applyDeepOverlay`/`applyMarginOverlay`),
+    logging the chunk position and `ChunkAccess#getPersistedStatus()` at
+    that exact call time (letting a live trace directly confirm or refute
+    this ticket's own BIOMES/NOISE-vs-CARVERS status-timing claims), and
+    one line per actual block write, logging the chunk position, exact
+    `(x,y,z)`, which carve phase wrote it (`DEEP`/`MARGIN`), and whether
+    the heightmap-bypass write path was used. Intended for exactly one
+    disposable Zippy re-run against this witness, not as a permanent
+    feature.
+
 ### Known limitation
 - Native per-biome decoration exclusive to real Nether biomes still does
   not occur below the band via vanilla's OWN generator-wide decoration
