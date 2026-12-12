@@ -98,8 +98,9 @@ public final class NetherFloorMobConversionHandler {
                 zoglin.convertTo(EntityType.HOGLIN, true);
             }
         } else if (entity instanceof ZombieVillager zombieVillager) {
-            if (zombieVillager.getData(ModAttachments.NETHER_FLOOR_VILLAGER_CONVERSION_MARKER)
-                    && NetherFloorOverworldPreset.isActiveAboveBand(level, entity.getBlockY())) {
+            boolean marked = zombieVillager.getData(ModAttachments.NETHER_FLOOR_VILLAGER_CONVERSION_MARKER);
+            boolean aboveBand = NetherFloorOverworldPreset.isActiveAboveBand(level, entity.getBlockY());
+            if (NetherFloorVillagerConversionRules.shouldReverseZombieVillager(marked, aboveBand)) {
                 revertZombieVillager(level, zombieVillager);
             }
         } else if (entity instanceof Villager || entity instanceof AbstractIllager) {
@@ -128,21 +129,38 @@ public final class NetherFloorMobConversionHandler {
         }
     }
 
+    /**
+     * MINECRAFT-637 review follow-up: raid membership/leadership must only
+     * ever be torn down once the conversion has actually happened --
+     * {@link net.minecraft.world.entity.Mob#convertTo} can return
+     * {@code null} (e.g. the entity was already removed), in which case
+     * the original illager is still alive and must keep its raid state
+     * untouched. The raider/raid/leader facts are captured up front
+     * (pure reads, no mutation), but the actual mutating cleanup
+     * ({@code removeLeader}/{@code removeFromRaid}) only runs after
+     * {@link NetherFloorVillagerConversionRules#shouldCleanUpRaidMembership}
+     * confirms {@code convertTo} produced a real {@code ZombieVillager} --
+     * see {@code NetherFloorMobConversionMarkerTest} for the no-boot
+     * coverage of that gating decision.
+     */
     private static void convertToZombieVillager(ServerLevel level, Mob mob) {
-        if (mob instanceof Raider raider) {
-            Raid raid = raider.getCurrentRaid();
-            if (raid != null) {
-                if (raider.isPatrolLeader()) {
-                    raid.removeLeader(raider.getWave());
-                }
-                raid.removeFromRaid(raider, false);
-            }
-        }
+        Raider raider = mob instanceof Raider r ? r : null;
+        Raid raid = raider != null ? raider.getCurrentRaid() : null;
+        boolean wasPatrolLeader = raider != null && raider.isPatrolLeader();
+        int wave = raider != null ? raider.getWave() : 0;
 
         ZombieVillager zombieVillager = mob.convertTo(EntityType.ZOMBIE_VILLAGER, true);
-        if (zombieVillager == null) {
+        if (!NetherFloorVillagerConversionRules.shouldCleanUpRaidMembership(zombieVillager != null)) {
             return;
         }
+
+        if (raid != null) {
+            if (wasPatrolLeader) {
+                raid.removeLeader(wave);
+            }
+            raid.removeFromRaid(raider, false);
+        }
+
         zombieVillager.setData(ModAttachments.NETHER_FLOOR_VILLAGER_CONVERSION_MARKER, Boolean.TRUE);
         if (mob instanceof Villager villager) {
             zombieVillager.setVillagerData(villager.getVillagerData());

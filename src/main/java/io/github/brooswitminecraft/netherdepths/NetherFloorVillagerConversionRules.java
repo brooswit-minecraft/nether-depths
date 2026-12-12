@@ -45,4 +45,30 @@ public final class NetherFloorVillagerConversionRules {
     public static boolean shouldConvert(int exposureTicks) {
         return exposureTicks >= EXPOSURE_TICKS_TO_CONVERT;
     }
+
+    /**
+     * True only when BOTH this zombie villager was itself produced by this
+     * mod's own sustained-exposure conversion ({@code markedAsNetherFloorConversion})
+     * AND it has actually risen above the active band. Either condition
+     * alone is not enough: an ordinary, normally-infected or naturally
+     * spawned zombie villager (never marked) must never be auto-cured no
+     * matter where it stands, and a marked one must never be touched while
+     * still inside the band.
+     */
+    public static boolean shouldReverseZombieVillager(boolean markedAsNetherFloorConversion, boolean aboveBand) {
+        return markedAsNetherFloorConversion && aboveBand;
+    }
+
+    /**
+     * MINECRAFT-637 review follow-up: raid membership/leadership must only
+     * be torn down once the villager/illager->zombie-villager conversion
+     * has actually happened. {@code Mob#convertTo} can return {@code null}
+     * (the entity was already removed), in which case the original illager
+     * is still alive and its raid state must stay exactly as it was --
+     * {@code conversionSucceeded} is simply {@code convertTo(...) != null}
+     * at the real call site.
+     */
+    public static boolean shouldCleanUpRaidMembership(boolean conversionSucceeded) {
+        return conversionSucceeded;
+    }
 }
