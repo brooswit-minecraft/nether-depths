@@ -1,5 +1,6 @@
 {
   "values": [
-    "netherdepths:nether_floor_overworld"
+    "netherdepths:nether_floor_overworld",
+    "netherdepths:nether_floor_generic_overworld"
   ]
 }

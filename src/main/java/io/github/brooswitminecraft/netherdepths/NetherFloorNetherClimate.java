@@ -117,13 +117,30 @@ public final class NetherFloorNetherClimate {
 
     private static final Map<NetherFloorBiomeSource, Climate.Sampler> NETHER_SAMPLER_BY_BIOME_SOURCE = new ConcurrentHashMap<>();
     private static volatile boolean loggedMissingPrime = false;
+    /** MINECRAFT-632: latches the min_y-mismatch error to once per offending instance, not once per prime() call. */
+    private static final java.util.Set<NetherFloorBiomeSource> WARNED_MIN_Y_MISMATCH =
+            java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
+
+    /**
+     * MINECRAFT-632 review (CHANGES_REQUESTED 58135, point 2): instances
+     * whose own decoded {@code min_y} disagreed with their level's real
+     * {@code getMinBuildHeight()} at {@link #prime} time. {@link #prime}
+     * refuses to cache a Nether-native sampler for a disabled instance
+     * (below-seam queries fall back to the caller's own sampler, same as
+     * "never primed"), and {@link NetherFloorOverworldPreset#isGenericNetherFloorBiomeSource}
+     * additionally treats a disabled instance as inactive outright -- the
+     * overlay safely disables itself for that dimension (one loud,
+     * latched error) rather than ever applying a divergent/wrong seam.
+     */
+    private static final java.util.Set<NetherFloorBiomeSource> DISABLED =
+            java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     private NetherFloorNetherClimate() {
     }
 
     @SubscribeEvent
     public static void onLevelLoad(LevelEvent.Load event) {
-        if (event.getLevel() instanceof ServerLevel level && NetherFloorOverworldPreset.isNetherFloorOverworld(level)) {
+        if (event.getLevel() instanceof ServerLevel level && NetherFloorOverworldPreset.isNetherFloorActive(level)) {
             prime(level);
         }
     }
@@ -157,7 +174,56 @@ public final class NetherFloorNetherClimate {
         if (biomeSource == null) {
             return;
         }
+        if (!validateMinY(level, biomeSource)) {
+            // MINECRAFT-632 review (CHANGES_REQUESTED 58135, point 2): fail safe --
+            // never cache a sampler (and so never activate the below-seam branch,
+            // see NetherFloorOverworldPreset#isGenericNetherFloorBiomeSource) for an
+            // instance whose own min_y disagrees with its level's real build height.
+            return;
+        }
         NETHER_SAMPLER_BY_BIOME_SOURCE.computeIfAbsent(biomeSource, ignored -> buildForSeed(level.registryAccess(), level.getSeed()));
+    }
+
+    /**
+     * {@code true} iff {@code biomeSource} was marked disabled by
+     * {@link #validateMinY} -- see {@link #DISABLED}'s Javadoc.
+     */
+    public static boolean isDisabled(NetherFloorBiomeSource biomeSource) {
+        return DISABLED.contains(biomeSource);
+    }
+
+    /**
+     * MINECRAFT-632 review (comment 58094, escalated by CHANGES_REQUESTED
+     * 58135 point 2 from "warn and continue" to fail-safe): the one real
+     * production call site that has both {@code level}'s own real
+     * {@code getMinBuildHeight()} and {@code biomeSource}'s own decoded
+     * {@code min_y} JSON field at once -- reconciles them against
+     * {@link NetherFloorOverworldPreset#minYMatchesLevel} and, on mismatch,
+     * marks {@code biomeSource} disabled (added to {@link #DISABLED}) and
+     * logs a loud, latched (once per offending instance, same convention as
+     * {@link NetherFloorBoundaryConfig#WARNED_INVALID}) error -- a mismatch
+     * is a datapack authoring mistake to surface loudly and disable safely,
+     * not a reason to crash an otherwise-loadable world, and no longer a
+     * reason to keep applying a divergent seam either.
+     *
+     * @return {@code true} iff {@code biomeSource} is safe to activate (min_y matches).
+     */
+    private static boolean validateMinY(ServerLevel level, NetherFloorBiomeSource biomeSource) {
+        int levelMinY = level.getMinBuildHeight();
+        if (NetherFloorOverworldPreset.minYMatchesLevel(biomeSource.minY(), levelMinY)) {
+            return true;
+        }
+        DISABLED.add(biomeSource);
+        if (WARNED_MIN_Y_MISMATCH.add(biomeSource)) {
+            LOGGER.error(
+                    "netherdepths: MINECRAFT-632: NetherFloorBiomeSource's own \"min_y\" ({}) does not match "
+                            + "its level's real getMinBuildHeight() ({}) for dimension {} -- disabling the Nether "
+                            + "floor overlay for this dimension (it would otherwise apply a divergent biome-selection "
+                            + "seam vs. the terrain/handler seam). Fix the datapack's biome_source \"min_y\" field "
+                            + "(or the dimension's noise \"min_y\") so they match, then regenerate this dimension.",
+                    biomeSource.minY(), levelMinY, level.dimension().location());
+        }
+        return false;
     }
 
     /**
@@ -172,11 +238,24 @@ public final class NetherFloorNetherClimate {
      * {@code NetherFloorBiomeGameTests#seed123OfflineNetherBiomePredictionsCrossCheck}).
      */
     public static Climate.Sampler buildForSeed(HolderLookup.Provider registries, long seed) {
+        return buildRandomStateForSeed(registries, seed).sampler();
+    }
+
+    /**
+     * MINECRAFT-632 (John's follow-up, comment 58136): the same real,
+     * seed-correct Nether {@link RandomState} construction {@link #buildForSeed}
+     * already used (just returning the {@link RandomState} itself rather
+     * than only its {@code Climate.Sampler}), reused by {@link NetherFloorOverlayRegistry}
+     * -- the new Mixin-wired overlay's terrain glue
+     * ({@code NetherFloorOverlayTerrain}) needs the full {@code RandomState}
+     * (specifically its {@code router().finalDensity()}) for terrain shape,
+     * not just the climate sampler biome selection uses.
+     */
+    public static RandomState buildRandomStateForSeed(HolderLookup.Provider registries, long seed) {
         NoiseGeneratorSettings netherSettings =
                 registries.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(NoiseGeneratorSettings.NETHER).value();
         HolderGetter<NormalNoise.NoiseParameters> noises = registries.lookupOrThrow(Registries.NOISE);
-        RandomState netherRandomState = RandomState.create(netherSettings, noises, seed);
-        return netherRandomState.sampler();
+        return RandomState.create(netherSettings, noises, seed);
     }
 
     /**

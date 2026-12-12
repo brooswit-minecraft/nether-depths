@@ -3,6 +3,12 @@ loaderVersion="${loader_version_range}" #mandatory
 
 license="${mod_license}"
 
+# MINECRAFT-632: the Nether-floor overlay's Mixin hook into vanilla's own
+# NoiseBasedChunkGenerator/ChunkGenerator -- see
+# io.github.brooswitminecraft.netherdepths.mixin's class Javadocs.
+[[mixins]]
+    config="netherdepths.mixins.json"
+
 [[mods]] #mandatory
 modId="${mod_id}" #mandatory
 version="${mod_version}" #mandatory
