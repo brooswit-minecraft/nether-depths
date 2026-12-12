@@ -67,19 +67,40 @@ public final class NetherFloorMobConversionHandler {
     }
 
     /**
-     * Global (not band-gated): the only point a piglin's brute/non-brute
-     * subtype can be captured before vanilla's own conversion collapses
-     * both into the single {@code EntityType.ZOMBIFIED_PIGLIN} type. Tags
-     * every such conversion anywhere (the real Nether included) -- cheap,
-     * and harmless outside the active band since nothing else ever reads
-     * the tag unless {@link #onEntityTickPost} later sees that same entity
-     * inside the band.
+     * Not band-gated (a piglin naturally zombifies above the band, inside
+     * the same active dimension this mod's reversal cares about), but IS
+     * gated on {@link NetherFloorOverworldPreset#isNetherFloorActive} --
+     * review follow-up (MINECRAFT-637): an earlier version tagged every
+     * such conversion in any dimension at all, including the real Nether
+     * and ordinary, unrelated worlds, writing a durable attachment there
+     * for no reason and violating the ticket's "no change in other
+     * dimensions or when the overlay is disabled". Capturing only in the
+     * active dimension still covers every case this attachment is ever
+     * read back for -- {@link #onEntityTickPost} only ever consults it for
+     * a {@code ZombifiedPiglin} it has already gated on
+     * {@link NetherFloorOverworldPreset#isActiveInBand}, which implies the
+     * same active-dimension check.
      */
     @SubscribeEvent
     public static void onLivingConversionPost(LivingConversionEvent.Post event) {
-        if (event.getEntity() instanceof PiglinBrute && event.getOutcome() instanceof ZombifiedPiglin zombifiedPiglin) {
+        if (event.getEntity() instanceof PiglinBrute piglinBrute
+                && event.getOutcome() instanceof ZombifiedPiglin zombifiedPiglin
+                && piglinBrute.level() instanceof ServerLevel level
+                && shouldCapturePiglinSubtypeProvenance(true, true, NetherFloorOverworldPreset.isNetherFloorActive(level))) {
             zombifiedPiglin.setData(ModAttachments.NETHER_FLOOR_PIGLIN_WAS_BRUTE, Boolean.TRUE);
         }
+    }
+
+    /**
+     * Pure decision {@link #onLivingConversionPost} delegates to -- no-boot
+     * testable (see {@code NetherFloorMobConversionMarkerTest}), unlike the
+     * real instanceof/{@code ServerLevel} checks around it. Captures
+     * exactly the review-caught regression: {@code isNetherFloorActiveLevel}
+     * must be true, not merely the source/outcome entity types.
+     */
+    static boolean shouldCapturePiglinSubtypeProvenance(
+            boolean isPiglinBruteSource, boolean isZombifiedPiglinOutcome, boolean isNetherFloorActiveLevel) {
+        return isPiglinBruteSource && isZombifiedPiglinOutcome && isNetherFloorActiveLevel;
     }
 
     @SubscribeEvent

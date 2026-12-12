@@ -86,4 +86,36 @@ class NetherFloorMobConversionMarkerTest {
                 Integer.valueOf(NetherFloorVillagerConversionRules.EXPOSURE_TICKS_TO_CONVERT),
                 Codec.INT.parse(NbtOps.INSTANCE, encoded).getOrThrow());
     }
+
+    /**
+     * MINECRAFT-637 review follow-up: {@code onLivingConversionPost}
+     * originally tagged a {@code PiglinBrute -> ZombifiedPiglin} conversion
+     * in ANY dimension, including ordinary/unrelated worlds and the real
+     * Nether -- a durable write the ticket's "no change in other
+     * dimensions" requirement forbids. Fixed by also requiring
+     * {@code isNetherFloorActive(level)}; these four cases pin that exact
+     * decision, especially the active-level-false case the regression
+     * missed.
+     */
+    @Test
+    void piglinSubtypeProvenanceIsCapturedOnlyWhenEntityTypesMatchAndTheLevelIsActive() {
+        assertTrue(NetherFloorMobConversionHandler.shouldCapturePiglinSubtypeProvenance(true, true, true));
+    }
+
+    @Test
+    void piglinSubtypeProvenanceIsNotCapturedInAnInactiveOrUnrelatedDimension() {
+        // The exact regression: entity types match, but the level isn't
+        // running the Nether-floor overlay at all.
+        assertFalse(NetherFloorMobConversionHandler.shouldCapturePiglinSubtypeProvenance(true, true, false));
+    }
+
+    @Test
+    void piglinSubtypeProvenanceIsNotCapturedWhenTheSourceIsNotAPiglinBrute() {
+        assertFalse(NetherFloorMobConversionHandler.shouldCapturePiglinSubtypeProvenance(false, true, true));
+    }
+
+    @Test
+    void piglinSubtypeProvenanceIsNotCapturedWhenTheOutcomeIsNotAZombifiedPiglin() {
+        assertFalse(NetherFloorMobConversionHandler.shouldCapturePiglinSubtypeProvenance(true, false, true));
+    }
 }
