@@ -47,17 +47,38 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * (or a server that stopped) before its turn in the one-per-tick drain
  * came up would never be reconsidered -- permanently skipping required
  * decoration, and the GameTest coverage at the time force-drained the
- * queue synchronously, so it never exercised that gap. Whether a chunk
- * still needs decorating is now read from {@link ModAttachments#NETHER_FLOOR_GLOWSTONE_DECORATED},
- * a durable per-chunk attachment serialized with the chunk itself (see its
- * Javadoc) rather than from the one-shot "is this new" event flag:
- * {@code onChunkLoad} re-checks it on every load, new or not, so a chunk
- * that was queued but never actually decorated before shutdown is simply
- * re-queued the next time it loads, retried until it actually succeeds.
- * The in-memory per-level queue below still exists -- it is still needed
- * to defer the actual block placement safely past the chunk-load-deadlock
- * window -- but losing its contents (a restart, say) no longer loses any
- * decoration permanently, only delays it to the chunk's next load.
+ * queue synchronously, so it never exercised that gap. The in-memory
+ * per-level queue below still exists -- it is still needed to defer the
+ * actual block placement safely past the chunk-load-deadlock window.
+ *
+ * <p>Further review follow-up (comment 58151, MINECRAFT-632): the fix
+ * above for THAT gap introduced a different one. Re-checking a plain
+ * "undecorated" attachment (default {@code false}) on every load cannot
+ * tell a genuinely new, mod-owned chunk apart from an OLD chunk that
+ * predates this handler/overlay ever being active on its dimension --
+ * both read back {@code false}, since that attachment's default applies
+ * equally to a chunk that was never touched at all. That made this
+ * handler a retrofit violation: an old chunk got enqueued, had its
+ * decorated-flag attachment written, and had {@code setUnsaved} called on
+ * it, purely because this attachment happened to default to {@code false}
+ * for it too. The fix follows {@link NetherFloorBedrockFloorHandler}'s own
+ * already-reviewed fix for this exact class of bug: durable state is now
+ * {@link ModAttachments#NETHER_FLOOR_GLOWSTONE_PENDING}, with the OPPOSITE
+ * default polarity ({@code false} means "nothing to do", not "not yet
+ * done"). Only an actual {@code ChunkEvent.Load} with {@code isNewChunk()
+ * == true} ever sets it {@code true} in the first place ({@link
+ * #shouldMarkPendingAndQueue}, the exact pure decision {@link
+ * NetherFloorBedrockFloorHandler#shouldMarkPendingAndQueue} already
+ * established); {@code onChunkLoad} then re-queues a chunk whose durable
+ * flag is ALREADY {@code true} on any subsequent load (new or not) -- but
+ * never a chunk whose flag is still at its default {@code false}. A
+ * single flag replaces the old separate "decorated" attachment entirely:
+ * re-running {@code decorate} on an already-decorated chunk was always
+ * otherwise harmless (placement attempts aren't tracked per-spot), so the
+ * only state actually needed is "is a decoration attempt owed", exactly
+ * what the bedrock handler's own single pending flag already captures --
+ * no second "is this done" flag is needed here either. The flag flips
+ * back to {@code false} only once decoration has actually been applied.
  *
  * <p>Pending chunks (and the durable-flag re-check above) are tracked
  * per-{@link ServerLevel}, not as a single shared structure of bare
@@ -79,14 +100,47 @@ public final class NetherFloorGlowstoneHandler {
     private NetherFloorGlowstoneHandler() {
     }
 
+    /**
+     * MINECRAFT-632 review follow-up (comment 58151): pure state-transition
+     * core of {@link #onChunkLoad}, with no {@code ChunkAccess}/registry/
+     * engine dependency at all -- lets the durable pending state machine be
+     * unit tested with injected booleans (no server/GameTestServer boot).
+     * Identical decision to {@link NetherFloorBedrockFloorHandler#shouldMarkPendingAndQueue}
+     * -- this handler reuses that exact gate rather than a second,
+     * independently-maintained one. See {@code NetherFloorGlowstoneGatingTest}
+     * for the full new/pending/already-sealed/no-retrofit matrix,
+     * especially the old-chunk (not new, pending false) case that must
+     * never enqueue.
+     *
+     * @param isNewChunk       {@code ChunkEvent.Load#isNewChunk()} -- true only the one time this chunk is first generated.
+     * @param currentlyPending the chunk's current {@link ModAttachments#NETHER_FLOOR_GLOWSTONE_PENDING} value.
+     * @return whether this load should mark the durable flag pending (iff {@code isNewChunk}) and (re-)queue a decoration attempt -- always identical: queue iff the flag ends up true.
+     */
+    public static boolean shouldMarkPendingAndQueue(boolean isNewChunk, boolean currentlyPending) {
+        return isNewChunk || currentlyPending;
+    }
+
     @SubscribeEvent
     public static void onChunkLoad(ChunkEvent.Load event) {
-        if (!(event.getLevel() instanceof ServerLevel level) || !NetherFloorOverworldPreset.isNetherFloorOverworld(level)) {
+        if (!(event.getLevel() instanceof ServerLevel level) || !NetherFloorOverworldPreset.isNetherFloorActive(level)) {
             return;
         }
         ChunkAccess chunk = event.getChunk();
-        if (chunk.getData(ModAttachments.NETHER_FLOOR_GLOWSTONE_DECORATED)) {
+        boolean currentlyPending = chunk.getData(ModAttachments.NETHER_FLOOR_GLOWSTONE_PENDING);
+        boolean shouldQueue = shouldMarkPendingAndQueue(event.isNewChunk(), currentlyPending);
+        if (!shouldQueue) {
+            // Neither a first-time generation event nor an already-pending
+            // retry: an old, pre-existing chunk this handler has never
+            // owned. No enqueue, no attachment write, no setUnsaved --
+            // this chunk is never touched at all (MINECRAFT-632, comment
+            // 58151 retrofit fix).
             return;
+        }
+        if (event.isNewChunk()) {
+            // The only moment a chunk is ever marked pending: never on an
+            // ordinary later load of an already-existing (pre-feature or
+            // already-decorated) chunk.
+            chunk.setData(ModAttachments.NETHER_FLOOR_GLOWSTONE_PENDING, Boolean.TRUE);
         }
         ChunkPos pos = chunk.getPos();
         Set<ChunkPos> queued = QUEUED.computeIfAbsent(level, l -> ConcurrentHashMap.newKeySet());
@@ -97,7 +151,7 @@ public final class NetherFloorGlowstoneHandler {
 
     @SubscribeEvent
     public static void onLevelTick(LevelTickEvent.Post event) {
-        if (!(event.getLevel() instanceof ServerLevel level) || !NetherFloorOverworldPreset.isNetherFloorOverworld(level)) {
+        if (!(event.getLevel() instanceof ServerLevel level) || !NetherFloorOverworldPreset.isNetherFloorActive(level)) {
             return;
         }
         Queue<ChunkPos> queue = PENDING.get(level);
@@ -109,10 +163,10 @@ public final class NetherFloorGlowstoneHandler {
         if (queued != null) {
             queued.remove(pos);
         }
-        // The chunk may have unloaded again since it was queued: its durable attachment is still
-        // false, so the next real load re-queues it rather than losing the decoration silently.
+        // The chunk may have unloaded again since it was queued: its durable flag is still
+        // true, so the next real load re-queues it rather than losing the decoration silently.
         LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
-        if (chunk != null && !chunk.getData(ModAttachments.NETHER_FLOOR_GLOWSTONE_DECORATED)) {
+        if (chunk != null && chunk.getData(ModAttachments.NETHER_FLOOR_GLOWSTONE_PENDING)) {
             decorate(level, chunk);
         }
     }
@@ -201,7 +255,7 @@ public final class NetherFloorGlowstoneHandler {
             BlockPos origin = new BlockPos(x, y, z);
             placeGlowstoneBelowSeam(level, origin, random);
         }
-        chunk.setData(ModAttachments.NETHER_FLOOR_GLOWSTONE_DECORATED, Boolean.TRUE);
+        chunk.setData(ModAttachments.NETHER_FLOOR_GLOWSTONE_PENDING, Boolean.FALSE);
         chunk.setUnsaved(true);
     }
 
@@ -233,8 +287,32 @@ public final class NetherFloorGlowstoneHandler {
      * (not {@code private}) so {@link NetherFloorNoiseChunkGenerator} can
      * reuse this exact same guard for route (2) -- one definition of
      * "what's a safe glowstone write" for both routes.
+     *
+     * <p>MINECRAFT-632 review follow-up (58151): resolves its bounds via
+     * {@link NetherFloorOverworldPreset#liveBoundsFor(WorldGenLevel)} --
+     * John's comment 58151 found this call site still re-deriving bounds
+     * via {@code bandBoundsFor(level.getMinBuildHeight())}, silently
+     * assuming the default 64-block depth even when a non-default-depth
+     * overlay is actually active for {@code level}.
      */
-    static WorldGenLevel seamGuardedLevel(WorldGenLevel level) {
+    public static WorldGenLevel seamGuardedLevel(WorldGenLevel level) {
+        return seamGuardedLevel(level, NetherFloorOverworldPreset.liveBoundsFor(level));
+    }
+
+    /**
+     * MINECRAFT-632 (John's follow-up, comment 58136): same guard as
+     * {@link #seamGuardedLevel(WorldGenLevel)}, but taking the active
+     * seam's {@code (lowerY, upperY)} bounds explicitly instead of
+     * re-deriving them from {@code level.getMinBuildHeight()} with the
+     * ticket's default 64-block depth -- needed by
+     * {@code ChunkGeneratorDecorationGuardMixin}'s route-2 guard for the
+     * new, Mixin-wired overlay, whose configured band depth
+     * ({@link NetherFloorOverlayConfig#depth()}) is not always the
+     * default. {@link #seamGuardedLevel(WorldGenLevel)} now supplies its
+     * own LIVE, validated bounds (via {@link NetherFloorOverworldPreset#liveBoundsFor(WorldGenLevel)})
+     * to this, rather than a hardcoded default-depth derivation.
+     */
+    public static WorldGenLevel seamGuardedLevel(WorldGenLevel level, NetherFloorOverworldPreset.Bounds bounds) {
         return interceptingProxy(WorldGenLevel.class, level, "setBlock", args -> {
             // MINECRAFT-612 review follow-up (John, comment 57551): checked
             // in this exact order deliberately -- state.is(GLOWSTONE) is a
@@ -251,7 +329,9 @@ public final class NetherFloorGlowstoneHandler {
             if (!state.is(Blocks.GLOWSTONE)) {
                 return false;
             }
-            double seam = NetherFloorOverworldPreset.seamHeight(level, pos.getX(), pos.getZ());
+            double seam = NetherFloorOverworldPreset.seamHeight(
+                    ((net.minecraft.server.level.ServerChunkCache) level.getChunkSource()).randomState(),
+                    pos.getX(), pos.getZ(), bounds);
             return shouldRejectWrite(true, pos.getY(), seam);
         });
     }

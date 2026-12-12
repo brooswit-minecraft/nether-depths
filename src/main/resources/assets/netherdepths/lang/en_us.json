@@ -1,4 +1,6 @@
 {
   "generator.netherdepths.nether_floor_overworld": "Overworld (Nether Floor Preview)",
-  "generator.netherdepths.nether_floor_overworld.info": "Same as the default Overworld above Y=0. Below Y=0, stone and deepslate are replaced with Nether-style netherrack, blackstone and soul sand. The Nether and the End are untouched. Opt-in: only affects worlds created with this World Type, never existing saves."
+  "generator.netherdepths.nether_floor_overworld.info": "Same as the default Overworld above Y=0. Below Y=0, stone and deepslate are replaced with Nether-style netherrack, blackstone and soul sand. The Nether and the End are untouched. Opt-in: only affects worlds created with this World Type, never existing saves.",
+  "generator.netherdepths.nether_floor_generic_overworld": "Overworld (Nether Floor Preview, vanilla generator)",
+  "generator.netherdepths.nether_floor_generic_overworld.info": "MINECRAFT-632 verification build: identical Nether-floor band to the preview above, but generated through vanilla's own minecraft:noise chunk generator (not this mod's custom subclass), demonstrating the floor activates off the biome source alone. Known gap versus the main preview: vanilla Nether biomes' own native glowstone decoration below the seam is not write-guarded on this path. See docs/overworld-generic-generator-support.md."
 }

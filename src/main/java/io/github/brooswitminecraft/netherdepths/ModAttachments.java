@@ -19,20 +19,50 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
  * vanilla only ever reports a chunk as new the one time it's first
  * generated, a chunk that unloaded (or a server that stopped) before its
  * turn in the one-per-tick drain came up would never be reconsidered --
- * permanently skipping required decoration. Keying "has this chunk been
- * decorated yet" off this durable attachment instead of the one-shot
- * "is this new" event flag means every future load of an undecorated
+ * permanently skipping required decoration. Keying "does this chunk still
+ * need decorating" off a durable attachment instead of the one-shot
+ * "is this new" event flag means every future load of a still-pending
  * chunk re-queues it, so a lost or delayed decoration is always retried,
  * never silently dropped.
+ *
+ * <p>Further review follow-up (comment 58151, MINECRAFT-632): the original
+ * {@code NETHER_FLOOR_GLOWSTONE_DECORATED} attachment used an "undecorated"
+ * default polarity ({@code false} meaning "not yet done"), which could not
+ * distinguish a genuinely new, mod-owned chunk from an old chunk that
+ * simply predates this handler ever being active -- both read back
+ * {@code false}. It has been replaced by {@link #NETHER_FLOOR_GLOWSTONE_PENDING},
+ * using the opposite, retrofit-safe polarity {@link #NETHER_FLOOR_BEDROCK_SEAL_PENDING}
+ * already established for exactly this problem.
  */
 public final class ModAttachments {
 
     private static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES =
             DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, NetherDepthsMod.MODID);
 
-    public static final DeferredHolder<AttachmentType<?>, AttachmentType<Boolean>> NETHER_FLOOR_GLOWSTONE_DECORATED =
+    /**
+     * MINECRAFT-632 review follow-up (comment 58151): retrofit violation
+     * fix. {@code false} ("nothing pending") by default -- same polarity
+     * and reasoning as {@link #NETHER_FLOOR_BEDROCK_SEAL_PENDING} below --
+     * so a chunk that predates this handler/overlay ever being active on
+     * its dimension, which never has this attachment explicitly set to
+     * anything, is never enqueued, decorated-flag-written, or
+     * {@code setUnsaved} by {@link NetherFloorGlowstoneHandler}, no matter
+     * how many times it is reloaded. Only an actual {@code ChunkEvent.Load}
+     * with {@code isNewChunk() == true} ever sets this {@code true} ("pending")
+     * in the first place; {@code onChunkLoad} re-queues any chunk whose
+     * durable flag is already {@code true} on every subsequent load too
+     * (new or not), so a decoration that was queued but lost before its
+     * tick turn (chunk unload, server stop) is retried the next time that
+     * same chunk loads, rather than silently dropped. The flag flips back
+     * to {@code false} only once decoration has actually been applied --
+     * this single flag replaces the old {@code NETHER_FLOOR_GLOWSTONE_DECORATED}
+     * attachment entirely (see {@link NetherFloorGlowstoneHandler}'s class
+     * Javadoc for why one flag, exactly mirroring {@link #NETHER_FLOOR_BEDROCK_SEAL_PENDING}'s
+     * own single-flag design, is sufficient here too).
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<Boolean>> NETHER_FLOOR_GLOWSTONE_PENDING =
             ATTACHMENT_TYPES.register(
-                    "nether_floor_glowstone_decorated",
+                    "nether_floor_glowstone_pending",
                     () -> AttachmentType.builder(() -> Boolean.FALSE).serialize(Codec.BOOL).build());
 
     /**
@@ -41,12 +71,11 @@ public final class ModAttachments {
      * never has this attachment explicitly set -- is never touched; only
      * {@link NetherFloorBedrockFloorHandler#onChunkLoad} setting this
      * {@code true} at an actual {@code isNewChunk()} generation event ever
-     * marks a chunk as needing the bedrock-floor seal. Unlike
-     * {@link #NETHER_FLOOR_GLOWSTONE_DECORATED}'s "undecorated" default
-     * (safe to retrofit -- glowstone is purely additive), this default
-     * must never cause a retrofit onto an existing save, so it is
-     * deliberately the opposite polarity: {@code false} means nothing to
-     * do, not "not yet done".
+     * marks a chunk as needing the bedrock-floor seal. This default must
+     * never cause a retrofit onto an existing save, so it is deliberately
+     * the "nothing pending" polarity: {@code false} means nothing to do,
+     * not "not yet done". {@link #NETHER_FLOOR_GLOWSTONE_PENDING} above now
+     * uses this SAME polarity, for the same no-retrofit reason.
      */
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<Boolean>> NETHER_FLOOR_BEDROCK_SEAL_PENDING =
             ATTACHMENT_TYPES.register(
