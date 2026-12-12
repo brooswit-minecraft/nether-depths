@@ -45,6 +45,16 @@ import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
  * the Nether's own hoglins/piglins), the real End, and personal islands
  * all key off {@link NetherFloorOverworldPreset#isActiveBelowZero}, the
  * same generator-identity-check pattern the rest of this slice uses.
+ *
+ * <p><b>MINECRAFT-637 boundary fix:</b> the check above predates the
+ * mob-conversion ticket and was wrong for that purpose -- it gated on
+ * {@link NetherFloorOverworldPreset#isActiveBelowZero}, whose boundary is
+ * the variable, per-column terrain seam ({@link NetherFloorOverworldPreset#seamHeight}),
+ * not the flat {@code [minY, minY + depth)} band the ticket requires.
+ * Replaced with {@link NetherFloorOverworldPreset#isActiveInBand}, the same
+ * flat-band check every other mob-conversion handler in this ticket's slice
+ * (reversal, villager/illager conversion) now shares, so prevention,
+ * conversion and reversal can never disagree about where the boundary is.
  */
 public final class NetherFloorZombificationHandler {
 
@@ -60,7 +70,7 @@ public final class NetherFloorZombificationHandler {
             return;
         }
         if (!(entity.level() instanceof ServerLevel level)
-                || !NetherFloorOverworldPreset.isActiveBelowZero(level, entity.getBlockX(), entity.getBlockY(), entity.getBlockZ())) {
+                || !NetherFloorOverworldPreset.isActiveInBand(level, entity.getBlockY())) {
             return;
         }
         event.setCanceled(true);

@@ -82,6 +82,55 @@ public final class ModAttachments {
                     "nether_floor_bedrock_seal_pending",
                     () -> AttachmentType.builder(() -> Boolean.FALSE).serialize(Codec.BOOL).build());
 
+    /**
+     * MINECRAFT-637: {@code false} by default so an ordinary
+     * {@code minecraft:zombified_piglin} (monster-spawned, or converted
+     * before this attachment existed) reverts to a plain {@code Piglin} --
+     * the "where known" fallback the ticket calls for. Set {@code true}
+     * only by {@code NetherFloorMobConversionHandler}'s own
+     * {@code LivingConversionEvent.Post} listener, at the moment a real
+     * {@code PiglinBrute} converts, since vanilla's own conversion target
+     * ({@code EntityType.ZOMBIFIED_PIGLIN}) is the same single type for
+     * both {@code Piglin} and {@code PiglinBrute} and otherwise loses that
+     * distinction entirely. Serialized, so it survives save/reload.
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<Boolean>> NETHER_FLOOR_PIGLIN_WAS_BRUTE =
+            ATTACHMENT_TYPES.register(
+                    "nether_floor_piglin_was_brute",
+                    () -> AttachmentType.builder(() -> Boolean.FALSE).serialize(Codec.BOOL).build());
+
+    /**
+     * MINECRAFT-637: consecutive-tick counter of a {@code Villager}/
+     * {@code AbstractIllager}'s sustained exposure inside the active
+     * Nether-floor band, maintained by
+     * {@code NetherFloorMobConversionHandler}. Reset to 0 the moment the
+     * entity is not in the band, so only genuinely sustained (uninterrupted)
+     * exposure ever reaches the conversion threshold -- a mob that ducks
+     * out and back in restarts from zero. Not meaningful once the entity
+     * has actually converted (the resulting {@code ZombieVillager} has its
+     * own {@link #NETHER_FLOOR_VILLAGER_CONVERSION_MARKER} instead).
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<Integer>> NETHER_FLOOR_VILLAGER_EXPOSURE_TICKS =
+            ATTACHMENT_TYPES.register(
+                    "nether_floor_villager_exposure_ticks",
+                    () -> AttachmentType.builder(() -> Integer.valueOf(0)).serialize(Codec.INT).build());
+
+    /**
+     * MINECRAFT-637: {@code false} by default so an ordinary,
+     * normally-infected or naturally spawned {@code ZombieVillager} is
+     * never auto-cured by this mod's own reversal handler -- only a
+     * {@code ZombieVillager} this mod itself produced via sustained
+     * in-band exposure (from either a {@code Villager} or an illager) is
+     * ever marked {@code true}, by {@code NetherFloorMobConversionHandler}
+     * at the moment of that conversion. Serialized, so the distinction
+     * (ticket: "preserve that distinction across save/reload") survives a
+     * server restart.
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<Boolean>> NETHER_FLOOR_VILLAGER_CONVERSION_MARKER =
+            ATTACHMENT_TYPES.register(
+                    "nether_floor_villager_conversion_marker",
+                    () -> AttachmentType.builder(() -> Boolean.FALSE).serialize(Codec.BOOL).build());
+
     private ModAttachments() {
     }
 

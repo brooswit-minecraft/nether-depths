@@ -473,4 +473,42 @@ public final class NetherFloorOverworldPreset {
     public static boolean isActiveBelowZero(ServerLevel level, int x, int y, int z) {
         return isNetherFloorActive(level) && y < seamHeight(level, x, z);
     }
+
+    /**
+     * MINECRAFT-637: true at integer {@code y} within the active band
+     * {@code [bounds.lowerY(), bounds.upperY())} -- inclusive at the lower
+     * bound, exclusive at the upper, exactly as the ticket specifies.
+     * Deliberately column-independent (no x/z, no {@link #seamHeight}):
+     * the ticket's own worked example (minY -256, depth 64, local seam at
+     * -224) requires Y -200 and -193 to read as inside and Y -192 as
+     * outside EVEN THOUGH the variable per-column seam sits at -224 inside
+     * that same range -- i.e. this is a flat cut at the band's own
+     * {@code [minY, minY + depth)} edges, never the fluctuating terrain
+     * seam {@link #isActiveBelowZero} uses. Every mob-conversion handler
+     * (prevention, conversion, reversal) must share this one check rather
+     * than reusing {@link #isActiveBelowZero}'s seam predicate, which
+     * would misplace the boundary by however far the seam has swung away
+     * from the band's own edge.
+     */
+    public static boolean isInBand(int y, Bounds bounds) {
+        return y >= bounds.lowerY() && y < bounds.upperY();
+    }
+
+    /** Live wrapper for {@link #isInBand} -- true iff {@link #isNetherFloorActive} and {@code y} is within {@link #liveBoundsFor(ServerLevel)}'s band. */
+    public static boolean isActiveInBand(ServerLevel level, int y) {
+        return isNetherFloorActive(level) && isInBand(y, liveBoundsFor(level));
+    }
+
+    /**
+     * MINECRAFT-637: true iff the active band is in effect for {@code level}
+     * and {@code y} has risen at or above its upper edge -- the "rises
+     * above the band" trigger reversal handlers (zombie-villager cure) key
+     * on, as opposed to {@link #isActiveInBand}'s "inside" trigger. Gated
+     * on {@link #isNetherFloorActive} the same way, so a marked entity
+     * carried into an unrelated dimension is never acted on there (ticket:
+     * "No change in other dimensions").
+     */
+    public static boolean isActiveAboveBand(ServerLevel level, int y) {
+        return isNetherFloorActive(level) && y >= liveBoundsFor(level).upperY();
+    }
 }
