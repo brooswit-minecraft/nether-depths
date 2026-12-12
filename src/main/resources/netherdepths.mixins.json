@@ -5,8 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "NoiseBasedChunkGeneratorOverlayMixin",
-    "ChunkGeneratorDecorationGuardMixin",
-    "WorldGenRegionWriteDiagnosticMixin"
+    "ChunkGeneratorDecorationGuardMixin"
   ],
   "client": [],
   "server": [],

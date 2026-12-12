@@ -260,210 +260,43 @@ bump: minor
   itself classifies as WORLDGEN-only (`keepAfterWorldgen() == false`).
 
 ### Investigation (no fix shipped)
-- A live disposable Zippy re-run at exact head bcd6225 (seed 500500500,
-  vanilla Overworld, depth 64) found YET ANOTHER reproducible above-band
-  divergence surviving all three previously-fixed mechanisms: at
-  `(-99, 0, -144)`, overlay ON reads clay, overlay OFF reads deepslate
-  (both report biome "lush caves"; bedrock at `(-99,-64,-144)` correct in
-  both); a broader 5-chunk comparison found ~0.78% of above-band block
-  states differing (ores, rock/clay, cave vegetation, spruce), with no
-  biome differences and no Nether-block leakage above the band. Bounded
-  investigation (no boot available in this environment; decompiled-source
-  reading only), scoped to confirm/refute one specific hypothesis and
-  ship diagnostics -- explicitly NOT authorized to ship a speculative
-  margin-width change without a live trace proving the mechanism:
-  - The specific hypothesis investigated -- that `CavePlacements#LUSH_CAVES_CLAY`'s
-    `EnvironmentScanPlacement` scan (candidate Y anywhere in
-    `[bottom, 256]` via `PlacementUtils#RANGE_BOTTOM_TO_MAX_TERRAIN_HEIGHT`,
-    a plain uniform `HeightRangePlacement`, confirmed NOT heightmap-anchored)
-    scans down into this overlay's own `applyMarginOverlay` zone
-    (`[marginSplitY, seamFloor)`, `[-32, 0)` for this exact witness) before
-    that zone has been carved -- does NOT hold under careful timing
-    analysis: `applyMarginOverlay` runs at `applyBiomeDecoration`'s own
-    `TAIL`, strictly AFTER vanilla's native decoration body (including
-    `LUSH_CAVES_CLAY`) has already run; at scan time the margin zone,
-    like the seam block itself (`Y=0`, never written by either carve
-    under any configuration), is still untouched, original terrain,
-    bit-identical between ON and OFF. This witness's own geometry was
-    checked explicitly: `marginSplitY(-63, 0) = -32`, so the scan's
-    found-solid position (`Y=-1`, implied by `RandomOffsetPlacement.vertical(+1)`
-    placing clay at `Y=0`) sits inside the margin zone, which is
-    unmodified at native-decoration time either way.
-  - Checked, and refuted, the RNG-divergence alternative the hypothesis
-    also asked about: confirmed directly against decompiled
-    `ChunkGenerator#applyBiomeDecoration` that `WorldgenRandom#setFeatureSeed(decorationSeed, globalFeatureIndex, step)`
-    is called fresh immediately before every single placed feature's own
-    placement call, fully reseeding the RNG from values intrinsic to that
-    feature alone (the decoration seed, that feature's own fixed global
-    index in `ChunkGenerator#featuresPerStep`, and the step) -- never
-    accumulated across features or dependent on which OTHER features ran
-    before it. `NetherFloorOverlayTerrain`'s own carve uses only
-    `DensityFunction#compute` (no `RandomSource` at all, confirmed by
-    reading `blockStateAt`), and nothing in this mod touches vanilla's
-    decoration `WorldgenRandom` before or during the native decoration
-    body (`applyMarginOverlay`/quartz dispatch both run at `TAIL`, after
-    that body has already finished). So `LUSH_CAVES_CLAY`'s own candidate
-    draws for a given chunk are provably bit-identical ON vs OFF.
-  - A genuinely new, confirmed-from-source structural fact surfaced during
-    this reading, NOT previously documented on this ticket and not fully
-    explaining this exact witness either: `ChunkGenerator#applyBiomeDecoration`
-    builds its per-chunk decoration feature-inclusion set by scanning
-    EVERY `LevelChunkSection` (the chunk's entire height, not just near
-    the seam) across a 3x3-chunk neighborhood, collecting every biome
-    present anywhere in that volume. Since this overlay substitutes real
-    Nether biomes below the seam, that collected set genuinely differs
-    between ON and OFF for the same chunk (and, via the 3x3 neighborhood,
-    for its neighbors' own decoration passes too) -- but each feature's
-    own seed/RNG draws remain independent of that set's contents (see
-    above), so this changes only WHICH features are even considered, not
-    how an already-included feature behaves. Flagged here as a
-    real, source-confirmed divergence vector worth a future look, not
-    claimed as this witness's root cause.
-  - Net conclusion: **inconclusive, needs a live trace** -- the specific
-    scan-into-margin-zone mechanism this task asked to check does not
-    hold for this witness's own timing/geometry, and RNG sharing is ruled
-    out by source, but no alternative mechanism in this pass fully
-    reconciles "decoration-time content at the scanned positions is
-    provably identical between ON and OFF" with "the live Zippy run
-    observed a real difference in the feature's own outcome." Per this
-    ticket owner's explicit instruction, no margin-width or other
-    speculative terrain change is shipped without a live trace actually
-    showing which specific read diverges and when.
-  - A first diagnostic pass (`NetherFloorOverlayTerrain`, TRACE-gated
-    logging of this mod's own carve writes) was added to an earlier
-    revision of this entry, then REPLACED here (John Winstead, comment
-    58493) rather than kept or added to: it could only ever log this
-    mod's OWN below-seam writes (`applyDeepOverlay`/`applyMarginOverlay`,
-    both strictly below Y=0 under every configuration), and this witness
-    is a block written AT Y=0 itself -- the seam -- which neither carve
-    pass ever touches. That diagnostic was structurally incapable of
-    identifying the actual writer and has been removed in full, not left
-    alongside the replacement below.
-  - Its replacement (`WorldGenRegionWriteDiagnosticMixin`, new) instead
-    taps vanilla's own native "who is writing right now" mechanism:
-    `ChunkGenerator#applyBiomeDecoration` calls `WorldGenRegion#setCurrentlyGenerating`
-    with a description of the specific placed feature/structure
-    immediately before every single placement call, and every one of
-    those placements writes through `WorldGenRegion#setBlock` -- so a
-    Mixin `@Inject` at that method's own `HEAD` can read
-    `WorldGenRegion`'s own `currentlyGenerating` field (shadowed, the
-    same field that class's own `ensureCanWrite` crash-report path
-    already reads) at the exact moment of any native write, not just
-    this mod's own. Gated, cheapest check first, so it costs nothing
-    unless explicitly enabled: `Logger#isTraceEnabled()` is checked
-    before any position comparison runs; once TRACE is on, a plain
-    column match against the witness `(x=-99, z=-144)` plus a narrow
-    `[-3, 3]` Y window around the witness's own Y=0 (wide enough to
-    catch a small vertical placement-modifier offset, narrow enough to
-    stay the minimum matched origin context needed) gates the actual
-    log line -- two cheap int comparisons per block write everywhere
-    else in the world even if TRACE is left on by accident. When both
-    checks pass, logs: the chunk position, the exact `(x,y,z)`, the
-    incoming block state, the block state already there before the
-    write (read off the same `ChunkAccess`, no extra lookup), that
-    chunk's own `getPersistedStatus()` at that exact moment, and
-    `currentlyGenerating` (or `"none"` if unset) -- the actual
-    native-write receipt this ticket asked for. Intended for exactly one
-    more disposable Zippy re-run against this witness, not as a
-    permanent feature. No mechanism is claimed confirmed by adding this
-    diagnostic -- this remains an open investigation; only the
-    diagnostic itself changed.
-  - Review refinement (comment 58501, John Winstead), applied to the same
-    `WorldGenRegionWriteDiagnosticMixin` before any test build used it:
-    the original single `HEAD` injection logged every CALL to `setBlock`
-    for a matching position, which is an "attempted write," not proof a
-    write actually landed -- `ensureCanWrite(pos)` runs AFTER that `HEAD`
-    point and can return `false`, in which case `chunkaccess.setBlockState`
-    is never reached. A second `@Inject` at `RETURN`, reading the same
-    `CallbackInfoReturnable<Boolean>`'s real return value, now logs an
-    explicit `outcome=true/false` line for the same call (matched by
-    identical `pos`), so a trace reader can tell which logged attempt(s)
-    actually produced the block state read back in-game. Also hardened:
-    `currentlyGenerating.get()` runs a `Supplier<String>` supplied by
-    whichever feature/structure is currently placing -- code this mod
-    does not control, inside vanilla's own hot generation path -- so both
-    log call sites now wrap that extraction (and the whole log line) in
-    `try/catch (Throwable)`, falling back to a fixed
-    `"<unavailable: ...>"` label rather than ever letting an exception
-    escape this diagnostic and corrupt real chunk generation.
+- A live disposable Zippy re-run at exact head bcd6225 found a fourth
+  reproducible above-band divergence surviving all three previously-fixed
+  mechanisms, at `(-99, 0, -144)` (full details and final disposition in
+  the Known Limitation entry below). Investigated across several bounded,
+  no-boot-only passes (decompiled-source reading; no live trace was
+  authorized without first showing a concrete mechanism from source):
+  an `EnvironmentScanPlacement`-scans-into-the-margin-zone hypothesis and
+  an RNG-stream-sharing hypothesis were both checked and refuted from
+  source (the margin zone is provably untouched at native-decoration
+  time regardless of overlay state, and each feature's own RNG draws are
+  reseeded independently per feature, never shared across features). Two
+  successive diagnostic-only Mixins were written to attempt a live
+  first-writer trace for this witness; both were removed again once their
+  purpose was served or they proved inconclusive, and neither is present
+  in this branch's current head -- diagnostic-only instrumentation is
+  deliberately kept out of any head proposed for release. The witness
+  itself remains open; see the Known Limitation entry for its current,
+  final disposition.
 
 ### Known limitation
-- A FOURTH above-band divergence, found by John's live Zippy re-run at
-  exact head b31b33c with the diagnostic-only mixin applied (comment
-  58520), parked here rather than given another speculative fix, per
-  explicit instruction ("no more boots" for this investigation; do a
-  bounded no-boot source check, then report the smallest fix or
-  recommend parking it): at `(-99, 0, -144)`, overlay ON's saved chunk
-  shows clay CONTINUOUSLY from `Y=-3` to `Y=3` (7 blocks); the matched
-  OFF save shows deepslate `Y=-3..0` and clay `Y=1..3` (3 blocks) --
-  same lush caves biome both sides, bedrock intact at `Y=-64`. The
-  replacement diagnostic mixin (`WorldGenRegionWriteDiagnosticMixin`)
-  stayed silent on this run -- production NeoForge's own logging setup
-  overwrote the launcher's log XML before TRACE could be captured for
-  this specific logger, so no first-writer receipt was obtained; no
-  further boots are being requested for this investigation.
-  - Ruled out, confirmed directly from decompiled source:
-    `minecraft:disk_clay` (`Feature.DISK`, `DiskConfiguration`) -- its
-    own registered `target` predicate is
-    `BlockPredicate.matchesBlocks(List.of(Blocks.DIRT, Blocks.CLAY))`,
-    which never matches deepslate, so it cannot be the feature
-    replacing deepslate with clay here regardless of any heightmap
-    question. (This also means the bcd6225 heightmap-bypass fix, aimed
-    at exactly this feature, was never going to touch this particular
-    witness -- consistent with Tayne's repeated finding that the
-    witness survived that fix.)
-  - Identified, also confirmed from decompiled source: the real
-    responsible feature is `minecraft:lush_caves_clay`
-    (`Feature.RANDOM_BOOLEAN_SELECTOR` between `clay_with_dripleaves`
-    and `clay_pool_with_dripleaves`, both `VegetationPatchConfiguration`/
-    `VegetationPatchFeature` or `WaterloggedVegetationPatchFeature`).
-    Read `VegetationPatchFeature#placeGroundPatch`/`placeGround`
-    directly: each application finds a "floor" via a bounded air-then-
-    solid scan (`verticalRange`, 2 or 5 depending on which of the two
-    sub-features), then digs DOWNWARD from that floor a FIXED number of
-    blocks (`depth = ConstantInt.of(3)` for both, plus at most one more
-    via `extraBottomBlockChance = 0.8F`) -- so a single application can
-    place AT MOST 4 clay blocks, never 7. The observed 7-block column
-    cannot be one application; it requires either two independently-
-    originated applications landing on overlapping columns, or a
-    terrain-content difference at one application's own floor-finding/
-    validity check -- and distinguishing those needs to see the actual
-    candidate origins and real block content at this exact seed/column,
-    which requires a live trace, not source reading.
-  - A structural fact that reopens an assumption several earlier passes
-    on this ticket made without checking it: `NetherFloorOverworldPreset#seamHeight`
-    is NOT a flat plane at the configured depth's nominal boundary --
-    confirmed directly in that class's own `seamHeightFromContinentalness`:
-    `Mth.lerp((clamp(continentalness, -1, 1) + 1) * 0.5, lowerY, upperY)`,
-    sampling the REAL `continentalness` density function per column. For
-    this witness's depth-64 config (`lowerY=-64`, `upperY=0`), the local
-    seam for THIS specific column could sit anywhere in `[-64, 0]`
-    depending on local continentalness -- NOT necessarily at `Y=0`. Every
-    margin/deep-carve-boundary reasoning on this ticket so far (including
-    this entry's own earlier ones) implicitly assumed a seam near `Y=0`
-    for worked examples; the ACTUAL per-column seam, and therefore the
-    real `marginSplitY`/deep-zone boundary for this exact column, is not
-    determinable from source alone -- it requires evaluating the real
-    noise function for this seed, which this environment cannot do
-    without booting.
-  - **Recommendation: park this as a known limitation**, not ship
-    another speculative fix. Unlike the three previously-confirmed
-    mechanisms (`EnvironmentScanPlacement` margin, `BiomeManager` zoom,
-    heightmap corruption), this one has no small, source-verifiable
-    correction available without either a live trace (ruled out for
-    this investigation) or evaluating the real per-column seam height
-    for this seed (also effectively requires booting). In scope, it
-    matches the character of the already-accepted near-seam trade-offs
-    on this ticket: one native decoration feature, one extra patch-
-    depth-sized layer (at most ~4 blocks per the feature's own hard
-    cap), immediately adjacent to the band's own fluctuating edge -- not
-    a systemic leak and not Nether-block content appearing where it
-    shouldn't (the opposite: native content persisting slightly further
-    than native-only generation would place it). If this needs to be
-    closed later, the next concrete step is a live, instrumented trace
-    specifically at this feature's own candidate-origin and floor-
-    finding calls (not another general write-receipt mixin), or
-    accepting it as documented.
+- A fourth above-band divergence (comment 58520): at `(-99, 0, -144)`,
+  overlay ON's saved chunk shows clay continuously from `Y=-3` to `Y=3`
+  (7 blocks); the matched OFF save shows deepslate `Y=-3..0` and clay
+  `Y=1..3` (3 blocks) -- same lush caves biome both sides, bedrock
+  intact at `Y=-64`. This observed shape is verified (live, matched
+  ON/OFF saves). A diagnostic-only mixin was tried for a first-writer
+  trace and stayed silent on that run (a logging-configuration issue,
+  not informative either way); no further live traces are being run
+  against this witness. Source reading ruled out `disk_clay` as the
+  cause (its own target predicate never matches deepslate) and
+  suggested a native lush-cave clay-placement feature plus a non-flat,
+  per-column seam height as plausible contributors -- but which native
+  feature, and the exact local seam at this column, remain hypotheses,
+  not measured causes; no live trace confirms either. No small,
+  source-verified correction was found, and none is being shipped
+  speculatively. Parked as a known limitation pending either a future
+  targeted live trace or acceptance as documented.
 - Native per-biome decoration exclusive to real Nether biomes still does
   not occur below the band via vanilla's OWN generator-wide decoration
   loop under the new generic overlay specifically (the original
