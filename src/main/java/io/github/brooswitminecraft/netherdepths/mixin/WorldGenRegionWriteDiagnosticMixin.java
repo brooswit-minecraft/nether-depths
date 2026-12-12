@@ -1,0 +1,160 @@
+package io.github.brooswitminecraft.netherdepths.mixin;
+
+import com.mojang.logging.LogUtils;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import org.slf4j.Logger;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import javax.annotation.Nullable;
+import java.util.function.Supplier;
+
+/**
+ * MINECRAFT-632 (John Winstead, comment 58493): replaces -- does not add
+ * to -- the now-removed {@code NetherFloorOverlayTerrain} TRACE
+ * instrumentation from commit 9050efe. That diagnostic could only ever
+ * log THIS MOD'S OWN carve writes, which (confirmed again while removing
+ * it: {@code NetherFloorOverlayTerrain#firstOverlayY}/{@code
+ * applyMarginOverlay}'s own {@code seamFloor} bound) never write at or
+ * above Y=0 under any configuration -- structurally incapable of
+ * identifying who actually wrote the Y=0 clay block John's live Zippy
+ * witness found (seed 500500500, vanilla Overworld, depth 64, overlay ON
+ * clay / OFF deepslate at {@code (-99, 0, -144)}, Y=0 being the seam
+ * itself). This replacement instead taps the one native mechanism that
+ * sees EVERY feature/structure write during decoration, not just this
+ * mod's own.
+ *
+ * <p><b>Why {@link WorldGenRegion}, confirmed directly against this
+ * environment's own decompiled source:</b> {@code WorldGenRegion} is the
+ * concrete {@code WorldGenLevel} vanilla's own
+ * {@code ChunkGenerator#applyBiomeDecoration} passes to every placed
+ * feature/structure's own {@code placeWithBiomeCheck}/{@code place} call,
+ * and its {@code setBlock(BlockPos, BlockState, int, int)} (here, {@code
+ * HEAD}) is the actual write path every one of those calls funnels
+ * through ({@code ensureCanWrite} then {@code
+ * chunkaccess.setBlockState(pos, state, false)}). Decompiled {@code
+ * ChunkGenerator#applyBiomeDecoration} calls {@code
+ * level.setCurrentlyGenerating(supplier1)} -- a description of the
+ * specific {@code PlacedFeature}/structure about to be placed --
+ * immediately before every single placement call, so at the exact
+ * moment ANY feature writes a block via this method, {@code
+ * WorldGenRegion}'s own {@code currentlyGenerating} field (already read
+ * the same way, for the same "who is writing" purpose, by that class's
+ * own {@code ensureCanWrite} crash-report path at line ~269) already
+ * holds the receipt this ticket needs. No accessor/reflection is needed
+ * to read it: Mixin merges an {@code @Inject} method's body directly
+ * into the target class, so {@code this.currentlyGenerating} here is an
+ * ordinary private-field access on the SAME class instance, exactly like
+ * {@code ensureCanWrite}'s own existing read of it. {@code
+ * WorldGenRegion} is a concrete, non-final class -- mixing into it
+ * directly (rather than needing an interface/accessor-mixin detour) was
+ * confirmed to work the same way this project's existing mixins already
+ * mix into vanilla's own {@code ChunkGenerator}/{@code
+ * NoiseBasedChunkGenerator}.
+ *
+ * <p><b>Gate, cheapest check first:</b> {@code LOGGER.isTraceEnabled()}
+ * is checked BEFORE any position comparison runs, so this costs nothing
+ * -- not even the two int comparisons below -- unless an operator
+ * explicitly raises this class's log level for a targeted, disposable
+ * retest. Once TRACE is confirmed on, the gate is a plain column match
+ * ({@code x == WITNESS_X && z == WITNESS_Z}) plus a narrow Y window
+ * ({@link #WITNESS_Y_MIN}..{@link #WITNESS_Y_MAX} inclusive, 7 blocks
+ * centered on the witness's own Y=0) -- "the minimum matched origin
+ * context needed," not a broad area: wide enough to catch a
+ * `RandomOffsetPlacement`-style vertical nudge landing a block or two off
+ * the exact reported Y, narrow enough that even a left-on-by-accident
+ * TRACE level still only evaluates two cheap int comparisons per block
+ * write anywhere else in the world and logs nothing for the overwhelming
+ * majority of writes even within the witness's own chunk.
+ *
+ * <p>Logged when both checks pass: the chunk position, the exact
+ * {@code (x, y, z)}, the incoming {@code state}, the block state ALREADY
+ * THERE before this write (read cheaply off the same {@code
+ * ChunkAccess} this method itself is about to write through -- no extra
+ * chunk lookup), that chunk's own {@code getPersistedStatus()} at this
+ * exact moment, and {@code currentlyGenerating == null ? "none" :
+ * currentlyGenerating.get()} -- the actual receipt this ticket asked
+ * for.
+ */
+@Mixin(WorldGenRegion.class)
+public abstract class WorldGenRegionWriteDiagnosticMixin {
+
+    /**
+     * Shadows {@code WorldGenRegion}'s own private {@code
+     * currentlyGenerating} field (decompiled source, field around line
+     * 77; set via {@code setCurrentlyGenerating}, read the same way by
+     * that class's own {@code ensureCanWrite} crash-report path around
+     * line 269) -- the actual "who is writing right now" receipt {@code
+     * ChunkGenerator#applyBiomeDecoration} populates immediately before
+     * every placed feature/structure's own placement call. A
+     * {@code @Shadow} field, not a plain field access, because Mixin
+     * only resolves an otherwise-private target-class field this way;
+     * the body below reads it exactly like any ordinary field on this
+     * same merged class.
+     */
+    @Shadow
+    @Nullable
+    private Supplier<String> currentlyGenerating;
+
+    @Unique
+    private static final Logger netherdepths$LOGGER = LogUtils.getLogger();
+
+    /**
+     * The witness column (John's live Zippy re-run, comment 58370/58493):
+     * seed 500500500, vanilla Overworld, overlay ON at depth 64, {@code
+     * (-99, 0, -144)}.
+     */
+    @Unique
+    private static final int netherdepths$WITNESS_X = -99;
+
+    @Unique
+    private static final int netherdepths$WITNESS_Z = -144;
+
+    /**
+     * Narrow Y window around the witness's own Y=0 -- wide enough to
+     * catch a small vertical placement-modifier offset (e.g.
+     * {@code RandomOffsetPlacement}) landing the actual write a block or
+     * two away from the reported Y, narrow enough to stay "the minimum
+     * matched origin context needed" rather than a broad area scan.
+     */
+    @Unique
+    private static final int netherdepths$WITNESS_Y_MIN = -3;
+
+    @Unique
+    private static final int netherdepths$WITNESS_Y_MAX = 3;
+
+    @Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"))
+    private void netherdepths$traceNativeWriteAtWitness(
+            BlockPos pos, BlockState state, int flags, int recursionLeft, CallbackInfoReturnable<Boolean> cir) {
+        if (!netherdepths$LOGGER.isTraceEnabled()) {
+            return;
+        }
+        int x = pos.getX();
+        int z = pos.getZ();
+        if (x != netherdepths$WITNESS_X || z != netherdepths$WITNESS_Z) {
+            return;
+        }
+        int y = pos.getY();
+        if (y < netherdepths$WITNESS_Y_MIN || y > netherdepths$WITNESS_Y_MAX) {
+            return;
+        }
+
+        WorldGenRegion self = (WorldGenRegion) (Object) this;
+        ChunkAccess chunk = self.getChunk(pos);
+        BlockState previous = chunk.getBlockState(pos);
+        Supplier<String> generating = this.currentlyGenerating;
+        netherdepths$LOGGER.trace(
+                "netherdepths native-write receipt chunk=({},{}) pos=({},{},{}) incomingState={} previousState={} persistedStatus={} currentlyGenerating={}",
+                x >> 4, z >> 4,
+                x, y, z,
+                state, previous, chunk.getPersistedStatus(),
+                generating == null ? "none" : generating.get());
+    }
+}

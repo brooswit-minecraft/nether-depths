@@ -329,19 +329,45 @@ bump: minor
     ticket owner's explicit instruction, no margin-width or other
     speculative terrain change is shipped without a live trace actually
     showing which specific read diverges and when.
-  - Bounded, DEBUG/TRACE-gated diagnostic logging added instead
-    (`NetherFloorOverlayTerrain`, guarded by `Logger#isTraceEnabled()` so
-    it costs nothing -- not even a format-string allocation -- unless an
-    operator raises this class's log level for a targeted retest): one
-    line per carve-phase start (`applyDeepOverlay`/`applyMarginOverlay`),
-    logging the chunk position and `ChunkAccess#getPersistedStatus()` at
-    that exact call time (letting a live trace directly confirm or refute
-    this ticket's own BIOMES/NOISE-vs-CARVERS status-timing claims), and
-    one line per actual block write, logging the chunk position, exact
-    `(x,y,z)`, which carve phase wrote it (`DEEP`/`MARGIN`), and whether
-    the heightmap-bypass write path was used. Intended for exactly one
-    disposable Zippy re-run against this witness, not as a permanent
-    feature.
+  - A first diagnostic pass (`NetherFloorOverlayTerrain`, TRACE-gated
+    logging of this mod's own carve writes) was added to an earlier
+    revision of this entry, then REPLACED here (John Winstead, comment
+    58493) rather than kept or added to: it could only ever log this
+    mod's OWN below-seam writes (`applyDeepOverlay`/`applyMarginOverlay`,
+    both strictly below Y=0 under every configuration), and this witness
+    is a block written AT Y=0 itself -- the seam -- which neither carve
+    pass ever touches. That diagnostic was structurally incapable of
+    identifying the actual writer and has been removed in full, not left
+    alongside the replacement below.
+  - Its replacement (`WorldGenRegionWriteDiagnosticMixin`, new) instead
+    taps vanilla's own native "who is writing right now" mechanism:
+    `ChunkGenerator#applyBiomeDecoration` calls `WorldGenRegion#setCurrentlyGenerating`
+    with a description of the specific placed feature/structure
+    immediately before every single placement call, and every one of
+    those placements writes through `WorldGenRegion#setBlock` -- so a
+    Mixin `@Inject` at that method's own `HEAD` can read
+    `WorldGenRegion`'s own `currentlyGenerating` field (shadowed, the
+    same field that class's own `ensureCanWrite` crash-report path
+    already reads) at the exact moment of any native write, not just
+    this mod's own. Gated, cheapest check first, so it costs nothing
+    unless explicitly enabled: `Logger#isTraceEnabled()` is checked
+    before any position comparison runs; once TRACE is on, a plain
+    column match against the witness `(x=-99, z=-144)` plus a narrow
+    `[-3, 3]` Y window around the witness's own Y=0 (wide enough to
+    catch a small vertical placement-modifier offset, narrow enough to
+    stay the minimum matched origin context needed) gates the actual
+    log line -- two cheap int comparisons per block write everywhere
+    else in the world even if TRACE is left on by accident. When both
+    checks pass, logs: the chunk position, the exact `(x,y,z)`, the
+    incoming block state, the block state already there before the
+    write (read off the same `ChunkAccess`, no extra lookup), that
+    chunk's own `getPersistedStatus()` at that exact moment, and
+    `currentlyGenerating` (or `"none"` if unset) -- the actual
+    native-write receipt this ticket asked for. Intended for exactly one
+    more disposable Zippy re-run against this witness, not as a
+    permanent feature. No mechanism is claimed confirmed by adding this
+    diagnostic -- this remains an open investigation; only the
+    diagnostic itself changed.
 
 ### Known limitation
 - Native per-biome decoration exclusive to real Nether biomes still does
