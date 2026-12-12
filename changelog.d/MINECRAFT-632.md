@@ -368,6 +368,24 @@ bump: minor
     permanent feature. No mechanism is claimed confirmed by adding this
     diagnostic -- this remains an open investigation; only the
     diagnostic itself changed.
+  - Review refinement (comment 58501, John Winstead), applied to the same
+    `WorldGenRegionWriteDiagnosticMixin` before any test build used it:
+    the original single `HEAD` injection logged every CALL to `setBlock`
+    for a matching position, which is an "attempted write," not proof a
+    write actually landed -- `ensureCanWrite(pos)` runs AFTER that `HEAD`
+    point and can return `false`, in which case `chunkaccess.setBlockState`
+    is never reached. A second `@Inject` at `RETURN`, reading the same
+    `CallbackInfoReturnable<Boolean>`'s real return value, now logs an
+    explicit `outcome=true/false` line for the same call (matched by
+    identical `pos`), so a trace reader can tell which logged attempt(s)
+    actually produced the block state read back in-game. Also hardened:
+    `currentlyGenerating.get()` runs a `Supplier<String>` supplied by
+    whichever feature/structure is currently placing -- code this mod
+    does not control, inside vanilla's own hot generation path -- so both
+    log call sites now wrap that extraction (and the whole log line) in
+    `try/catch (Throwable)`, falling back to a fixed
+    `"<unavailable: ...>"` label rather than ever letting an exception
+    escape this diagnostic and corrupt real chunk generation.
 
 ### Known limitation
 - Native per-biome decoration exclusive to real Nether biomes still does

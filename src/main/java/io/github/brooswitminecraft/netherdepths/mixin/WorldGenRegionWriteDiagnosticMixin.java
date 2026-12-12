@@ -82,6 +82,36 @@ import java.util.function.Supplier;
  * exact moment, and {@code currentlyGenerating == null ? "none" :
  * currentlyGenerating.get()} -- the actual receipt this ticket asked
  * for.
+ *
+ * <p><b>Attempt vs. first successful write (review 58501, John Winstead):</b>
+ * the HEAD injection above fires on every CALL to {@code setBlock} for a
+ * matching position, before {@code ensureCanWrite(pos)} has even run --
+ * so by itself it is an "attempted write" log, not proof the write
+ * actually landed ({@code ensureCanWrite} can return {@code false} for a
+ * position outside this region's own writable area, in which case
+ * {@code chunkaccess.setBlockState} is never reached at all). A second
+ * {@code @Inject} at {@code RETURN} below, reading the same {@code
+ * CallbackInfoReturnable<Boolean>}'s actual return value, distinguishes
+ * this explicitly: {@code outcome=true} means this exact call really
+ * reached {@code chunkaccess.setBlockState}; {@code outcome=false} means
+ * {@code ensureCanWrite} rejected it and nothing was written. Matching a
+ * HEAD "attempt" line with its RETURN "outcome" line by identical
+ * {@code pos} (both fire on the same call) tells a reader of the trace
+ * output exactly which logged attempt(s) actually produced the block
+ * state later read back in-game -- the LAST {@code outcome=true} call for
+ * this position before generation moves on to the next chunk status.
+ *
+ * <p><b>Safe feature-label extraction:</b> {@code currentlyGenerating.get()}
+ * runs arbitrary code supplied by whichever feature/structure is
+ * currently placing (ordinarily a cheap {@code Supplier<String>} built
+ * from a registry key, per {@code ChunkGenerator#applyBiomeDecoration},
+ * but not something this mixin controls) inside vanilla's own hot
+ * generation path -- an uncaught exception here would corrupt that
+ * chunk's generation, not just this diagnostic. Both logging call sites
+ * below wrap the whole log line (including the {@code .get()} call) in a
+ * {@code try/catch (Throwable)} that falls back to a fixed
+ * {@code "<unavailable: " + throwable + ">"} label rather than ever
+ * propagating out of this {@code @Inject} method.
  */
 @Mixin(WorldGenRegion.class)
 public abstract class WorldGenRegionWriteDiagnosticMixin {
@@ -131,30 +161,80 @@ public abstract class WorldGenRegionWriteDiagnosticMixin {
     private static final int netherdepths$WITNESS_Y_MAX = 3;
 
     @Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"))
-    private void netherdepths$traceNativeWriteAtWitness(
+    private void netherdepths$traceNativeWriteAttemptAtWitness(
             BlockPos pos, BlockState state, int flags, int recursionLeft, CallbackInfoReturnable<Boolean> cir) {
-        if (!netherdepths$LOGGER.isTraceEnabled()) {
+        if (!netherdepths$isWitnessPosition(pos)) {
             return;
         }
-        int x = pos.getX();
-        int z = pos.getZ();
-        if (x != netherdepths$WITNESS_X || z != netherdepths$WITNESS_Z) {
+        try {
+            WorldGenRegion self = (WorldGenRegion) (Object) this;
+            ChunkAccess chunk = self.getChunk(pos);
+            BlockState previous = chunk.getBlockState(pos);
+            netherdepths$LOGGER.trace(
+                    "netherdepths native-write ATTEMPT chunk=({},{}) pos=({},{},{}) incomingState={} previousState={} persistedStatus={} currentlyGenerating={}",
+                    pos.getX() >> 4, pos.getZ() >> 4,
+                    pos.getX(), pos.getY(), pos.getZ(),
+                    state, previous, chunk.getPersistedStatus(),
+                    netherdepths$describeCurrentlyGenerating());
+        } catch (Throwable t) {
+            netherdepths$LOGGER.trace("netherdepths native-write ATTEMPT logging failed pos={} error={}", pos, t.toString());
+        }
+    }
+
+    /**
+     * See this class's own Javadoc ("Attempt vs. first successful
+     * write") -- fires on the SAME call as the HEAD injection above, so
+     * matching {@code pos} across the two lines tells a reader whether
+     * that attempt actually reached {@code chunkaccess.setBlockState}
+     * ({@code outcome=true}) or was rejected by {@code ensureCanWrite}
+     * before ever writing anything ({@code outcome=false}).
+     */
+    @Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("RETURN"))
+    private void netherdepths$traceNativeWriteOutcomeAtWitness(
+            BlockPos pos, BlockState state, int flags, int recursionLeft, CallbackInfoReturnable<Boolean> cir) {
+        if (!netherdepths$isWitnessPosition(pos)) {
             return;
+        }
+        try {
+            netherdepths$LOGGER.trace(
+                    "netherdepths native-write OUTCOME chunk=({},{}) pos=({},{},{}) incomingState={} outcome={} currentlyGenerating={}",
+                    pos.getX() >> 4, pos.getZ() >> 4,
+                    pos.getX(), pos.getY(), pos.getZ(),
+                    state, cir.getReturnValue(),
+                    netherdepths$describeCurrentlyGenerating());
+        } catch (Throwable t) {
+            netherdepths$LOGGER.trace("netherdepths native-write OUTCOME logging failed pos={} error={}", pos, t.toString());
+        }
+    }
+
+    @Unique
+    private boolean netherdepths$isWitnessPosition(BlockPos pos) {
+        if (!netherdepths$LOGGER.isTraceEnabled()) {
+            return false;
+        }
+        if (pos.getX() != netherdepths$WITNESS_X || pos.getZ() != netherdepths$WITNESS_Z) {
+            return false;
         }
         int y = pos.getY();
-        if (y < netherdepths$WITNESS_Y_MIN || y > netherdepths$WITNESS_Y_MAX) {
-            return;
-        }
+        return y >= netherdepths$WITNESS_Y_MIN && y <= netherdepths$WITNESS_Y_MAX;
+    }
 
-        WorldGenRegion self = (WorldGenRegion) (Object) this;
-        ChunkAccess chunk = self.getChunk(pos);
-        BlockState previous = chunk.getBlockState(pos);
+    /**
+     * Safe extraction (review 58501): {@code currentlyGenerating.get()}
+     * runs feature-supplied code inside vanilla's own generation path, so
+     * this never lets an exception out of this diagnostic -- any failure
+     * becomes a fixed, descriptive fallback string instead.
+     */
+    @Unique
+    private String netherdepths$describeCurrentlyGenerating() {
         Supplier<String> generating = this.currentlyGenerating;
-        netherdepths$LOGGER.trace(
-                "netherdepths native-write receipt chunk=({},{}) pos=({},{},{}) incomingState={} previousState={} persistedStatus={} currentlyGenerating={}",
-                x >> 4, z >> 4,
-                x, y, z,
-                state, previous, chunk.getPersistedStatus(),
-                generating == null ? "none" : generating.get());
+        if (generating == null) {
+            return "none";
+        }
+        try {
+            return generating.get();
+        } catch (Throwable t) {
+            return "<unavailable: " + t + ">";
+        }
     }
 }
