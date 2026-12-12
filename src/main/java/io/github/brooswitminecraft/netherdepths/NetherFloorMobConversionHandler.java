@@ -161,6 +161,15 @@ public final class NetherFloorMobConversionHandler {
             raid.removeFromRaid(raider, false);
         }
 
+        // MINECRAFT-637 review follow-up: ZombieVillager#finalizeSpawn
+        // unconditionally overwrites VillagerData's type from the current
+        // biome (unlike Villager#finalizeSpawn, which only does that for a
+        // handful of non-CONVERSION spawn types) -- finalizeSpawn must run
+        // BEFORE the real source data is copied over it, exactly the order
+        // vanilla's own Villager->ZombieVillager conversion
+        // (Zombie#killedEntity) uses, or the copied data is immediately
+        // clobbered.
+        zombieVillager.finalizeSpawn(level, level.getCurrentDifficultyAt(zombieVillager.blockPosition()), MobSpawnType.CONVERSION, null);
         zombieVillager.setData(ModAttachments.NETHER_FLOOR_VILLAGER_CONVERSION_MARKER, Boolean.TRUE);
         if (mob instanceof Villager villager) {
             zombieVillager.setVillagerData(villager.getVillagerData());
@@ -168,7 +177,6 @@ public final class NetherFloorMobConversionHandler {
             zombieVillager.setTradeOffers(villager.getOffers().copy());
             zombieVillager.setVillagerXp(villager.getVillagerXp());
         }
-        zombieVillager.finalizeSpawn(level, level.getCurrentDifficultyAt(zombieVillager.blockPosition()), MobSpawnType.CONVERSION, null);
     }
 
     private static void revertZombieVillager(ServerLevel level, ZombieVillager zombieVillager) {
