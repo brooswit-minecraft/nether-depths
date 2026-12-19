@@ -22,11 +22,13 @@ import static io.github.brooswitminecraft.netherdepths.NetherFloorBoundarySmooth
  * loaded.
  *
  * <p>Cost per chunk: one seam sample per 4x4 blocks over the chunk plus a
- * 24-block margin, and a coarse Deep Dark probe (one biome lookup per 2x2x2
- * quart cells); the full Deep Dark grid is only filled when the probe finds
- * Deep Dark nearby. A Deep Dark patch smaller than two cells on some axis
- * can slip past the probe; it is then still preserved exactly as before,
- * just without the blend around it.
+ * 24-block margin, and one biome lookup per quart cell of the padded Deep
+ * Dark grid (10 x 10 cells across, the band's height in cells plus 6), most
+ * of them answered from a small per-thread cache shared with the second carve
+ * pass and with neighbouring chunks. Every
+ * cell is tested, never a coarser probe, so two neighbouring chunks always
+ * see the same Deep Dark cells near their shared edge; the blur is skipped
+ * when the grid holds none.
  */
 final class NetherFloorBoundaryField {
 
@@ -88,19 +90,9 @@ final class NetherFloorBoundaryField {
         int qnz = qnx;
         int qny = Math.max(1, QuartPos.fromBlock(Math.max(fromY, toYExclusive - 1)) - QuartPos.fromBlock(fromY) + 1 + 2 * QUART_MARGIN);
         Climate.Sampler sampler = activeRandomState.sampler();
-        double[] deepDark = null;
-        if (anyDeepDark(biomeSource, sampler, quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz)) {
-            double[] indicator = new double[qnx * qny * qnz];
-            for (int z = 0; z < qnz; z++) {
-                for (int y = 0; y < qny; y++) {
-                    for (int x = 0; x < qnx; x++) {
-                        indicator[NetherFloorBoundarySmoothing.index3(x, y, z, qnx, qny)] =
-                                isDeepDark(biomeSource, sampler, quartOriginX + x, quartOriginY + y, quartOriginZ + z) ? 1.0 : 0.0;
-                    }
-                }
-            }
-            deepDark = NetherFloorBoundarySmoothing.boxBlur3D(indicator, qnx, qny, qnz, DEEP_DARK_BLUR_CELLS);
-        }
+        double[] deepDark = NetherFloorBoundarySmoothing.deepDarkField(
+                (qx, qy, qz) -> isDeepDark(biomeSource, sampler, qx, qy, qz),
+                quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, DEEP_DARK_BLUR_CELLS);
         return new NetherFloorBoundaryField(seamOriginX, seamOriginZ, seamN, smoothedSeam,
                 quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, deepDark);
     }
@@ -114,32 +106,49 @@ final class NetherFloorBoundaryField {
 
     /** Blend weight toward the original terrain near Deep Dark, for a block outside any Deep Dark cell. */
     double deepDarkWeight(int x, int y, int z) {
-        if (deepDark == null) {
-            return 0.0;
-        }
-        // Cell centres sit at quart * 4 + 2.
-        double gx = (x - 2) / 4.0 - quartOriginX;
-        double gy = (y - 2) / 4.0 - quartOriginY;
-        double gz = (z - 2) / 4.0 - quartOriginZ;
-        return NetherFloorBoundarySmoothing.deepDarkBlendWeight(
-                NetherFloorBoundarySmoothing.trilinear(deepDark, qnx, qny, qnz, gx, gy, gz));
-    }
-
-    private static boolean anyDeepDark(
-            BiomeSource biomeSource, Climate.Sampler sampler, int ox, int oy, int oz, int nx, int ny, int nz) {
-        for (int z = 0; z < nz; z += 2) {
-            for (int y = 0; y < ny; y += 2) {
-                for (int x = 0; x < nx; x += 2) {
-                    if (isDeepDark(biomeSource, sampler, ox + x, oy + y, oz + z)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
+        return NetherFloorBoundarySmoothing.deepDarkWeightAt(
+                deepDark, quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, x, y, z);
     }
 
     private static boolean isDeepDark(BiomeSource biomeSource, Climate.Sampler sampler, int qx, int qy, int qz) {
-        return NetherFloorOverlayBiomes.isDeepDark(biomeSource.getNoiseBiome(qx, qy, qz, sampler));
+        return DEEP_DARK_CACHE.get().isDeepDark(biomeSource, sampler, qx, qy, qz);
+    }
+
+    /** Cells in each worker thread's cache; a few MB at most per thread. */
+    private static final int CACHE_CELLS = 1 << 15;
+
+    private static final ThreadLocal<DeepDarkCache> DEEP_DARK_CACHE = ThreadLocal.withInitial(DeepDarkCache::new);
+
+    /**
+     * Neighbouring chunks' padded grids overlap, and both carve passes of a chunk read the same grid, so each
+     * worker thread keeps a small, bounded cache of recent quart-cell answers. Its answers are exactly the biome
+     * source's; it is cleared whenever the biome source or climate sampler changes.
+     */
+    private static final class DeepDarkCache {
+        private BiomeSource source;
+        private Climate.Sampler sampler;
+        private final java.util.LinkedHashMap<Long, Boolean> cells = new java.util.LinkedHashMap<>(CACHE_CELLS * 4 / 3, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(java.util.Map.Entry<Long, Boolean> eldest) {
+                return size() > CACHE_CELLS;
+            }
+        };
+
+        boolean isDeepDark(BiomeSource biomeSource, Climate.Sampler climateSampler, int qx, int qy, int qz) {
+            if (biomeSource != source || climateSampler != sampler) {
+                cells.clear();
+                source = biomeSource;
+                sampler = climateSampler;
+            }
+            // 24 bits each for X and Z cover the whole world border; 16 bits cover any build height.
+            long key = ((long) (qx & 0xFFFFFF) << 40) | ((long) (qz & 0xFFFFFF) << 16) | (qy & 0xFFFF);
+            Boolean cached = cells.get(key);
+            if (cached != null) {
+                return cached;
+            }
+            boolean result = NetherFloorOverlayBiomes.isDeepDark(biomeSource.getNoiseBiome(qx, qy, qz, climateSampler));
+            cells.put(key, result);
+            return result;
+        }
     }
 }
