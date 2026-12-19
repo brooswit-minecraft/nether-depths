@@ -404,6 +404,7 @@ public final class NetherFloorOverlayTerrain {
             }
         }
         NetherFloorFluidUpdates.scheduleWithinChunk(chunk, carvedAir);
+        NetherFloorFluidUpdates.rememberNewEdgeAir(chunk, carvedAir);
     }
 
     /**
@@ -449,10 +450,13 @@ public final class NetherFloorOverlayTerrain {
             double weight = Math.max(
                     field.deepDarkWeight(x, y, z), NetherFloorBoundarySmoothing.seamBlendWeight(y, carveTop));
             BlockState state;
+            boolean originalWasAir;
             if (weight <= 0.0) {
                 state = netherDensity > SOLID_THRESHOLD ? Blocks.NETHERRACK.defaultBlockState() : Blocks.AIR.defaultBlockState();
+                originalWasAir = state.isAir() && chunk.getBlockState(pos).isAir();
             } else {
                 BlockState original = chunk.getBlockState(pos);
+                originalWasAir = original.isAir();
                 boolean originalSolid = !original.isAir() && original.getFluidState().isEmpty();
                 boolean solid = NetherFloorBoundarySmoothing.blendedSolid(netherDensity, SOLID_THRESHOLD, originalSolid, weight);
                 if (NetherFloorBoundarySmoothing.keepOriginal(solid, originalSolid, weight)) {
@@ -461,8 +465,9 @@ public final class NetherFloorOverlayTerrain {
                 state = solid ? Blocks.NETHERRACK.defaultBlockState() : Blocks.AIR.defaultBlockState();
             }
             writeBlock(chunk, pos, state, bypassHeightmaps);
-            if (state.isAir()) {
-                // Recorded so newly exposed neighbouring fluids get a tick (NetherFloorFluidUpdates).
+            if (NetherFloorFluidExposure.newlyOpened(originalWasAir, state.isAir())) {
+                // Recorded so newly exposed neighbouring fluids get a tick (NetherFloorFluidUpdates). Air written
+                // over existing cave air opens nothing and is not recorded.
                 carvedAir.set(NetherFloorFluidExposure.index(x & 15, y - minY, z & 15));
             }
         }

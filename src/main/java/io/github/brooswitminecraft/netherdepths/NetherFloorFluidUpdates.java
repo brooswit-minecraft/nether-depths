@@ -91,21 +91,50 @@ public final class NetherFloorFluidUpdates {
     }
 
     /**
-     * At decoration time, after the margin carve: for each air block in the
-     * overlay's carved region on this chunk's four edges, schedules a tick for
-     * a fluid in the horizontally adjacent neighbour chunk, if the generation
-     * region already holds that chunk. Run once per chunk; the neighbour does
-     * the same for fluids on this side when it decorates.
+     * Adds this pass's newly opened edge blocks to the chunk's edge mask, so that decoration time knows which
+     * edge air the carve itself opened (the deep carve runs earlier, at noise time).
+     */
+    public static void rememberNewEdgeAir(ChunkAccess chunk, BitSet carvedAir) {
+        int height = chunk.getHeight();
+        BitSet edges = null;
+        for (int i = carvedAir.nextSetBit(0); i >= 0; i = carvedAir.nextSetBit(i + 1)) {
+            int perimeter = NetherFloorFluidExposure.perimeterIndex(
+                    NetherFloorFluidExposure.relX(i), NetherFloorFluidExposure.relZ(i));
+            if (perimeter < 0) {
+                continue;
+            }
+            if (edges == null) {
+                edges = BitSet.valueOf(chunk.getData(ModAttachments.NETHER_FLOOR_NEW_EDGE_AIR));
+            }
+            edges.set(NetherFloorFluidExposure.edgeIndex(perimeter, NetherFloorFluidExposure.relYFromMin(i), height));
+        }
+        if (edges != null) {
+            chunk.setData(ModAttachments.NETHER_FLOOR_NEW_EDGE_AIR, edges.toLongArray());
+        }
+    }
+
+    /**
+     * At decoration time, after the margin carve: for each edge block that the carve turned from non-air into
+     * air (deep or near-seam pass) and that is still air, schedules a tick for a fluid in the horizontally
+     * adjacent neighbour chunk, if the generation region already holds that chunk. Existing cave air on the
+     * edge is not in the mask, so fluids next to it keep their state. Run once per chunk; the mask is removed
+     * afterwards. The neighbour does the same for fluids on this side when it decorates.
      *
      * @return the number of fluid blocks given a tick
      */
     public static int scheduleAcrossEdges(
             WorldGenLevel level, ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState) {
-        if (!NetherFloorOverlayConfig.exposedFluidUpdates()) {
+        long[] stored = chunk.getData(ModAttachments.NETHER_FLOOR_NEW_EDGE_AIR);
+        if (stored.length > 0) {
+            chunk.removeData(ModAttachments.NETHER_FLOOR_NEW_EDGE_AIR);
+        }
+        if (!NetherFloorOverlayConfig.exposedFluidUpdates() || stored.length == 0) {
             return 0;
         }
+        BitSet newEdgeAir = BitSet.valueOf(stored);
         ChunkPos chunkPos = chunk.getPos();
-        int firstOverlayY = NetherFloorOverlayTerrain.firstOverlayY(chunk.getMinBuildHeight());
+        int minY = chunk.getMinBuildHeight();
+        int height = chunk.getHeight();
         ChunkAccess[] neighbors = new ChunkAccess[4];
         Direction[] horizontal = {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
         for (int i = 0; i < 4; i++) {
@@ -115,45 +144,37 @@ public final class NetherFloorFluidUpdates {
         BlockPos.MutableBlockPos airPos = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos fluidPos = new BlockPos.MutableBlockPos();
         int scheduled = 0;
-        for (int dx = 0; dx < 16; dx++) {
-            for (int dz = 0; dz < 16; dz++) {
-                if (dx != 0 && dx != 15 && dz != 0 && dz != 15) {
+        for (int bit = newEdgeAir.nextSetBit(0); bit >= 0; bit = newEdgeAir.nextSetBit(bit + 1)) {
+            int perimeter = bit / height;
+            int relY = bit % height;
+            int dx = NetherFloorFluidExposure.perimeterRelX(perimeter);
+            int dz = NetherFloorFluidExposure.perimeterRelZ(perimeter);
+            int x = chunkPos.getMinBlockX() + dx;
+            int z = chunkPos.getMinBlockZ() + dz;
+            int y = minY + relY;
+            airPos.set(x, y, z);
+            if (!chunk.getBlockState(airPos).isAir()) {
+                continue;
+            }
+            for (int i = 0; i < 4; i++) {
+                Direction face = horizontal[i];
+                int nx = dx + face.getStepX();
+                int nz = dz + face.getStepZ();
+                if (nx >= 0 && nx <= 15 && nz >= 0 && nz <= 15) {
                     continue;
                 }
-                int x = chunkPos.getMinBlockX() + dx;
-                int z = chunkPos.getMinBlockZ() + dz;
-                int seamFloor = (int) Math.floor(NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds()));
-                for (int y = firstOverlayY; y < seamFloor; y++) {
-                    airPos.set(x, y, z);
-                    if (!chunk.getBlockState(airPos).isAir()) {
-                        continue;
-                    }
-                    boolean deepDark = NetherFloorOverlayTerrain.shouldPreserveOriginal(
-                            chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z)));
-                    if (!NetherFloorFluidExposure.isOverlayCarvedRegion(y, firstOverlayY, seamFloor, deepDark)) {
-                        continue;
-                    }
-                    for (int i = 0; i < 4; i++) {
-                        Direction face = horizontal[i];
-                        int nx = dx + face.getStepX();
-                        int nz = dz + face.getStepZ();
-                        if (nx >= 0 && nx <= 15 && nz >= 0 && nz <= 15) {
-                            continue;
-                        }
-                        ChunkAccess neighbor = neighbors[i];
-                        if (neighbor == null) {
-                            continue;
-                        }
-                        fluidPos.set(x + face.getStepX(), y, z + face.getStepZ());
-                        FluidState fluid = neighbor.getFluidState(fluidPos);
-                        if (fluid.isEmpty()) {
-                            continue;
-                        }
-                        Fluid type = fluid.getType();
-                        level.scheduleTick(fluidPos.immutable(), type, type.getTickDelay(level));
-                        scheduled++;
-                    }
+                ChunkAccess neighbor = neighbors[i];
+                if (neighbor == null) {
+                    continue;
                 }
+                fluidPos.set(x + face.getStepX(), y, z + face.getStepZ());
+                FluidState fluid = neighbor.getFluidState(fluidPos);
+                if (fluid.isEmpty()) {
+                    continue;
+                }
+                Fluid type = fluid.getType();
+                level.scheduleTick(fluidPos.immutable(), type, type.getTickDelay(level));
+                scheduled++;
             }
         }
         return scheduled;
