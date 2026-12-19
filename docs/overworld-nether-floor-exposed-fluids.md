@@ -19,14 +19,20 @@ This is not about native Nether lava. The overlay places no fluid of its own
 
 ## Fix
 
-When the carve writes air, it records the position. Afterwards each fluid
-that can flow into that air (above or beside it, never below) gets one normal
-fluid tick:
+When the carve writes air where the block was not air before, it records the
+position. Air written over an existing Overworld cave opens nothing and is not
+recorded, so fluids that already faced that cave keep their state. Afterwards
+each fluid that can flow into newly opened air (above or beside it, never
+below) gets one normal fluid tick:
 
 - In the chunk being generated, the tick goes in that chunk's own tick list,
   once after the deep carve and once after the near-seam carve.
 - Across a chunk edge, it is scheduled at decoration time through the
   generation region, only for neighbour chunks the region already holds.
+  Both carve passes add their newly opened edge blocks to a small mask kept
+  on the chunk (the deep carve runs at noise time, before decoration). Only
+  edge blocks in that mask, and still air, wake the fluid across the edge.
+  The mask is removed once used.
 
 Nothing is loaded or force-loaded. Only chunks being generated are touched,
 so existing saves keep what they have. Scheduled ticks run only once the

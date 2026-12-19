@@ -45,10 +45,14 @@ compute identical values at their shared edge.
 
 ## Cost
 
-Per chunk and per carve pass: 289 seam samples, and a Deep Dark probe of
-about 300 biome lookups. Only when the probe finds Deep Dark nearby is the
-full grid (about 2,200 lookups for the default 64-block band) filled. No
-chunk is loaded.
+Per chunk and per carve pass: 289 seam samples, and one Deep Dark test per
+quart cell of the padded grid (about 2,200 cells for the default 64-block
+band). Every cell is tested, never a coarser probe, so neighbouring chunks
+always see the same Deep Dark cells near their shared edge. Each worker
+thread keeps a bounded cache (32,768 cells) of recent answers, so the
+second carve pass and neighbouring chunks, whose grids overlap, mostly reuse
+them instead of asking the biome source again. The blur is skipped when the
+grid holds no Deep Dark. No chunk is loaded.
 
 ## Side effects to know about
 
@@ -56,9 +60,6 @@ chunk is loaded.
   while the biome there can still be a Nether biome (biomes use the real
   seam). Features and surface work in later changes should treat that slice
   as original terrain.
-- A Deep Dark patch smaller than two cells on some axis can slip past the
-  coarse probe. It is still preserved exactly as before, just without a
-  blend around it.
 
 ## Checking
 
