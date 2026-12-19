@@ -78,7 +78,7 @@ public final class NetherFloorFluidExposureCommand {
         int centerX = origin.getX() >> 4;
         int centerZ = origin.getZ() >> 4;
         int firstY = NetherFloorOverlayTerrain.firstOverlayY(level.getMinBuildHeight());
-        int topY = entry.bounds().upperY() + 1;
+        int topY = (int) Math.ceil(entry.bounds().upperY()) + 1;
 
         Map<Long, LevelChunk> chunks = new HashMap<>();
         for (int cx = centerX - radius; cx <= centerX + radius; cx++) {
