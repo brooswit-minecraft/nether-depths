@@ -154,6 +154,16 @@ public final class ModAttachments {
                     "nether_floor_carve_tops",
                     () -> AttachmentType.builder(() -> new int[0]).build());
 
+    /**
+     * Blocks the overlay fortress wrote in a chunk while generating it ({@link NetherFloorFortressWrites}), so
+     * the overlay's later passes in that chunk and its neighbours' band features leave them alone. In memory
+     * only, never saved: it is only read while the chunk and its neighbours finish generating.
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<java.util.BitSet>> NETHER_FLOOR_FORTRESS_WRITES =
+            ATTACHMENT_TYPES.register(
+                    "nether_floor_fortress_writes",
+                    () -> AttachmentType.builder(() -> new java.util.BitSet()).build());
+
     private ModAttachments() {
     }
 

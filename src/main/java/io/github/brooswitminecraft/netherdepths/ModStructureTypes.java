@@ -40,6 +40,9 @@ public final class ModStructureTypes {
     public static final DeferredHolder<StructureType<?>, StructureType<NetherFloorRuinedPortalNetherStructure>> NETHER_FLOOR_RUINED_PORTAL_NETHER =
             STRUCTURE_TYPES.register("nether_floor_ruined_portal_nether", () -> () -> NetherFloorRuinedPortalNetherStructure.CODEC);
 
+    public static final DeferredHolder<StructureType<?>, StructureType<NetherFloorOverlayFortressStructure>> NETHER_FLOOR_OVERLAY_FORTRESS =
+            STRUCTURE_TYPES.register("nether_floor_overlay_fortress", () -> () -> NetherFloorOverlayFortressStructure.CODEC);
+
     private ModStructureTypes() {
     }
 

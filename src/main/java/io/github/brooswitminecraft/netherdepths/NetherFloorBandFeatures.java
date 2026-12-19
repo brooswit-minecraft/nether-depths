@@ -283,6 +283,9 @@ public final class NetherFloorBandFeatures {
                     : null;
             carveTopFloor = NetherFloorFeatureInventory.carveTopAt(destinationTops, target.getX() & 15, target.getZ() & 15);
         }
+        if (NetherFloorFortressWrites.wrote(destination, target)) {
+            return false; // never into an overlay fortress
+        }
         boolean deepDark = NetherFloorOverlayTerrain.shouldPreserveOriginal(destination.getNoiseBiome(
                 QuartPos.fromBlock(target.getX()), QuartPos.fromBlock(target.getY()), QuartPos.fromBlock(target.getZ())));
         return NetherFloorFeatureInventory.allowWrite(
