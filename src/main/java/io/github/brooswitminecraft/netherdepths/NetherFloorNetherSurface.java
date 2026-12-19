@@ -40,6 +40,7 @@ public final class NetherFloorNetherSurface {
 
     private static final ResourceLocation SURFACE_RANDOM = ResourceLocation.withDefaultNamespace("surface");
     private static final java.util.concurrent.atomic.AtomicLong LAVA_HOLES_SKIPPED = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong LAVA_HOLES_PLACED = new java.util.concurrent.atomic.AtomicLong();
 
     /**
      * How far above the carve top the stone depth is counted. Every Nether rule only cares whether that depth is at
@@ -50,9 +51,17 @@ public final class NetherFloorNetherSurface {
     private NetherFloorNetherSurface() {
     }
 
-    /** Floor lava holes vanilla would have placed in carved surfaces since server start. */
+    /**
+     * Floor lava holes vanilla would have placed in carved surfaces since server start that were left as
+     * netherrack: all of them while native lava is off, and with it on, those that would flow into air.
+     */
     public static long lavaHolesSkipped() {
         return LAVA_HOLES_SKIPPED.get();
+    }
+
+    /** Floor lava holes placed since server start (native lava on, sealed on every side it could flow to). */
+    public static long lavaHolesPlaced() {
+        return LAVA_HOLES_PLACED.get();
     }
 
     /**
@@ -130,7 +139,12 @@ public final class NetherFloorNetherSurface {
                             (int) Math.round(y - bandLowerY), stoneAbove, stoneBelow, surfaceDepth,
                             patchValue, selectorValue, netherrackValue, wartValue, soulSandValue, gravelValue));
                     if (material == Material.LAVA_HOLE) {
-                        holes++;
+                        if (NetherFloorOverlayConfig.nativeLava() && NetherFloorNativeLava.holeIsSealed(chunk, pos)) {
+                            chunk.setBlockState(pos, Blocks.LAVA.defaultBlockState(), false);
+                            LAVA_HOLES_PLACED.incrementAndGet();
+                        } else {
+                            holes++;
+                        }
                         continue;
                     }
                     if (material != Material.NETHERRACK) {

@@ -82,4 +82,15 @@ class NetherFloorFeatureInventoryTest {
         assertFalse(allowWrite(1, false, -40, -59, -10, false), "neighbour still to be carved");
         assertFalse(allowWrite(2, true, -40, -59, -10, false));
     }
+
+    @Test
+    void lavaFeaturesArePlacedOnlyWithNativeLavaOn() {
+        assertFalse(placedHere("minecraft", "spring_open", false));
+        assertTrue(placedHere("minecraft", "spring_open", true));
+        assertTrue(placedHere("minecraft", "delta", true));
+        assertTrue(placedHere("minecraft", "crimson_fungi", false));
+        // Quartz and glowstone keep their own passes either way.
+        assertFalse(placedHere("minecraft", "ore_quartz_nether", true));
+        assertFalse(placedHere("minecraft", "glowstone", true));
+    }
 }

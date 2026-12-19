@@ -397,6 +397,7 @@ public final class NetherFloorOverlayTerrain {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         BitSet carvedAir = NetherFloorFluidExposure.newCarvedAirSet(chunk.getHeight());
         int[] carveTops = new int[256];
+        double[] carveTopsExact = new double[256];
         for (int dx = 0; dx < 16; dx++) {
             int x = chunkPos.getMinBlockX() + dx;
             for (int dz = 0; dz < 16; dz++) {
@@ -409,8 +410,13 @@ public final class NetherFloorOverlayTerrain {
                 int from = deep ? firstCarvedY : Math.max(firstCarvedY, marginSplit);
                 int to = deep ? Math.min(marginSplit, carveTopFloor) : carveTopFloor;
                 carveTops[dz * 16 + dx] = carveTopFloor;
+                carveTopsExact[dz * 16 + dx] = carveTop;
                 overwriteColumnRange(chunk, entry, netherFinalDensity, field, pos, x, z, from, to, carveTop, deep, carvedAir);
             }
+        }
+        if (!deep && NetherFloorOverlayConfig.nativeLava()) {
+            // Optional Nether lava sea, before the surface so floors next to it are measured as in the Nether.
+            NetherFloorNativeLava.fillSea(chunk, entry, field, firstCarvedY, carveTops, carveTopsExact);
         }
         if (!deep && NetherFloorOverlayConfig.nativeSurface()) {
             // The whole carved column is final only after the near-seam pass, so surface it once, here.

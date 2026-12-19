@@ -55,6 +55,7 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.BooleanValue EXPOSED_FLUID_UPDATES;
     public static final ModConfigSpec.BooleanValue NATIVE_SURFACE;
     public static final ModConfigSpec.BooleanValue NATIVE_FEATURES;
+    public static final ModConfigSpec.BooleanValue NATIVE_LAVA;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -91,6 +92,12 @@ public final class NetherFloorOverlayConfig {
                         + "mushrooms, fire, magma and Nether ores. Lava springs and delta lava pools are not part of "
                         + "this. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayNativeFeatures", true);
+        NATIVE_LAVA = builder
+                .comment("Off by default. When true, newly generated chunks also get the Nether's own lava in the "
+                        + "overlay's carved band: a still lava sea below band Y 32 (rimmed with netherrack wherever it "
+                        + "would touch an Overworld cave or Deep Dark), floor lava holes, and the Nether biomes' lava "
+                        + "springs and basalt delta lava pools. Springs flow. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayNativeLava", false);
         SPEC = builder.build();
     }
 
@@ -175,6 +182,15 @@ public final class NetherFloorOverlayConfig {
             return NATIVE_FEATURES.get();
         } catch (IllegalStateException notLoaded) {
             return true;
+        }
+    }
+
+    /** {@link #NATIVE_LAVA}, or its default (off) when the config is not loaded yet. */
+    public static boolean nativeLava() {
+        try {
+            return NATIVE_LAVA.get();
+        } catch (IllegalStateException notLoaded) {
+            return false;
         }
     }
 }
