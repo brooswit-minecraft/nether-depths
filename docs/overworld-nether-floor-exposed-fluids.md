@@ -57,10 +57,17 @@ Use a fresh, disposable FreeTerraForged world with seed `500500500`, not an
 existing save and not the live playtest, and make no edits. Do it once
 without Flowing Fluids and once with it.
 
-1. With v0.3.0 (or `main` before this change), fly to an area below the seam
-   and run `/netherdepths exposedfluids 6`. A non-zero "facing overlay air
-   with no fluid update" count under `lava ABOVE_SEAM` confirms the bug.
-2. With this change, in a new world with the same seed, run the same command
+The server config `netherdepths-overlay-server.toml` has
+`netherFloorOverlayExposedFluidUpdates` (default `true`). Setting it to
+`false` before the world generates (for example through `defaultconfigs/`)
+restores the old behaviour, so the bug and the fix can be compared with the
+same jar.
+
+1. In a world generated with `netherFloorOverlayExposedFluidUpdates = false`,
+   fly to an area below the seam and run `/netherdepths exposedfluids 6`. A
+   non-zero "facing overlay air with no fluid update" count under
+   `lava ABOVE_SEAM` confirms the bug.
+2. In a new world with the same seed and the default `true`, run the same command
    right after the chunks load (sources should show as having an update
    pending or already be flowing), then again after a few seconds. The
    no-update count facing overlay air should be zero.

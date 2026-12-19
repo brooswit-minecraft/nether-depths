@@ -52,7 +52,7 @@ public final class NetherFloorFluidUpdates {
      * @return the number of fluid blocks given a tick
      */
     public static int scheduleWithinChunk(ChunkAccess chunk, BitSet carvedAir) {
-        if (carvedAir.isEmpty()) {
+        if (carvedAir.isEmpty() || !NetherFloorOverlayConfig.exposedFluidUpdates()) {
             return 0;
         }
         ChunkPos chunkPos = chunk.getPos();
@@ -101,6 +101,9 @@ public final class NetherFloorFluidUpdates {
      */
     public static int scheduleAcrossEdges(
             WorldGenLevel level, ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState) {
+        if (!NetherFloorOverlayConfig.exposedFluidUpdates()) {
+            return 0;
+        }
         ChunkPos chunkPos = chunk.getPos();
         int firstOverlayY = NetherFloorOverlayTerrain.firstOverlayY(chunk.getMinBuildHeight());
         ChunkAccess[] neighbors = new ChunkAccess[4];
