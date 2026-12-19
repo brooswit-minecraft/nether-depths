@@ -4,7 +4,9 @@ bump: patch
 - `/netherdepths exposedfluids [radius]` (permission level 2): a read-only
   count of fluid sources in the Overworld Nether-floor band that face air
   without a pending fluid update, by lava or water and by whether the source
-  is original Overworld terrain. It never loads chunks and never writes.
+  is original Overworld terrain, with example coordinates. It is a locator for
+  comparing worlds, not a pass or fail test. It never loads chunks and never
+  writes.
 
 ### Fixed
 - Lava or water sealed in the original Overworld terrain no longer stays

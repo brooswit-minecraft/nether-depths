@@ -57,23 +57,40 @@ Each line gives sources facing overlay air with no update, facing overlay air
 with an update pending, and facing other air with no update (vanilla's own
 baseline), plus up to three example coordinates.
 
-### Reproducing
+The command is a locator, not a pass or fail test. It decides what is overlay
+air from the blocks as they are now, and it only looks for a pending tick, so
+it cannot tell air the overlay newly carved from an Overworld cave that was
+already there, or a tick that already fired from one that was never
+scheduled. A count of zero can also mean that no matching source was in range.
+Use its example coordinates to find sources to compare, and judge the fix by
+the comparison below.
 
-Use a fresh, disposable FreeTerraForged world with seed `500500500`, not an
-existing save and not the live playtest, and make no edits. Do it once
-without Flowing Fluids and once with it.
+### Reproducing and accepting
 
-The server config `netherdepths-overlay-server.toml` has
-`netherFloorOverlayExposedFluidUpdates` (default `true`). Setting it to
-`false` before the world generates (for example through `defaultconfigs/`)
-restores the old behaviour, so the bug and the fix can be compared with the
-same jar.
+Use fresh, disposable FreeTerraForged worlds with seed `500500500`, not an
+existing save and not the live playtest, and make no block edits. Keep the
+overlay on and native lava off (`netherFloorOverlayNativeLava`, off by
+default where it exists). The only setting that differs between the two
+worlds is `netherFloorOverlayExposedFluidUpdates` in
+`netherdepths-overlay-server.toml`, set before the world generates (for
+example through `defaultconfigs/`).
 
-1. In a world generated with `netherFloorOverlayExposedFluidUpdates = false`,
-   fly to an area below the seam and run `/netherdepths exposedfluids 6`. A
-   non-zero "facing overlay air with no fluid update" count under
-   `lava ABOVE_SEAM` confirms the bug.
-2. In a new world with the same seed and the default `true`, run the same command
-   right after the chunks load (sources should show as having an update
-   pending or already be flowing), then again after a few seconds. The
-   no-update count facing overlay air should be zero.
+1. Generate world OFF with `netherFloorOverlayExposedFluidUpdates = false`.
+   Go below the seam and run `/netherdepths exposedfluids 6`. Pick one or more
+   lava sources listed under `lava ABOVE_SEAM` facing overlay air with no
+   update, ideally in the ceiling right over the cavern, and write down their
+   exact coordinates. Also write down one source listed as facing other air
+   (an edge against a cave that was already there).
+2. Generate world ON with the same seed and the default `true`.
+3. In both worlds, stand near each written-down coordinate so the chunks are
+   loaded and ticking, and wait a few seconds without touching any block.
+4. Accept the fix only if, at each ceiling source's identical coordinates:
+   - world OFF has the source with air directly below it, and
+   - world ON has actual flowing (non-source) lava directly below it.
+5. The old-air edge source should look the same in both worlds.
+
+Do the comparison once without Flowing Fluids and once with it. With Flowing
+Fluids, "flowing lava below" follows that mod's own rules, so judge that the
+source moved at all in world ON and stayed put in world OFF.
+
+Do not score the aggregate count from the command.
