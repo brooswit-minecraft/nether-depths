@@ -6,6 +6,7 @@ import net.minecraft.core.QuartPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -330,23 +331,9 @@ public final class NetherFloorOverlayTerrain {
      * everything that reads them directly (quartz, the margin carve's own
      * Deep-Dark check, a real boot's own rendering).
      */
-    public static void applyDeepOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
-        ChunkPos chunkPos = chunk.getPos();
-        int firstOverlayY = firstOverlayY(chunk.getMinBuildHeight());
-        DensityFunction netherFinalDensity = entry.netherRandomState().router().finalDensity();
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        BitSet carvedAir = NetherFloorFluidExposure.newCarvedAirSet(chunk.getHeight());
-        for (int dx = 0; dx < 16; dx++) {
-            int x = chunkPos.getMinBlockX() + dx;
-            for (int dz = 0; dz < 16; dz++) {
-                int z = chunkPos.getMinBlockZ() + dz;
-                double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
-                int seamFloor = (int) Math.floor(seam);
-                int marginSplit = marginSplitY(firstOverlayY, seamFloor);
-                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, firstOverlayY, marginSplit, true, carvedAir);
-            }
-        }
-        NetherFloorFluidUpdates.scheduleWithinChunk(chunk, carvedAir);
+    public static void applyDeepOverlay(
+            NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, BiomeSource biomeSource, ChunkAccess chunk) {
+        carve(entry, activeRandomState, biomeSource, chunk, true);
     }
 
     /**
@@ -376,10 +363,30 @@ public final class NetherFloorOverlayTerrain {
      * should see this overlay's real terrain. See {@link #SEAM_SCAN_MARGIN}'s
      * own Javadoc for the full investigation this rests on.
      */
-    public static void applyMarginOverlay(NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, ChunkAccess chunk) {
+    public static void applyMarginOverlay(
+            NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, BiomeSource biomeSource, ChunkAccess chunk) {
+        carve(entry, activeRandomState, biomeSource, chunk, false);
+    }
+
+    /**
+     * Shared body of {@link #applyDeepOverlay} ({@code deep = true}: rows
+     * {@code [firstCarvedY, marginSplitY)}, heightmaps bypassed) and
+     * {@link #applyMarginOverlay} ({@code deep = false}: rows
+     * {@code [marginSplitY, seamFloor)}, normal writes). Both ranges are cut
+     * off at the smoothed carve top, which never rises above the real seam,
+     * and both blend toward the original terrain near Deep Dark cells and
+     * just below the carve top (see {@link NetherFloorBoundarySmoothing}).
+     */
+    private static void carve(
+            NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, BiomeSource biomeSource,
+            ChunkAccess chunk, boolean deep) {
         ChunkPos chunkPos = chunk.getPos();
-        int firstOverlayY = firstOverlayY(chunk.getMinBuildHeight());
+        int minY = chunk.getMinBuildHeight();
+        int firstOverlayY = firstOverlayY(minY);
+        int firstCarvedY = NetherFloorBoundarySmoothing.firstCarvedY(minY, firstOverlayY);
         DensityFunction netherFinalDensity = entry.netherRandomState().router().finalDensity();
+        NetherFloorBoundaryField field = NetherFloorBoundaryField.build(
+                chunkPos, entry, activeRandomState, biomeSource, firstCarvedY, (int) Math.ceil(entry.bounds().upperY()));
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         BitSet carvedAir = NetherFloorFluidExposure.newCarvedAirSet(chunk.getHeight());
         for (int dx = 0; dx < 16; dx++) {
@@ -389,7 +396,11 @@ public final class NetherFloorOverlayTerrain {
                 double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
                 int marginSplit = marginSplitY(firstOverlayY, seamFloor);
-                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, marginSplit, seamFloor, false, carvedAir);
+                double carveTop = field.carveTop(x, z, seam);
+                int carveTopFloor = Math.min(seamFloor, (int) Math.floor(carveTop));
+                int from = deep ? firstCarvedY : Math.max(firstCarvedY, marginSplit);
+                int to = deep ? Math.min(marginSplit, carveTopFloor) : carveTopFloor;
+                overwriteColumnRange(chunk, entry, netherFinalDensity, field, pos, x, z, from, to, carveTop, deep, carvedAir);
             }
         }
         NetherFloorFluidUpdates.scheduleWithinChunk(chunk, carvedAir);
@@ -425,21 +436,37 @@ public final class NetherFloorOverlayTerrain {
      */
     private static void overwriteColumnRange(
             ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry, DensityFunction netherFinalDensity,
-            BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive, boolean bypassHeightmaps,
-            BitSet carvedAir) {
+            NetherFloorBoundaryField field, BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive,
+            double carveTop, boolean bypassHeightmaps, BitSet carvedAir) {
         int minY = chunk.getMinBuildHeight();
         for (int y = fromYInclusive; y < toYExclusive; y++) {
             Holder<Biome> biomeAtBlock = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
             if (shouldPreserveOriginal(biomeAtBlock)) {
                 continue;
             }
-            BlockState state = blockStateAt(netherFinalDensity, x, y, z, entry.bounds().lowerY());
-            writeBlock(chunk, pos.set(x, y, z), state, bypassHeightmaps);
+            pos.set(x, y, z);
+            double netherDensity = netherDensityAt(netherFinalDensity, x, y, z, entry.bounds().lowerY());
+            double weight = Math.max(
+                    field.deepDarkWeight(x, y, z), NetherFloorBoundarySmoothing.seamBlendWeight(y, carveTop));
+            BlockState state;
+            if (weight <= 0.0) {
+                state = netherDensity > SOLID_THRESHOLD ? Blocks.NETHERRACK.defaultBlockState() : Blocks.AIR.defaultBlockState();
+            } else {
+                BlockState original = chunk.getBlockState(pos);
+                boolean originalSolid = !original.isAir() && original.getFluidState().isEmpty();
+                boolean solid = NetherFloorBoundarySmoothing.blendedSolid(netherDensity, SOLID_THRESHOLD, originalSolid, weight);
+                if (NetherFloorBoundarySmoothing.keepOriginal(solid, originalSolid, weight)) {
+                    continue;
+                }
+                state = solid ? Blocks.NETHERRACK.defaultBlockState() : Blocks.AIR.defaultBlockState();
+            }
+            writeBlock(chunk, pos, state, bypassHeightmaps);
             if (state.isAir()) {
                 // Recorded so newly exposed neighbouring fluids get a tick (NetherFloorFluidUpdates).
                 carvedAir.set(NetherFloorFluidExposure.index(x & 15, y - minY, z & 15));
             }
         }
+    }
     }
 
     /**
@@ -521,8 +548,13 @@ public final class NetherFloorOverlayTerrain {
      * further if a future slice wants to unit test it in isolation.
      */
     static BlockState blockStateAt(DensityFunction netherFinalDensity, int x, int y, int z, double bandLowerY) {
-        int netherY = (int) Math.round(y - bandLowerY);
-        double density = netherFinalDensity.compute(new DensityFunction.SinglePointContext(x, netherY, z));
+        double density = netherDensityAt(netherFinalDensity, x, y, z, bandLowerY);
         return density > SOLID_THRESHOLD ? Blocks.NETHERRACK.defaultBlockState() : Blocks.AIR.defaultBlockState();
+    }
+
+    /** Nether {@code final_density} at this position, with Y remapped as in {@link #blockStateAt}. */
+    static double netherDensityAt(DensityFunction netherFinalDensity, int x, int y, int z, double bandLowerY) {
+        int netherY = (int) Math.round(y - bandLowerY);
+        return netherFinalDensity.compute(new DensityFunction.SinglePointContext(x, netherY, z));
     }
 }

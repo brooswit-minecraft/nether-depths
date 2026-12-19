@@ -135,7 +135,7 @@ public abstract class ChunkGeneratorDecorationGuardMixin {
             return;
         }
         RandomState randomState = ((ServerChunkCache) level.getChunkSource()).randomState();
-        NetherFloorOverlayTerrain.applyMarginOverlay(entry, randomState, chunk);
+        NetherFloorOverlayTerrain.applyMarginOverlay(entry, randomState, generator.getBiomeSource(), chunk);
         NetherFloorFluidUpdates.scheduleAcrossEdges(level, chunk, entry, randomState);
         NetherFloorOverlayFeatures.dispatch(level, generator, chunk.getPos(), entry);
     }
