@@ -54,6 +54,61 @@ public final class NetherFloorFluidExposure {
         return index >>> 8;
     }
 
+    /**
+     * Whether a carve write opened a face: it wrote air where the block was not air before. Air written over
+     * air (an existing Overworld cave) opens nothing, so fluids next to it keep their state.
+     */
+    public static boolean newlyOpened(boolean originalWasAir, boolean wroteAir) {
+        return wroteAir && !originalWasAir;
+    }
+
+    /** Number of block columns on a chunk's edge. */
+    public static final int PERIMETER_COLUMNS = 60;
+
+    /**
+     * Index of a chunk-relative column on the chunk's edge (0..59), or -1 for an inner column. North row
+     * (z 0) first, then south row (z 15), then the west and east columns between them.
+     */
+    public static int perimeterIndex(int relX, int relZ) {
+        if (relZ == 0) {
+            return relX;
+        }
+        if (relZ == 15) {
+            return 16 + relX;
+        }
+        if (relX == 0) {
+            return 32 + (relZ - 1);
+        }
+        if (relX == 15) {
+            return 46 + (relZ - 1);
+        }
+        return -1;
+    }
+
+    /** Chunk-relative X of the edge column {@code perimeterIndex}; the inverse of {@link #perimeterIndex}. */
+    public static int perimeterRelX(int perimeterIndex) {
+        if (perimeterIndex < 32) {
+            return perimeterIndex & 15;
+        }
+        return perimeterIndex < 46 ? 0 : 15;
+    }
+
+    /** Chunk-relative Z of the edge column {@code perimeterIndex}; the inverse of {@link #perimeterIndex}. */
+    public static int perimeterRelZ(int perimeterIndex) {
+        if (perimeterIndex < 16) {
+            return 0;
+        }
+        if (perimeterIndex < 32) {
+            return 15;
+        }
+        return perimeterIndex < 46 ? perimeterIndex - 32 + 1 : perimeterIndex - 46 + 1;
+    }
+
+    /** Bit of an edge block in the newly opened edge mask: its perimeter column, then its Y above the chunk's min. */
+    public static int edgeIndex(int perimeterIndex, int relYFromMin, int height) {
+        return perimeterIndex * height + relYFromMin;
+    }
+
     /** A bit set large enough for every block of a chunk {@code height} blocks tall. */
     public static BitSet newCarvedAirSet(int height) {
         return new BitSet(height << 8);

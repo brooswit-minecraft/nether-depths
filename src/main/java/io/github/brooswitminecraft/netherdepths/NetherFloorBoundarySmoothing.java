@@ -114,6 +114,47 @@ public final class NetherFloorBoundarySmoothing {
         return Math.max(firstOverlayY, minBuildHeight + FLOOR_PRESERVE_ROWS);
     }
 
+    /** Deep Dark test for one quart cell, by quart coordinates. */
+    @FunctionalInterface
+    public interface QuartPredicate {
+        boolean test(int qx, int qy, int qz);
+    }
+
+    /**
+     * The blurred Deep Dark field over a world-aligned quart grid, or {@code null} when no cell in the grid is
+     * Deep Dark. Every cell is tested, so a Deep Dark cell of any size inside the grid is always found: a
+     * coarser probe could find one chunk's cell and miss the same cell from the next chunk's grid, which then
+     * disagree at their shared edge.
+     */
+    public static double[] deepDarkField(QuartPredicate isDeepDark, int ox, int oy, int oz, int nx, int ny, int nz, int r) {
+        double[] indicator = null;
+        for (int z = 0; z < nz; z++) {
+            for (int y = 0; y < ny; y++) {
+                for (int x = 0; x < nx; x++) {
+                    if (isDeepDark.test(ox + x, oy + y, oz + z)) {
+                        if (indicator == null) {
+                            indicator = new double[nx * ny * nz];
+                        }
+                        indicator[index3(x, y, z, nx, ny)] = 1.0;
+                    }
+                }
+            }
+        }
+        return indicator == null ? null : boxBlur3D(indicator, nx, ny, nz, r);
+    }
+
+    /** Blend weight near Deep Dark for block {@code (x, y, z)}, read from a {@link #deepDarkField} grid. */
+    public static double deepDarkWeightAt(double[] field, int ox, int oy, int oz, int nx, int ny, int nz, int x, int y, int z) {
+        if (field == null) {
+            return 0.0;
+        }
+        // Cell centres sit at quart * 4 + 2.
+        double gx = (x - 2) / 4.0 - ox;
+        double gy = (y - 2) / 4.0 - oy;
+        double gz = (z - 2) / 4.0 - oz;
+        return deepDarkBlendWeight(trilinear(field, nx, ny, nz, gx, gy, gz));
+    }
+
     /** Index into a flat x-fastest grid. */
     public static int index3(int x, int y, int z, int nx, int ny) {
         return (z * ny + y) * nx + x;

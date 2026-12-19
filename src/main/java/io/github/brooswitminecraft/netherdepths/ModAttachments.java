@@ -131,6 +131,29 @@ public final class ModAttachments {
                     "nether_floor_villager_conversion_marker",
                     () -> AttachmentType.builder(() -> Boolean.FALSE).serialize(Codec.BOOL).build());
 
+    /**
+     * Edge blocks of a chunk that the overlay carve turned from non-air into air
+     * ({@code NetherFloorFluidExposure#edgeIndex} bits), kept from the deep carve (noise time) to decoration
+     * time, when neighbouring fluids across the edge get their tick. Removed once used.
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<long[]>> NETHER_FLOOR_NEW_EDGE_AIR =
+            ATTACHMENT_TYPES.register(
+                    "nether_floor_new_edge_air",
+                    () -> AttachmentType.builder(() -> new long[0])
+                            .serialize(Codec.LONG_STREAM.xmap(java.util.stream.LongStream::toArray, java.util.Arrays::stream))
+                            .build());
+
+    /**
+     * The decorated chunk's final carve tops (first Y above the carved range, per column, index
+     * {@code relZ * 16 + relX}), set once the near-seam carve is done. A neighbour's band features read it so
+     * they never write between this chunk's smoothed carve top and its raw seam. Not serialized: it is only
+     * needed while neighbours decorate, and a chunk without it simply refuses cross-chunk feature writes.
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<int[]>> NETHER_FLOOR_CARVE_TOPS =
+            ATTACHMENT_TYPES.register(
+                    "nether_floor_carve_tops",
+                    () -> AttachmentType.builder(() -> new int[0]).build());
+
     private ModAttachments() {
     }
 

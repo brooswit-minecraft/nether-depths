@@ -81,7 +81,12 @@ public final class NetherFloorBandFeatures {
     public static void place(
             WorldGenLevel level, ChunkGenerator generator, ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry,
             NetherFloorOverlayTerrain.CarveResult carve) {
-        if (carve == null || !NetherFloorOverlayConfig.nativeFeatures()) {
+        if (carve == null) {
+            return;
+        }
+        // Neighbours' band features read this chunk's real (smoothed) carve bound from here.
+        chunk.setData(ModAttachments.NETHER_FLOOR_CARVE_TOPS, carve.carveTops().clone());
+        if (!NetherFloorOverlayConfig.nativeFeatures()) {
             return;
         }
         int maxTop = Integer.MIN_VALUE;
@@ -271,8 +276,12 @@ public final class NetherFloorBandFeatures {
             if (!neighbourDone) {
                 return false;
             }
-            carveTopFloor = (int) Math.floor(NetherFloorOverworldPreset.seamHeight(
-                    ((ServerChunkCache) real.getChunkSource()).randomState(), target.getX(), target.getZ(), entry.bounds()));
+            // The destination's own smoothed carve bound, never the raw seam: between the two the terrain is
+            // original Overworld. A neighbour without the recorded bound refuses the write.
+            int[] destinationTops = destination.hasData(ModAttachments.NETHER_FLOOR_CARVE_TOPS)
+                    ? destination.getData(ModAttachments.NETHER_FLOOR_CARVE_TOPS)
+                    : null;
+            carveTopFloor = NetherFloorFeatureInventory.carveTopAt(destinationTops, target.getX() & 15, target.getZ() & 15);
         }
         boolean deepDark = NetherFloorOverlayTerrain.shouldPreserveOriginal(destination.getNoiseBiome(
                 QuartPos.fromBlock(target.getX()), QuartPos.fromBlock(target.getY()), QuartPos.fromBlock(target.getZ())));

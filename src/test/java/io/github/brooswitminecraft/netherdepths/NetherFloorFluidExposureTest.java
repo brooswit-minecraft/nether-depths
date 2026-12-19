@@ -69,4 +69,69 @@ class NetherFloorFluidExposureTest {
         assertFalse(NetherFloorFluidExposure.isOverlayCarvedRegion(-64, -63, -10, false), "bedrock floor is not carved");
         assertFalse(NetherFloorFluidExposure.isOverlayCarvedRegion(-30, -63, -10, true), "Deep Dark cells are preserved");
     }
+
+    @Test
+    void onlyAirWrittenOverSolidOpensAFace() {
+        assertTrue(NetherFloorFluidExposure.newlyOpened(false, true), "stone carved to air");
+        assertFalse(NetherFloorFluidExposure.newlyOpened(true, true), "air written over existing cave air");
+        assertFalse(NetherFloorFluidExposure.newlyOpened(false, false), "netherrack written over stone");
+        assertFalse(NetherFloorFluidExposure.newlyOpened(true, false), "netherrack written into a cave");
+    }
+
+    @Test
+    void perimeterIndexCoversEveryEdgeColumnOnceAndRoundTrips() {
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                int perimeter = NetherFloorFluidExposure.perimeterIndex(x, z);
+                boolean edge = x == 0 || x == 15 || z == 0 || z == 15;
+                if (!edge) {
+                    assertEquals(-1, perimeter, "inner column " + x + "," + z);
+                    continue;
+                }
+                assertTrue(perimeter >= 0 && perimeter < NetherFloorFluidExposure.PERIMETER_COLUMNS);
+                assertTrue(seen.add(perimeter), "duplicate index for " + x + "," + z);
+                assertEquals(x, NetherFloorFluidExposure.perimeterRelX(perimeter));
+                assertEquals(z, NetherFloorFluidExposure.perimeterRelZ(perimeter));
+            }
+        }
+        assertEquals(NetherFloorFluidExposure.PERIMETER_COLUMNS, seen.size());
+        assertEquals(0, NetherFloorFluidExposure.perimeterIndex(0, 0));
+        assertEquals(31, NetherFloorFluidExposure.perimeterIndex(15, 15));
+    }
+
+    @Test
+    void edgeIndexIsUniquePerColumnAndHeight() {
+        int height = 384;
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (int perimeter = 0; perimeter < NetherFloorFluidExposure.PERIMETER_COLUMNS; perimeter++) {
+            for (int relY = 0; relY < height; relY += 7) {
+                int bit = NetherFloorFluidExposure.edgeIndex(perimeter, relY, height);
+                assertTrue(seen.add(bit));
+                assertEquals(perimeter, bit / height);
+                assertEquals(relY, bit % height);
+            }
+        }
+    }
+
+    /**
+     * An east-edge column where the carve wrote air at two heights: one over an existing cave (already air) and
+     * one over stone. Only the stone one goes into the edge mask, so only the fluid across that face is woken.
+     */
+    @Test
+    void existingAirEdgeNextToNewlyCarvedEdgeMarksOnlyTheNewOne() {
+        int height = 384;
+        int perimeter = NetherFloorFluidExposure.perimeterIndex(15, 7);
+        boolean[] originalWasAir = {true, false};
+        int[] relY = {40, 41};
+        BitSet mask = new BitSet();
+        for (int i = 0; i < 2; i++) {
+            if (NetherFloorFluidExposure.newlyOpened(originalWasAir[i], true)) {
+                mask.set(NetherFloorFluidExposure.edgeIndex(perimeter, relY[i], height));
+            }
+        }
+        assertFalse(mask.get(NetherFloorFluidExposure.edgeIndex(perimeter, 40, height)), "existing cave air");
+        assertTrue(mask.get(NetherFloorFluidExposure.edgeIndex(perimeter, 41, height)), "newly carved air");
+        assertEquals(1, mask.cardinality());
+    }
 }
