@@ -47,6 +47,11 @@ biome at each position, so a feature only places where its biome is.
 - The decorated chunk, or a direct neighbour that has already finished its own decoration
   (so its carve and surface are final). A neighbour still waiting loses that part of the
   feature, so a fungus at a chunk edge can occasionally be cut. Nothing further away.
+- In a neighbour, the limit is that chunk's own smoothed carve top, recorded on the chunk
+  when its carve finished (not saved with the chunk). Between the smoothed carve top and
+  the raw seam the terrain is original Overworld, so writes there are refused. A
+  neighbour with no recorded carve top, for example one reloaded from disk, refuses
+  every write.
 - No chunk is loaded or created for this. Work per chunk is one pass over the features of
   the biomes present, like vanilla's own decoration.
 - Runs once per chunk at decoration time, after the carve and the surface blocks.

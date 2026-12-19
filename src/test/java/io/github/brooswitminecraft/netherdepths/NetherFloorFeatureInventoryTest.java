@@ -82,4 +82,26 @@ class NetherFloorFeatureInventoryTest {
         assertFalse(allowWrite(1, false, -40, -59, -10, false), "neighbour still to be carved");
         assertFalse(allowWrite(2, true, -40, -59, -10, false));
     }
+
+    /**
+     * Review regression: a neighbour whose smoothed carve top (-20) sits below its raw seam (-10). A feature
+     * write at -15 lands in original Overworld terrain there, so it must be refused; the neighbour's recorded
+     * carve top, not the raw seam, decides. A neighbour with no recorded bound refuses every write.
+     */
+    @Test
+    void neighbourWritesUseItsRealCarveTopNotTheRawSeam() {
+        int[] tops = new int[256];
+        java.util.Arrays.fill(tops, -10);
+        tops[3 * 16 + 5] = -20;
+        int top = carveTopAt(tops, 5, 3);
+        assertEquals(-20, top);
+        assertFalse(allowWrite(1, true, -15, -59, top, false), "between the smoothed carve top and the raw seam");
+        assertTrue(allowWrite(1, true, -25, -59, top, false), "inside the neighbour's carve");
+        assertTrue(allowWrite(1, true, -15, -59, carveTopAt(tops, 6, 3), false), "a column whose carve reaches the seam");
+
+        int unknown = carveTopAt(null, 5, 3);
+        assertEquals(Integer.MIN_VALUE, unknown);
+        assertFalse(allowWrite(1, true, -40, -59, unknown, false), "no recorded bound");
+        assertFalse(allowWrite(1, true, -40, -59, carveTopAt(new int[0], 5, 3), false), "empty default");
+    }
 }

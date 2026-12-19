@@ -107,6 +107,17 @@ public final class NetherFloorFeatureInventory {
     }
 
     /**
+     * A column's carve top from a chunk's recorded carve tops ({@code relZ * 16 + relX}), or
+     * {@link Integer#MIN_VALUE} when the chunk has no recorded bound, which {@link #allowWrite} always refuses.
+     */
+    public static int carveTopAt(int[] carveTops, int relX, int relZ) {
+        if (carveTops == null || carveTops.length != 256) {
+            return Integer.MIN_VALUE;
+        }
+        return carveTops[relZ * 16 + relX];
+    }
+
+    /**
      * Whether a band feature may write a block.
      *
      * @param chunkDistance  Chebyshev distance in chunks from the chunk being decorated
