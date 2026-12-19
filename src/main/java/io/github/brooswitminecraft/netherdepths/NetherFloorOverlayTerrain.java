@@ -389,6 +389,7 @@ public final class NetherFloorOverlayTerrain {
                 chunkPos, entry, activeRandomState, biomeSource, firstCarvedY, (int) Math.ceil(entry.bounds().upperY()));
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         BitSet carvedAir = NetherFloorFluidExposure.newCarvedAirSet(chunk.getHeight());
+        int[] carveTops = new int[256];
         for (int dx = 0; dx < 16; dx++) {
             int x = chunkPos.getMinBlockX() + dx;
             for (int dz = 0; dz < 16; dz++) {
@@ -400,8 +401,13 @@ public final class NetherFloorOverlayTerrain {
                 int carveTopFloor = Math.min(seamFloor, (int) Math.floor(carveTop));
                 int from = deep ? firstCarvedY : Math.max(firstCarvedY, marginSplit);
                 int to = deep ? Math.min(marginSplit, carveTopFloor) : carveTopFloor;
+                carveTops[dz * 16 + dx] = carveTopFloor;
                 overwriteColumnRange(chunk, entry, netherFinalDensity, field, pos, x, z, from, to, carveTop, deep, carvedAir);
             }
+        }
+        if (!deep && NetherFloorOverlayConfig.nativeSurface()) {
+            // The whole carved column is final only after the near-seam pass, so surface it once, here.
+            NetherFloorNetherSurface.apply(chunk, entry, firstCarvedY, carveTops);
         }
         NetherFloorFluidUpdates.scheduleWithinChunk(chunk, carvedAir);
         NetherFloorFluidUpdates.rememberNewEdgeAir(chunk, carvedAir);

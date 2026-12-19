@@ -53,6 +53,7 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.ConfigValue<List<? extends String>> ENABLED_DIMENSIONS;
     public static final ModConfigSpec.DoubleValue DEPTH;
     public static final ModConfigSpec.BooleanValue EXPOSED_FLUID_UPDATES;
+    public static final ModConfigSpec.BooleanValue NATIVE_SURFACE;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -76,6 +77,12 @@ public final class NetherFloorOverlayConfig {
                         + "staying frozen. Only affects chunks generated after the change; never loads chunks. "
                         + "Set false only to reproduce the old behaviour on a disposable world.")
                 .define("netherFloorOverlayExposedFluidUpdates", true);
+        NATIVE_SURFACE = builder
+                .comment("When true (default), newly generated chunks get the Nether's own surface blocks on the "
+                        + "overlay's carved netherrack in the five Nether biomes (soul sand and soul soil, basalt and "
+                        + "blackstone, nylium and wart blocks, gravel), following the vanilla Nether surface rules. "
+                        + "Only affects chunks generated after the change. Set false for plain netherrack.")
+                .define("netherFloorOverlayNativeSurface", true);
         SPEC = builder.build();
     }
 
@@ -140,6 +147,15 @@ public final class NetherFloorOverlayConfig {
     public static boolean exposedFluidUpdates() {
         try {
             return EXPOSED_FLUID_UPDATES.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #NATIVE_SURFACE}, or its default when the config is not loaded yet. */
+    public static boolean nativeSurface() {
+        try {
+            return NATIVE_SURFACE.get();
         } catch (IllegalStateException notLoaded) {
             return true;
         }
