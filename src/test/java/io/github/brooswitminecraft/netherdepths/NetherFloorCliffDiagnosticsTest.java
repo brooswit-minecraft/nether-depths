@@ -76,4 +76,46 @@ class NetherFloorCliffDiagnosticsTest {
         assertEquals(20, tally.examples(Cause.DEEP_DARK_CELL).get(0).height());
         assertEquals(6, tally.examples(Cause.DEEP_DARK_CELL).get(2).height());
     }
+
+    @Test
+    void smallDeepDarkCellInATallWallOnlyClaimsItsOwnRows() {
+        // A 40-block solid/air wall, carved normally except one 4-block preserved cell on the solid side.
+        int bottom = -50;
+        int top = -11;
+        boolean[] solidDeepDark = new boolean[40];
+        boolean[] airDeepDark = new boolean[40];
+        for (int i = 8; i < 12; i++) {
+            solidDeepDark[i] = true;
+        }
+        java.util.List<NetherFloorCliffDiagnostics.Segment> segments =
+                NetherFloorCliffDiagnostics.split(solidDeepDark, airDeepDark, bottom, top, -5, -5);
+        assertEquals(java.util.List.of(
+                new NetherFloorCliffDiagnostics.Segment(NetherFloorCliffDiagnostics.Cause.THRESHOLD, -50, -43),
+                new NetherFloorCliffDiagnostics.Segment(NetherFloorCliffDiagnostics.Cause.DEEP_DARK_CELL, -42, -39),
+                new NetherFloorCliffDiagnostics.Segment(NetherFloorCliffDiagnostics.Cause.THRESHOLD, -38, -11)), segments);
+
+        NetherFloorCliffDiagnostics.Tally tally = new NetherFloorCliffDiagnostics.Tally();
+        tally.addSplit(segments, new NetherFloorCliffDiagnostics.Example(0, 0, bottom, top, 'x'), true);
+        assertEquals(4, tally.faceBlocks(NetherFloorCliffDiagnostics.Cause.DEEP_DARK_CELL));
+        assertEquals(36, tally.faceBlocks(NetherFloorCliffDiagnostics.Cause.THRESHOLD));
+        assertEquals(1, tally.walls(NetherFloorCliffDiagnostics.Cause.THRESHOLD));
+        assertEquals(0, tally.walls(NetherFloorCliffDiagnostics.Cause.DEEP_DARK_CELL));
+        assertEquals(1, tally.mixedWalls());
+        assertEquals(40, tally.mixedFaceBlocks());
+    }
+
+    @Test
+    void wallThatIsAllOneCauseIsNotMixed() {
+        boolean[] solid = new boolean[12];
+        boolean[] air = new boolean[12];
+        java.util.Arrays.fill(solid, true);
+        java.util.List<NetherFloorCliffDiagnostics.Segment> segments =
+                NetherFloorCliffDiagnostics.split(solid, air, -40, -29, 0, 0);
+        assertEquals(1, segments.size());
+        assertEquals(NetherFloorCliffDiagnostics.Cause.DEEP_DARK_CELL, segments.get(0).cause());
+        NetherFloorCliffDiagnostics.Tally tally = new NetherFloorCliffDiagnostics.Tally();
+        tally.addSplit(segments, new NetherFloorCliffDiagnostics.Example(0, 0, -40, -29, 'z'), true);
+        assertEquals(0, tally.mixedWalls());
+        assertEquals(12, tally.faceBlocks(NetherFloorCliffDiagnostics.Cause.DEEP_DARK_CELL));
+    }
 }

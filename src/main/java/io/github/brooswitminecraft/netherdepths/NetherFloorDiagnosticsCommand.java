@@ -156,26 +156,22 @@ public final class NetherFloorDiagnosticsCommand {
         if (topY - bottomY + 1 < NetherFloorCliffDiagnostics.MIN_WALL_HEIGHT) {
             return;
         }
-        // Sample every biome cell the run crosses; a Deep Dark mismatch anywhere along it means the wall
-        // is (at least partly) a preserved-cell face.
-        int sampleY = (bottomY + topY) >> 1;
-        for (int y = bottomY; y <= topY; y = (y == topY) ? topY + 1 : Math.min(topY, y + 4)) {
-            if (isDeepDark(chunkA, ax, y, az) != isDeepDark(chunkB, bx, y, bz)) {
-                sampleY = y;
-                break;
-            }
-        }
-        boolean deepDarkA = isDeepDark(chunkA, ax, sampleY, az);
-        boolean deepDarkB = isDeepDark(chunkB, bx, sampleY, bz);
+        // Look at every row: a wall can be partly a preserved Deep Dark face and partly ordinary carve or seam,
+        // and each stretch is counted under its own cause.
         boolean solidIsA = runKind == 1;
-        NetherFloorCliffDiagnostics.Cause cause = NetherFloorCliffDiagnostics.classify(
-                solidIsA ? deepDarkA : deepDarkB,
-                solidIsA ? deepDarkB : deepDarkA,
-                bottomY, topY,
-                solidIsA ? seamA : seamB,
-                solidIsA ? seamB : seamA);
+        int rows = topY - bottomY + 1;
+        boolean[] solidDeepDark = new boolean[rows];
+        boolean[] airDeepDark = new boolean[rows];
+        for (int i = 0; i < rows; i++) {
+            boolean deepDarkA = isDeepDark(chunkA, ax, bottomY + i, az);
+            boolean deepDarkB = isDeepDark(chunkB, bx, bottomY + i, bz);
+            solidDeepDark[i] = solidIsA ? deepDarkA : deepDarkB;
+            airDeepDark[i] = solidIsA ? deepDarkB : deepDarkA;
+        }
+        List<NetherFloorCliffDiagnostics.Segment> segments = NetherFloorCliffDiagnostics.split(
+                solidDeepDark, airDeepDark, bottomY, topY, solidIsA ? seamA : seamB, solidIsA ? seamB : seamA);
         boolean aligned = NetherFloorCliffDiagnostics.isQuartAligned(axis == 'x' ? ax : az);
-        tally.add(cause, new NetherFloorCliffDiagnostics.Example(ax, az, bottomY, topY, axis), aligned);
+        tally.addSplit(segments, new NetherFloorCliffDiagnostics.Example(ax, az, bottomY, topY, axis), aligned);
     }
 
     static List<String> report(
@@ -200,6 +196,8 @@ public final class NetherFloorDiagnosticsCommand {
             }
             lines.add(line.toString());
         }
+        lines.add("Mixed walls (more than one cause; face blocks above are split by cause, the wall goes to the cause with "
+                + "the most rows): " + tally.mixedWalls() + " walls, " + tally.mixedFaceBlocks() + " face blocks.");
         return lines;
     }
 

@@ -43,6 +43,14 @@ tallest examples as `x,bottom..top,z(axis)`. The same lines go to the server
 log. A share near 100% means the walls are cell-shaped; about 25% is what
 continuous terrain gives by chance.
 
+A wall can be partly a preserved Deep Dark face and partly ordinary carve or
+seam. Each wall is split where its Deep Dark situation changes and each
+stretch is classified on its own, so face blocks are counted per stretch: a
+4-block preserved cell in a 40-block wall adds 4 face blocks to
+`DEEP_DARK_CELL`, not 40. The wall itself (its count, cell-line share and
+example) goes to the class with the most rows, and a last line counts mixed
+walls separately.
+
 ### Checking the report
 
 On a fresh, disposable FreeTerraForged world with seed `500500500` (never an

@@ -85,6 +85,59 @@ public final class NetherFloorCliffDiagnostics {
         return Cause.THRESHOLD;
     }
 
+    /** One stretch of a wall with a single cause. */
+    public record Segment(Cause cause, int bottomY, int topY) {
+        public int height() {
+            return topY - bottomY + 1;
+        }
+    }
+
+    /**
+     * Splits one wall {@code [bottomY, topY]} where its Deep Dark situation changes, and classifies each
+     * stretch on its own with {@link #classify}. Adjacent stretches with the same cause are merged. This keeps
+     * a small preserved cell in a tall wall from claiming the whole wall.
+     *
+     * @param solidSideDeepDark per row from {@code bottomY}, whether the solid side's biome cell is Deep Dark
+     * @param airSideDeepDark   the same for the air side
+     */
+    public static List<Segment> split(
+            boolean[] solidSideDeepDark, boolean[] airSideDeepDark, int bottomY, int topY, int solidSeamFloor, int airSeamFloor) {
+        List<Segment> out = new ArrayList<>();
+        int start = bottomY;
+        for (int y = bottomY; y <= topY; y++) {
+            int i = y - bottomY;
+            boolean last = y == topY;
+            boolean changes = !last && (solidSideDeepDark[i] != solidSideDeepDark[i + 1] || airSideDeepDark[i] != airSideDeepDark[i + 1]);
+            if (last || changes) {
+                int j = start - bottomY;
+                Cause cause = classify(solidSideDeepDark[j], airSideDeepDark[j], start, y, solidSeamFloor, airSeamFloor);
+                if (!out.isEmpty() && out.get(out.size() - 1).cause() == cause) {
+                    Segment previous = out.remove(out.size() - 1);
+                    out.add(new Segment(cause, previous.bottomY(), y));
+                } else {
+                    out.add(new Segment(cause, start, y));
+                }
+                start = y + 1;
+            }
+        }
+        return out;
+    }
+
+    /** The cause with the most rows in a split wall (ties go to the earlier cause in {@link Cause} order). */
+    public static Cause dominant(List<Segment> segments) {
+        Map<Cause, Integer> rows = new EnumMap<>(Cause.class);
+        for (Segment segment : segments) {
+            rows.merge(segment.cause(), segment.height(), Integer::sum);
+        }
+        Cause best = null;
+        for (Map.Entry<Cause, Integer> e : rows.entrySet()) {
+            if (best == null || e.getValue() > rows.get(best)) {
+                best = e.getKey();
+            }
+        }
+        return best;
+    }
+
     /** True iff the face between block column {@code a} and {@code a + 1} lies on a quart-cell boundary. */
     public static boolean isQuartAligned(int a) {
         return Math.floorMod(a + 1, 4) == 0;
@@ -124,6 +177,49 @@ public final class NetherFloorCliffDiagnostics {
             if (kept.size() > KEEP_EXAMPLES) {
                 kept.remove(kept.size() - 1);
             }
+        }
+
+        private long mixedWalls;
+        private long mixedFaceBlocks;
+
+        /**
+         * Adds one wall split by {@link #split}: each stretch's face blocks go to its own cause; the wall itself,
+         * its alignment and its example go to the {@link #dominant} cause; walls with more than one cause are
+         * also counted as mixed.
+         */
+        public void addSplit(List<Segment> segments, Example example, boolean quartAligned) {
+            if (segments.isEmpty()) {
+                return;
+            }
+            Cause main = dominant(segments);
+            long[] c = counts.get(main);
+            c[0]++;
+            if (quartAligned) {
+                c[2]++;
+            }
+            boolean mixed = false;
+            for (Segment segment : segments) {
+                counts.get(segment.cause())[1] += segment.height();
+                mixed |= segment.cause() != main;
+            }
+            if (mixed) {
+                mixedWalls++;
+                mixedFaceBlocks += example.height();
+            }
+            List<Example> kept = examples.get(main);
+            kept.add(example);
+            kept.sort((a, b) -> Integer.compare(b.height(), a.height()));
+            if (kept.size() > KEEP_EXAMPLES) {
+                kept.remove(kept.size() - 1);
+            }
+        }
+
+        public long mixedWalls() {
+            return mixedWalls;
+        }
+
+        public long mixedFaceBlocks() {
+            return mixedFaceBlocks;
         }
 
         public long walls(Cause cause) {
