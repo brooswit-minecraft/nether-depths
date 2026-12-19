@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import static io.github.brooswitminecraft.netherdepths.NetherFloorBoundarySmoothing.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** No-boot checks of the boundary-smoothing math (no Minecraft imports in the class under test). */
@@ -111,5 +113,58 @@ class NetherFloorBoundarySmoothingTest {
         double[] g3 = {0, 1, 0, 1, 0, 1, 0, 1};
         assertEquals(0.5, trilinear(g3, 2, 2, 2, 0.5, 0.5, 0.5), 1e-9);
         assertEquals(1.0, trilinear(g3, 2, 2, 2, 5, 5, 5), 1e-9);
+    }
+
+    /**
+     * Review regression: two neighbouring chunks (chunk X 0 and 1) with a one-quart Deep Dark cell right at
+     * their shared edge (quart X 4, blocks 16..19), and a second cell that only the first chunk's grid holds. A
+     * coarse every-other-cell probe from the second chunk's grid misses the edge cell, so the first chunk blended
+     * around it and the second did not, leaving a hard edge. With every cell tested, both chunks read the same
+     * weights on both sides of the edge.
+     */
+    @Test
+    void neighbouringChunksAgreeOnANarrowDeepDarkCellAtTheirEdge() {
+        int margin = NetherFloorBoundarySmoothing.DEEP_DARK_BLUR_CELLS + 1;
+        int n = 4 + 2 * margin;
+        int oy = -10;
+        int oz = -margin;
+        NetherFloorBoundarySmoothing.QuartPredicate deepDark =
+                (qx, qy, qz) -> (qx == 4 && qy == -5 && qz == 1) || (qx == -3 && qy == -10 && qz == -3);
+        int aOrigin = 0 - margin;
+        int bOrigin = 4 - margin;
+
+        boolean coarseProbeFromBFindsIt = false;
+        for (int z = 0; z < n; z += 2) {
+            for (int y = 0; y < n; y += 2) {
+                for (int x = 0; x < n; x += 2) {
+                    coarseProbeFromBFindsIt |= deepDark.test(bOrigin + x, oy + y, oz + z);
+                }
+            }
+        }
+        assertFalse(coarseProbeFromBFindsIt, "the old probe missed the edge cell from the second chunk");
+
+        double[] a = NetherFloorBoundarySmoothing.deepDarkField(deepDark, aOrigin, oy, oz, n, n, n,
+                NetherFloorBoundarySmoothing.DEEP_DARK_BLUR_CELLS);
+        double[] b = NetherFloorBoundarySmoothing.deepDarkField(deepDark, bOrigin, oy, oz, n, n, n,
+                NetherFloorBoundarySmoothing.DEEP_DARK_BLUR_CELLS);
+        assertNotNull(a);
+        assertNotNull(b, "the second chunk must see the edge cell too");
+
+        int y = -5 * 4 + 1;
+        for (int z = 0; z < 16; z++) {
+            for (int x = 13; x <= 18; x++) {
+                double wa = NetherFloorBoundarySmoothing.deepDarkWeightAt(a, aOrigin, oy, oz, n, n, n, x, y, z);
+                double wb = NetherFloorBoundarySmoothing.deepDarkWeightAt(b, bOrigin, oy, oz, n, n, n, x, y, z);
+                assertEquals(wa, wb, 1e-12, "weight at x=" + x + " z=" + z);
+            }
+        }
+        double atEdge = NetherFloorBoundarySmoothing.deepDarkWeightAt(a, aOrigin, oy, oz, n, n, n, 15, y, 6);
+        assertTrue(atEdge > 0.0, "blocks beside the edge cell blend toward the original terrain");
+    }
+
+    @Test
+    void deepDarkFieldIsNullWhenNoCellIsDeepDark() {
+        assertNull(NetherFloorBoundarySmoothing.deepDarkField((qx, qy, qz) -> false, 0, 0, 0, 10, 10, 10, 2));
+        assertEquals(0.0, NetherFloorBoundarySmoothing.deepDarkWeightAt(null, 0, 0, 0, 10, 10, 10, 5, 5, 5));
     }
 }
