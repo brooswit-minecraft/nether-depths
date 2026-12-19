@@ -11,6 +11,7 @@ bump: patch
   frozen when the Nether-floor carve opens air next to it. Newly generated
   chunks give each newly exposed fluid one normal fluid update, within the
   chunk or, across an edge, only for neighbour chunks generation already
-  holds. No chunks are loaded and existing saves are unchanged. Server
+  holds. Fluids that already faced an existing Overworld cave are left as
+  they were. No chunks are loaded and existing saves are unchanged. Server
   config `netherFloorOverlayExposedFluidUpdates` (default true) can turn it
   off.

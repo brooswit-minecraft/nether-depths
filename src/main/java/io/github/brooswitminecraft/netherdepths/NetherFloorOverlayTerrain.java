@@ -347,6 +347,7 @@ public final class NetherFloorOverlayTerrain {
             }
         }
         NetherFloorFluidUpdates.scheduleWithinChunk(chunk, carvedAir);
+        NetherFloorFluidUpdates.rememberNewEdgeAir(chunk, carvedAir);
     }
 
     /**
@@ -393,6 +394,7 @@ public final class NetherFloorOverlayTerrain {
             }
         }
         NetherFloorFluidUpdates.scheduleWithinChunk(chunk, carvedAir);
+        NetherFloorFluidUpdates.rememberNewEdgeAir(chunk, carvedAir);
     }
 
     /**
@@ -434,9 +436,12 @@ public final class NetherFloorOverlayTerrain {
                 continue;
             }
             BlockState state = blockStateAt(netherFinalDensity, x, y, z, entry.bounds().lowerY());
-            writeBlock(chunk, pos.set(x, y, z), state, bypassHeightmaps);
-            if (state.isAir()) {
-                // Recorded so newly exposed neighbouring fluids get a tick (NetherFloorFluidUpdates).
+            pos.set(x, y, z);
+            boolean originalWasAir = state.isAir() && chunk.getBlockState(pos).isAir();
+            writeBlock(chunk, pos, state, bypassHeightmaps);
+            if (NetherFloorFluidExposure.newlyOpened(originalWasAir, state.isAir())) {
+                // Recorded so newly exposed neighbouring fluids get a tick (NetherFloorFluidUpdates). Air written
+                // over existing cave air opens nothing and is not recorded.
                 carvedAir.set(NetherFloorFluidExposure.index(x & 15, y - minY, z & 15));
             }
         }
