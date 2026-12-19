@@ -1,0 +1,85 @@
+package io.github.brooswitminecraft.netherdepths;
+
+import io.github.brooswitminecraft.netherdepths.NetherFloorFeatureInventory.Handling;
+import org.junit.jupiter.api.Test;
+
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static io.github.brooswitminecraft.netherdepths.NetherFloorFeatureInventory.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** No-boot checks of the Nether feature inventory and the band write rule. */
+class NetherFloorFeatureInventoryTest {
+
+    @Test
+    void allFiveNetherBiomesAreListed() {
+        assertEquals(Set.of("nether_wastes", "soul_sand_valley", "basalt_deltas", "crimson_forest", "warped_forest"),
+                VANILLA.keySet());
+        assertEquals(VANILLA.keySet(), CHARACTERISTIC.keySet());
+    }
+
+    @Test
+    void characteristicFeaturesAreAllPlacedByTheBandPassAndBelongToTheirBiome() {
+        for (Map.Entry<String, List<String>> biome : CHARACTERISTIC.entrySet()) {
+            List<String> all = VANILLA.get(biome.getKey()).values().stream().flatMap(List::stream).toList();
+            for (String feature : biome.getValue()) {
+                assertTrue(all.contains(feature), biome.getKey() + " has " + feature);
+                assertEquals(Handling.PLACED_HERE, classify(feature), feature);
+            }
+        }
+    }
+
+    @Test
+    void lavaQuartzAndGlowstoneAreAccountedForSeparately() {
+        for (String lava : List.of("spring_open", "spring_closed", "spring_closed_double", "spring_delta", "spring_lava", "delta")) {
+            assertEquals(Handling.LAVA_WORK, classify(lava), lava);
+        }
+        assertEquals(Handling.EXISTING_QUARTZ_PASS, classify("ore_quartz_nether"));
+        assertEquals(Handling.PLACED_HERE, classify("ore_quartz_deltas"), "deltas quartz is not covered by the quartz pass");
+        assertEquals(Handling.EXISTING_GLOWSTONE_PASS, classify("glowstone"));
+        assertEquals(Handling.EXISTING_GLOWSTONE_PASS, classify("glowstone_extra"));
+        assertFalse(placedHere("othermod", "crimson_fungi"));
+        assertTrue(placedHere("minecraft", "crimson_fungi"));
+    }
+
+    @Test
+    void everyVanillaFeatureHasExactlyOneHandlingAndMostArePlaced() {
+        Map<Handling, Integer> counts = new EnumMap<>(Handling.class);
+        for (Map<Integer, List<String>> steps : VANILLA.values()) {
+            for (List<String> features : steps.values()) {
+                for (String feature : features) {
+                    counts.merge(classify(feature), 1, Integer::sum);
+                }
+            }
+        }
+        assertTrue(counts.get(Handling.PLACED_HERE) > counts.get(Handling.LAVA_WORK));
+        assertEquals(4, counts.get(Handling.EXISTING_QUARTZ_PASS), "ore_quartz_nether in four biomes");
+        assertEquals(10, counts.get(Handling.EXISTING_GLOWSTONE_PASS), "two glowstone features in five biomes");
+    }
+
+    @Test
+    void bandCoordinatesRoundTrip() {
+        assertEquals(-64, worldY(0, -64));
+        assertEquals(31, netherY(-33, -64));
+        assertEquals(64, bandHeight(-64, 0.0));
+        assertEquals(16, bandHeight(-64, -60.0), "never less than one section");
+    }
+
+    @Test
+    void writesStayInsideTheCarve() {
+        // Decorated chunk: only between the floor rows and the carve top, never in Deep Dark.
+        assertTrue(allowWrite(0, false, -40, -59, -10, false));
+        assertFalse(allowWrite(0, false, -10, -59, -10, false), "carve top itself is original terrain");
+        assertFalse(allowWrite(0, false, -60, -59, -10, false), "floor rows keep the bedrock");
+        assertFalse(allowWrite(0, false, -40, -59, -10, true), "Deep Dark is preserved");
+        // Neighbours: only once finished, and only the direct ring.
+        assertTrue(allowWrite(1, true, -40, -59, -10, false));
+        assertFalse(allowWrite(1, false, -40, -59, -10, false), "neighbour still to be carved");
+        assertFalse(allowWrite(2, true, -40, -59, -10, false));
+    }
+}
