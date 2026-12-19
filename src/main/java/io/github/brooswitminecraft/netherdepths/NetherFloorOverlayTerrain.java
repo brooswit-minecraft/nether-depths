@@ -13,6 +13,8 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.RandomState;
 
+import java.util.BitSet;
+
 /**
  * MINECRAFT-632 (John's follow-up, comment 58136): the actual below-band
  * terrain overwrite for the new Mixin-wired overlay -- the "thin glue"
@@ -333,6 +335,7 @@ public final class NetherFloorOverlayTerrain {
         int firstOverlayY = firstOverlayY(chunk.getMinBuildHeight());
         DensityFunction netherFinalDensity = entry.netherRandomState().router().finalDensity();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        BitSet carvedAir = NetherFloorFluidExposure.newCarvedAirSet(chunk.getHeight());
         for (int dx = 0; dx < 16; dx++) {
             int x = chunkPos.getMinBlockX() + dx;
             for (int dz = 0; dz < 16; dz++) {
@@ -340,9 +343,10 @@ public final class NetherFloorOverlayTerrain {
                 double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
                 int marginSplit = marginSplitY(firstOverlayY, seamFloor);
-                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, firstOverlayY, marginSplit, true);
+                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, firstOverlayY, marginSplit, true, carvedAir);
             }
         }
+        NetherFloorFluidUpdates.scheduleWithinChunk(chunk, carvedAir);
     }
 
     /**
@@ -377,6 +381,7 @@ public final class NetherFloorOverlayTerrain {
         int firstOverlayY = firstOverlayY(chunk.getMinBuildHeight());
         DensityFunction netherFinalDensity = entry.netherRandomState().router().finalDensity();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        BitSet carvedAir = NetherFloorFluidExposure.newCarvedAirSet(chunk.getHeight());
         for (int dx = 0; dx < 16; dx++) {
             int x = chunkPos.getMinBlockX() + dx;
             for (int dz = 0; dz < 16; dz++) {
@@ -384,9 +389,10 @@ public final class NetherFloorOverlayTerrain {
                 double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
                 int marginSplit = marginSplitY(firstOverlayY, seamFloor);
-                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, marginSplit, seamFloor, false);
+                overwriteColumnRange(chunk, entry, netherFinalDensity, pos, x, z, marginSplit, seamFloor, false, carvedAir);
             }
         }
+        NetherFloorFluidUpdates.scheduleWithinChunk(chunk, carvedAir);
     }
 
     /**
@@ -419,7 +425,9 @@ public final class NetherFloorOverlayTerrain {
      */
     private static void overwriteColumnRange(
             ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry, DensityFunction netherFinalDensity,
-            BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive, boolean bypassHeightmaps) {
+            BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive, boolean bypassHeightmaps,
+            BitSet carvedAir) {
+        int minY = chunk.getMinBuildHeight();
         for (int y = fromYInclusive; y < toYExclusive; y++) {
             Holder<Biome> biomeAtBlock = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
             if (shouldPreserveOriginal(biomeAtBlock)) {
@@ -427,6 +435,10 @@ public final class NetherFloorOverlayTerrain {
             }
             BlockState state = blockStateAt(netherFinalDensity, x, y, z, entry.bounds().lowerY());
             writeBlock(chunk, pos.set(x, y, z), state, bypassHeightmaps);
+            if (state.isAir()) {
+                // Recorded so newly exposed neighbouring fluids get a tick (NetherFloorFluidUpdates).
+                carvedAir.set(NetherFloorFluidExposure.index(x & 15, y - minY, z & 15));
+            }
         }
     }
 

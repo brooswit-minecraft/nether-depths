@@ -34,6 +34,7 @@ public class NetherDepthsMod {
         NeoForge.EVENT_BUS.register(NetherFloorMobConversionHandler.class);
         NeoForge.EVENT_BUS.register(NetherFloorNetherClimate.class);
         NeoForge.EVENT_BUS.register(NetherFloorOverlayRegistry.class);
+        NeoForge.EVENT_BUS.register(NetherFloorFluidExposureCommand.class);
         NeoForge.EVENT_BUS.register(NetherPortalRestrictionHandler.class);
         NeoForge.EVENT_BUS.register(NetherReturnPortalHandler.class);
     }
