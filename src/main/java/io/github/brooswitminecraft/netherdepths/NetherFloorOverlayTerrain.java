@@ -467,7 +467,6 @@ public final class NetherFloorOverlayTerrain {
             }
         }
     }
-    }
 
     /**
      * MINECRAFT-632 live Zippy re-run (comment 58370): the actual two write
