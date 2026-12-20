@@ -52,8 +52,8 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSeriali
  *       route runs, a block entity a feature left there, such as a monster room's chest, is replaced so it
  *       cannot block the route; another structure there rejects the whole spire instead);</li>
  *   <li>for a side dungeon outside the tower, in natural air (no block goes in, so a cave, the band or the open
- *       Overworld it meets stays an opening) and in natural fluid (left, not drained);
- *       {@link NetherFloorSpireConflicts#keepsNaturalAir}.</li>
+ *       Overworld it meets stays an opening); a natural fluid where the dungeon wants air is sealed with
+ *       blackstone instead of opened ({@link NetherFloorSpireConflicts#dungeonWrite}).</li>
  * </ul>
  * Writes the level accepts are recorded ({@code StructureStartFortressWritesMixin}), so the overlay's later
  * carve, lava and band-feature passes leave the spire's band rows alone.

@@ -282,8 +282,10 @@ class NetherFloorSpireTowerTest {
                 for (int z = b[2]; z <= b[5]; z++) {
                     for (int y = b[1]; y <= b[4]; y++) {
                         Material m = shape.materialAt(x, y, z);
-                        if (m != null && NetherFloorSpireShape.owner(boxes, x, y, z) >= 0
-                                && (natural == null || NetherFloorSpireConflicts.keepsNaturalAir(shape, natural, x, y, z, m))) {
+                        if (m != null && natural != null) {
+                            m = NetherFloorSpireConflicts.dungeonWrite(shape, natural, x, y, z, m);
+                        }
+                        if (m != null && NetherFloorSpireShape.owner(boxes, x, y, z) >= 0) {
                             whole.put(key(x, y, z), m);
                         }
                     }
@@ -484,7 +486,7 @@ class NetherFloorSpireTowerTest {
                 int poolX = CX + firstRoom.x0();
                 int poolZ = CZ + firstRoom.z0();
                 NetherFloorSpireConflicts.NaturalBlocks natural = (x, y, z) -> {
-                    if (x == poolX && z == poolZ && y == f + 1) {
+                    if (x >= poolX - 2 && x <= poolX && z == poolZ && y >= f + 1 && y <= f + 2) {
                         return NetherFloorSpireConflicts.Natural.FLUID;
                     }
                     if (Math.abs(x - caveX) <= 1 && z >= caveZ0 && z <= caveZ0 + 12 && y > f && y <= f + 3) {
@@ -497,7 +499,10 @@ class NetherFloorSpireTowerTest {
                 for (int x = box[0] - 1; x <= box[3] + 1; x++) {
                     for (int z = box[2] - 1; z <= box[5] + 14; z++) {
                         for (int y = f - 1; y <= box[4] + 1; y++) {
-                            world.put(key(x, y, z), natural.at(x, y, z) == NetherFloorSpireConflicts.Natural.OPEN ? Material.AIR : Material.BLACKSTONE);
+                            NetherFloorSpireConflicts.Natural n = natural.at(x, y, z);
+                            // MAGMA stands in for a natural fluid so a left fluid can be told from a sealed one.
+                            world.put(key(x, y, z), n == NetherFloorSpireConflicts.Natural.OPEN ? Material.AIR
+                                    : n == NetherFloorSpireConflicts.Natural.FLUID ? Material.MAGMA : Material.BLACKSTONE);
                         }
                     }
                 }
@@ -519,8 +524,23 @@ class NetherFloorSpireTowerTest {
                                 world.put(key(x, y, z), m);
                             });
                 }
-                // The fluid stays; the cave's air where the room's far wall would be stays air.
-                assertEquals(Material.BLACKSTONE, world.get(key(poolX, f + 1, poolZ)), "a fluid in the way is left, not drained");
+                // The fluid in the room is sealed, neither drained into the room nor left open beside its air;
+                // the cave's air where the room's far wall would be stays air.
+                assertEquals(Material.BLACKSTONE, world.get(key(poolX, f + 1, poolZ)), "a fluid in the room is sealed with blackstone");
+                for (int fx = poolX - 2; fx <= poolX; fx++) {
+                    for (int fy = f + 1; fy <= f + 2; fy++) {
+                        if (world.get(key(fx, fy, poolZ)) != Material.MAGMA) {
+                            continue;
+                        }
+                        for (int side = 0; side < 6; side++) {
+                            int nx = fx + (side == 0 ? 1 : side == 1 ? -1 : 0);
+                            int ny = fy + (side == 2 ? 1 : side == 3 ? -1 : 0);
+                            int nz = poolZ + (side == 4 ? 1 : side == 5 ? -1 : 0);
+                            assertFalse(world.get(key(nx, ny, nz)) == Material.AIR && shape.inDungeon(nx, ny, nz),
+                                    "no fluid next to the dungeon's air at " + nx + " " + ny + " " + nz);
+                        }
+                    }
+                }
                 for (int z = CZ + last.z1() + 1; z <= CZ + last.z1() + 1; z++) {
                     for (int y = f + 1; y <= f + 3; y++) {
                         if (shape.materialAt(caveX, y, z) != null && shape.materialAt(caveX, y, z) != Material.AIR) {

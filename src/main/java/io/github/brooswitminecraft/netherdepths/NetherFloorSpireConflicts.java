@@ -183,8 +183,11 @@ public final class NetherFloorSpireConflicts {
                     if (material == null || insideAny(otherBoxes, x, y, z) || blocked.blocked(x, y, z)) {
                         continue;
                     }
-                    if (natural != null && !keepsNaturalAir(shape, natural, x, y, z, material)) {
-                        continue;
+                    if (natural != null) {
+                        material = dungeonWrite(shape, natural, x, y, z, material);
+                        if (material == null) {
+                            continue;
+                        }
                     }
                     writer.write(x, y, z, material);
                 }
@@ -192,14 +195,24 @@ public final class NetherFloorSpireConflicts {
         }
     }
 
-    /** Whether writing {@code material} here keeps to the dungeon rule (always, for blocks no dungeon draws outside the shell). */
-    public static boolean keepsNaturalAir(NetherFloorSpireShape shape, NaturalBlocks natural, int x, int y, int z,
-            NetherFloorSpireShape.Material material) {
+    /**
+     * What a side dungeon writes here outside the shell, or {@code null} to write nothing; blocks no dungeon draws
+     * outside the shell are written as they are. Natural air (or a plant) is never written into, so a cave, the
+     * band or the open Overworld the dungeon meets stays an opening. Solid terrain takes the dungeon's block. A
+     * fluid takes the dungeon's floor, wall or ceiling block, and where the dungeon wants air it is sealed with
+     * blackstone rather than opened, so no fluid ever stands in or next to the dungeon's carved air. The answer
+     * depends only on this block, so it is the same whichever chunk decorates first.
+     */
+    public static NetherFloorSpireShape.Material dungeonWrite(NetherFloorSpireShape shape, NaturalBlocks natural, int x, int y,
+            int z, NetherFloorSpireShape.Material material) {
         if (!shape.dungeonOutside(x, y, z)) {
-            return true;
+            return material;
         }
-        Natural n = natural.at(x, y, z);
-        return material == NetherFloorSpireShape.Material.AIR ? n == Natural.SOLID : n != Natural.OPEN;
+        return switch (natural.at(x, y, z)) {
+            case OPEN -> null;
+            case FLUID -> material == NetherFloorSpireShape.Material.AIR ? NetherFloorSpireShape.Material.BLACKSTONE : material;
+            case SOLID -> material;
+        };
     }
 
     static boolean insideAny(List<int[]> boxes, int x, int y, int z) {
