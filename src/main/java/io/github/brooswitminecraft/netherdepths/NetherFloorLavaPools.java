@@ -58,24 +58,26 @@ public final class NetherFloorLavaPools {
      *
      * @param pools         pool attempts per chunk
      * @param poolRadius    largest pool radius in blocks
+     * @param maxFill       deepest dip below a pool's surface that it fills with lava
      * @param deepPoolPct   chance in percent that a pool is two blocks deep in the middle
      * @param magmaRimPct   chance in percent per rim block that it turns to magma (basalt deltas' delta pools)
      * @param wallSprings   wall spring attempts per chunk
      * @param ceilingFalls  ceiling lava fall attempts per chunk
      */
-    public record Rates(int pools, int poolRadius, int deepPoolPct, int magmaRimPct, int wallSprings, int ceilingFalls) {
+    public record Rates(int pools, int poolRadius, int maxFill, int deepPoolPct, int magmaRimPct, int wallSprings,
+                        int ceilingFalls) {
     }
 
-    private static final Rates BASALT_DELTAS = new Rates(12, 4, 60, 70, 6, 3);
-    private static final Rates NETHER_WASTES = new Rates(4, 3, 40, 0, 3, 1);
-    private static final Rates SOUL_SAND_VALLEY = new Rates(2, 2, 25, 0, 2, 1);
-    private static final Rates CRIMSON_FOREST = new Rates(2, 2, 25, 0, 2, 0);
-    private static final Rates WARPED_FOREST = new Rates(2, 2, 25, 0, 2, 0);
+    private static final Rates BASALT_DELTAS = new Rates(20, 4, 3, 60, 70, 8, 6);
+    private static final Rates NETHER_WASTES = new Rates(4, 3, 2, 40, 0, 3, 2);
+    private static final Rates SOUL_SAND_VALLEY = new Rates(1, 2, 2, 25, 0, 2, 1);
+    private static final Rates CRIMSON_FOREST = new Rates(1, 2, 2, 25, 0, 2, 1);
+    private static final Rates WARPED_FOREST = new Rates(1, 2, 2, 25, 0, 2, 1);
 
     /** Most attempts of each kind any biome makes; attempt {@code i} counts only where {@code i < rate}. */
-    public static final int MAX_POOLS = 12;
-    public static final int MAX_SPRINGS = 6;
-    public static final int MAX_FALLS = 3;
+    public static final int MAX_POOLS = 20;
+    public static final int MAX_SPRINGS = 8;
+    public static final int MAX_FALLS = 6;
 
     private NetherFloorLavaPools() {
     }
@@ -193,23 +195,24 @@ public final class NetherFloorLavaPools {
     }
 
     /**
-     * Plans a lava pool set into a flat floor.
+     * Plans a lava pool with a level surface one block below {@code floorY}, the first air above the floor at the
+     * centre, in a rounded disc of {@code radius} around {@code cx, cz}.
      *
-     * <p>{@code floorY} is the first air above the floor at the centre. The pool's top layer replaces floor
-     * substrate one block below {@code floorY}, in a rounded disc of {@code radius} around {@code cx, cz}; only
-     * cells whose own floor is at the same height take part. With {@code deep}, cells whose four sides are all pool
-     * get a second lava block below. Every lava block must be sealed: substrate or another solid block (or pool
-     * lava) on every side and below, open band air above. Cells that fail keep their block, which then seals their
-     * neighbours, so one pass decides. The pool is the part connected to the centre; it needs
-     * {@link #MIN_POOL_CELLS} surface cells.
+     * <p>In each column of the disc that is open band air just above the surface: floor substrate at the surface
+     * becomes lava (and, with {@code deep}, the block below it too where all four sides are pool), and a dip below
+     * the surface is filled with lava down to its solid bottom, at most {@code maxFill} blocks. A column with a
+     * solid bump at the surface, a deeper pit, plants, fluid or a protected block takes no part. Then every lava
+     * block must be sealed: another lava block of the pool, or a solid block, on every side and below. A column
+     * that fails is dropped whole (its blocks stay as they were, so a dropped dip is air again) and its
+     * neighbours are checked again, until nothing changes. The pool is the part connected to the centre and needs
+     * {@link #MIN_POOL_CELLS} columns. So a pool always sits in a sealed basin and never flows.
      *
      * @return the plan, or {@code null} when no pool fits
      */
-    public static PoolPlan planPool(Grid grid, int cx, int floorY, int cz, int radius, boolean deep, int magmaRimPct,
-                                    java.util.function.IntSupplier percentRoll) {
-        int y1 = floorY - 1;
-        int y2 = floorY - 2;
-        TreeSet<Long> top = new TreeSet<>();
+    public static PoolPlan planPool(Grid grid, int cx, int floorY, int cz, int radius, boolean deep, int maxFill,
+                                    int magmaRimPct, java.util.function.IntSupplier percentRoll) {
+        int surface = floorY - 1;
+        Map<Long, int[]> columns = new java.util.TreeMap<>(); // column -> {lowest lava y}; lava from lowest to surface
         for (int x = cx - radius; x <= cx + radius; x++) {
             for (int z = cz - radius; z <= cz + radius; z++) {
                 int dx = x - cx;
@@ -217,67 +220,66 @@ public final class NetherFloorLavaPools {
                 if (dx * dx + dz * dz > radius * radius + radius || !grid.inHome(x, z)) {
                     continue;
                 }
-                if (grid.cell(x, floorY, z) == Cell.AIR && grid.lavaAllowed(x, floorY, z)
-                        && grid.cell(x, y1, z) == Cell.SUBSTRATE && grid.lavaAllowed(x, y1, z)) {
-                    top.add(key(x, z));
+                if (grid.cell(x, floorY, z) != Cell.AIR || !grid.lavaAllowed(x, floorY, z)) {
+                    continue;
+                }
+                Cell top = grid.cell(x, surface, z);
+                if (top == Cell.SUBSTRATE && grid.lavaAllowed(x, surface, z)) {
+                    columns.put(key(x, z), new int[] {surface});
+                } else if (top == Cell.AIR) {
+                    int y = surface;
+                    while (y > surface - maxFill && grid.cell(x, y, z) == Cell.AIR && grid.lavaAllowed(x, y, z)) {
+                        y--;
+                    }
+                    if (seals(grid.cell(x, y, z))) {
+                        columns.put(key(x, z), new int[] {y + 1});
+                    }
                 }
             }
         }
-        if (!top.contains(key(cx, cz))) {
+        if (!columns.containsKey(key(cx, cz))) {
             return null;
         }
-        TreeSet<Long> bottom = new TreeSet<>();
         if (deep) {
-            for (long k : top) {
-                int x = keyX(k);
-                int z = keyZ(k);
-                if (top.contains(key(x + 1, z)) && top.contains(key(x - 1, z)) && top.contains(key(x, z + 1))
-                        && top.contains(key(x, z - 1)) && grid.cell(x, y2, z) == Cell.SUBSTRATE && grid.lavaAllowed(x, y2, z)) {
-                    bottom.add(k);
+            for (Map.Entry<Long, int[]> e : columns.entrySet()) {
+                int x = keyX(e.getKey());
+                int z = keyZ(e.getKey());
+                boolean dug = e.getValue()[0] == surface && grid.cell(x, surface, z) == Cell.SUBSTRATE;
+                if (dug && columns.containsKey(key(x + 1, z)) && columns.containsKey(key(x - 1, z))
+                        && columns.containsKey(key(x, z + 1)) && columns.containsKey(key(x, z - 1))
+                        && grid.cell(x, surface - 1, z) == Cell.SUBSTRATE && grid.lavaAllowed(x, surface - 1, z)) {
+                    e.getValue()[0] = surface - 1;
                 }
             }
         }
-        // A failed cell keeps its own (sealing) block, so failures never make another cell fail: one pass decides.
-        TreeSet<Long> keptBottom = new TreeSet<>();
-        for (long k : bottom) {
-            int x = keyX(k);
-            int z = keyZ(k);
-            if (sealedAround(grid, x, y2, z, bottom) && seals(grid.cell(x, y2 - 1, z))) {
-                keptBottom.add(k);
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            java.util.Iterator<Map.Entry<Long, int[]>> it = columns.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<Long, int[]> e = it.next();
+                if (!columnSealed(grid, columns, keyX(e.getKey()), keyZ(e.getKey()), e.getValue()[0], surface)) {
+                    it.remove();
+                    changed = true;
+                }
             }
         }
-        TreeSet<Long> keptTop = new TreeSet<>();
-        for (long k : top) {
-            int x = keyX(k);
-            int z = keyZ(k);
-            boolean below = keptBottom.contains(k) || seals(grid.cell(x, y2, z));
-            if (below && sealedAround(grid, x, y1, z, top)) {
-                keptTop.add(k);
-            }
-        }
-        // A top cell dropped above a kept bottom cell would leave that one open upward into solid: drop it too.
-        keptBottom.removeIf(k -> !keptTop.contains(k));
-        TreeSet<Long> connected = connected(keptTop, key(cx, cz));
+        TreeSet<Long> connected = connected(new TreeSet<>(columns.keySet()), key(cx, cz));
         if (connected.size() < MIN_POOL_CELLS) {
             return null;
         }
         List<int[]> lava = new ArrayList<>();
         for (long k : connected) {
-            lava.add(new int[] {keyX(k), y1, keyZ(k)});
-        }
-        for (long k : keptBottom) {
-            if (connected.contains(k)) {
-                lava.add(new int[] {keyX(k), y2, keyZ(k)});
+            for (int y = columns.get(k)[0]; y <= surface; y++) {
+                lava.add(new int[] {keyX(k), y, keyZ(k)});
             }
         }
         List<int[]> magma = new ArrayList<>();
         if (magmaRimPct > 0) {
             TreeSet<Long> rim = new TreeSet<>();
             for (long k : connected) {
-                int x = keyX(k);
-                int z = keyZ(k);
                 for (int[] d : SIDES) {
-                    long n = key(x + d[0], z + d[1]);
+                    long n = key(keyX(k) + d[0], keyZ(k) + d[1]);
                     if (!connected.contains(n)) {
                         rim.add(n);
                     }
@@ -287,23 +289,30 @@ public final class NetherFloorLavaPools {
                 int x = keyX(k);
                 int z = keyZ(k);
                 boolean roll = percentRoll.getAsInt() < magmaRimPct;
-                if (roll && grid.inHome(x, z) && grid.cell(x, y1, z) == Cell.SUBSTRATE && grid.lavaAllowed(x, y1, z)) {
-                    magma.add(new int[] {x, y1, z});
+                if (roll && grid.inHome(x, z) && grid.cell(x, surface, z) == Cell.SUBSTRATE && grid.lavaAllowed(x, surface, z)) {
+                    magma.add(new int[] {x, surface, z});
                 }
             }
         }
         return new PoolPlan(lava, magma);
     }
 
-    private static boolean sealedAround(Grid grid, int x, int y, int z, TreeSet<Long> layer) {
-        for (int[] d : SIDES) {
-            int nx = x + d[0];
-            int nz = z + d[1];
-            if (layer.contains(key(nx, nz))) {
-                continue;
-            }
-            if (!grid.inHome(nx, nz) || !seals(grid.cell(nx, y, nz))) {
-                return false;
+    /** Whether every lava block of a pool column has pool lava or a solid block on each side and below. */
+    private static boolean columnSealed(Grid grid, Map<Long, int[]> columns, int x, int z, int lowest, int surface) {
+        if (!seals(grid.cell(x, lowest - 1, z))) {
+            return false;
+        }
+        for (int y = lowest; y <= surface; y++) {
+            for (int[] d : SIDES) {
+                int nx = x + d[0];
+                int nz = z + d[1];
+                int[] other = columns.get(key(nx, nz));
+                if (other != null && y >= other[0]) {
+                    continue; // pool lava there at this height
+                }
+                if (!grid.inHome(nx, nz) || !seals(grid.cell(nx, y, nz))) {
+                    return false;
+                }
             }
         }
         return true;

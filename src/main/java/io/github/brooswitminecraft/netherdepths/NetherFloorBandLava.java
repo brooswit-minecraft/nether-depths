@@ -77,7 +77,11 @@ public final class NetherFloorBandLava {
     private static final Map<NetherBiome, AtomicLong> MAGMA = counters();
     private static final Map<NetherBiome, AtomicLong> WALL_SPRINGS = counters();
     private static final Map<NetherBiome, AtomicLong> CEILING_FALLS = counters();
+    private static final Map<NetherBiome, AtomicLong> POOL_TRIES = counters();
+    private static final Map<NetherBiome, AtomicLong> SPRING_TRIES = counters();
     private static final AtomicLong CHUNKS = new AtomicLong();
+    /** Floors of one column a pool attempt tries, from the rolled height down. */
+    private static final int POOL_FLOORS_TRIED = 3;
     private static final AtomicLong CHUNKS_SKIPPED_UNRESOLVED_STRUCTURE = new AtomicLong();
     private static final AtomicLong WRITES_REFUSED = new AtomicLong();
 
@@ -126,9 +130,11 @@ public final class NetherFloorBandLava {
         StringBuilder out = new StringBuilder();
         for (NetherBiome biome : NetherBiome.values()) {
             out.append(biome.name().toLowerCase(java.util.Locale.ROOT)).append(": pools ").append(POOLS.get(biome).get())
+                    .append(" of ").append(POOL_TRIES.get(biome).get()).append(" tried")
                     .append(" (lava ").append(POOL_LAVA.get(biome).get()).append(", magma rim ").append(MAGMA.get(biome).get())
                     .append("), wall springs ").append(WALL_SPRINGS.get(biome).get())
-                    .append(", ceiling falls ").append(CEILING_FALLS.get(biome).get()).append("; ");
+                    .append(", ceiling falls ").append(CEILING_FALLS.get(biome).get())
+                    .append(" (springs and falls tried ").append(SPRING_TRIES.get(biome).get()).append("); ");
         }
         out.append("chunks ").append(CHUNKS.get()).append(", skipped for an unresolved structure ")
                 .append(CHUNKS_SKIPPED_UNRESOLVED_STRUCTURE.get()).append(", writes refused ").append(WRITES_REFUSED.get());
@@ -175,57 +181,68 @@ public final class NetherFloorBandLava {
             int deepRoll = random.nextInt(100);
             int x = home.getMinBlockX() + dx;
             int z = home.getMinBlockZ() + dz;
-            int floorY = floorBelow(grid, x, startY, z, firstCarvedY);
-            if (floorY == Integer.MIN_VALUE) {
-                continue;
-            }
-            NetherBiome biome = biomeAt(chunk, x, floorY, z);
-            if (biome == null) {
-                continue;
-            }
-            NetherFloorLavaPools.Rates rates = NetherFloorLavaPools.rates(biome);
-            if (i >= rates.pools()) {
-                continue;
-            }
             int edge = Math.min(Math.min(dx - 1, 14 - dx), Math.min(dz - 1, 14 - dz));
-            int radius = Math.min(Math.min(radiusRoll, rates.poolRadius()), edge);
-            if (radius < 1) {
-                continue;
-            }
-            NetherFloorLavaPools.PoolPlan plan = NetherFloorLavaPools.planPool(grid, x, floorY, z, radius,
-                    deepRoll < rates.deepPoolPct(), rates.magmaRimPct(), () -> random.nextInt(100));
-            if (plan == null) {
-                continue;
-            }
-            int lava = 0;
-            for (int[] p : plan.lava()) {
-                if (write(level, grid, p, Blocks.LAVA.defaultBlockState(), true)) {
-                    lava++;
+            // Up to three floors of this column, from the rolled height down, until one holds a pool.
+            int floorY = startY + 1;
+            for (int floors = 0; floors < POOL_FLOORS_TRIED; floors++) {
+                floorY = floorBelow(grid, x, floorY - 1, z, firstCarvedY);
+                if (floorY == Integer.MIN_VALUE) {
+                    break;
                 }
-            }
-            int magma = 0;
-            for (int[] p : plan.magma()) {
-                if (write(level, grid, p, Blocks.MAGMA_BLOCK.defaultBlockState(), false)) {
-                    magma++;
+                NetherBiome biome = biomeAt(chunk, x, floorY, z);
+                if (biome == null) {
+                    continue;
                 }
+                NetherFloorLavaPools.Rates rates = NetherFloorLavaPools.rates(biome);
+                int radius = Math.min(Math.min(radiusRoll, rates.poolRadius()), edge);
+                if (i >= rates.pools() || radius < 1) {
+                    continue;
+                }
+                POOL_TRIES.get(biome).incrementAndGet();
+                NetherFloorLavaPools.PoolPlan plan = NetherFloorLavaPools.planPool(grid, x, floorY, z, radius,
+                        deepRoll < rates.deepPoolPct(), rates.maxFill(), rates.magmaRimPct(), () -> random.nextInt(100));
+                if (plan == null) {
+                    continue;
+                }
+                int lava = 0;
+                for (int[] p : plan.lava()) {
+                    if (write(level, grid, p, Blocks.LAVA.defaultBlockState(), true)) {
+                        lava++;
+                    }
+                }
+                int magma = 0;
+                for (int[] p : plan.magma()) {
+                    if (write(level, grid, p, Blocks.MAGMA_BLOCK.defaultBlockState(), false)) {
+                        magma++;
+                    }
+                }
+                POOLS.get(biome).incrementAndGet();
+                POOL_LAVA.get(biome).addAndGet(lava);
+                MAGMA.get(biome).addAndGet(magma);
+                break;
             }
-            POOLS.get(biome).incrementAndGet();
-            POOL_LAVA.get(biome).addAndGet(lava);
-            MAGMA.get(biome).addAndGet(magma);
         }
 
+        // Springs and falls look in the middle of the chunk, so that their whole flow has room inside it.
         for (int i = 0; i < NetherFloorLavaPools.MAX_SPRINGS; i++) {
             random.setFeatureSeed(decorationSeed, NetherFloorLavaPools.SPRING_SLOT + i, NetherFloorLavaPools.SEED_STEP);
-            int x = home.getMinBlockX() + 1 + random.nextInt(14);
-            int z = home.getMinBlockZ() + 1 + random.nextInt(14);
-            int y = firstCarvedY + 1 + random.nextInt(span);
-            spring(level, grid, chunk, NetherFloorLavaPools.SpringKind.WALL, x, y, z, i);
+            int x = home.getMinBlockX() + 4 + random.nextInt(8);
+            int z = home.getMinBlockZ() + 4 + random.nextInt(8);
+            int startY = firstCarvedY + 2 + random.nextInt(Math.max(1, span - 2));
+            int[] side = NetherFloorLavaPools.SIDES[random.nextInt(4)];
+            // The first wall face in this column, from the rolled height up, that opens toward the rolled side.
+            for (int y = startY; y < maxTop; y++) {
+                if (grid.cell(x, y, z) == Cell.SUBSTRATE && grid.cell(x + side[0], y, z + side[1]) == Cell.AIR) {
+                    spring(level, grid, chunk, NetherFloorLavaPools.SpringKind.WALL, x, y, z, i);
+                    break;
+                }
+            }
         }
 
         for (int i = 0; i < NetherFloorLavaPools.MAX_FALLS; i++) {
             random.setFeatureSeed(decorationSeed, NetherFloorLavaPools.FALL_SLOT + i, NetherFloorLavaPools.SEED_STEP);
-            int x = home.getMinBlockX() + 1 + random.nextInt(14);
-            int z = home.getMinBlockZ() + 1 + random.nextInt(14);
+            int x = home.getMinBlockX() + 4 + random.nextInt(8);
+            int z = home.getMinBlockZ() + 4 + random.nextInt(8);
             int startY = firstCarvedY + 1 + random.nextInt(span);
             int y = ceilingAbove(grid, x, startY, z, maxTop);
             if (y != Integer.MIN_VALUE) {
@@ -242,7 +259,11 @@ public final class NetherFloorBandLava {
         }
         NetherFloorLavaPools.Rates rates = NetherFloorLavaPools.rates(biome);
         int allowed = kind == NetherFloorLavaPools.SpringKind.WALL ? rates.wallSprings() : rates.ceilingFalls();
-        if (attempt >= allowed || NetherFloorLavaPools.checkSpring(grid, kind, x, y, z) < 0) {
+        if (attempt >= allowed) {
+            return;
+        }
+        SPRING_TRIES.get(biome).incrementAndGet();
+        if (NetherFloorLavaPools.checkSpring(grid, kind, x, y, z) < 0) {
             return;
         }
         if (write(level, grid, new int[] {x, y, z}, Blocks.LAVA.defaultBlockState(), true)) {
