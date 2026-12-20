@@ -1,0 +1,58 @@
+name: QA runtime smoke
+
+# QA-only branch workflow. Boots the real NeoForge game test server for the combined build and runs
+# QaRuntimeSmokeGameTest. Never on main or pull requests; writes only the throwaway game test world.
+on:
+  push:
+    branches: [qa/runtime-smoke]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Enable the overlay for the game test Overworld (throwaway config)
+        run: |
+          mkdir -p run/defaultconfigs
+          printf 'netherFloorOverlayDimensions = ["minecraft:overworld"]\n' > run/defaultconfigs/netherdepths-overlay-server.toml
+          cat run/defaultconfigs/netherdepths-overlay-server.toml
+
+      - name: Run the game test server
+        run: ./gradlew runGameTestServer --no-daemon
+
+      - name: Report QA lines
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          if [ ! -f "$LOG" ]; then echo "::error::no latest.log"; exit 0; fi
+          {
+            echo '## QA runtime smoke'
+            echo
+            echo "commit: $GITHUB_SHA"
+            echo
+            echo '```'
+            grep -E 'NDQA|Started game test server|GameTest|game test|tests? (passed|failed)|Exception' "$LOG" | sed -E 's/^\[[^]]*\] //' | head -150
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E 'NDQA (boot|biome|summary)' "$LOG" | head -40 | sed -E 's/^.*(NDQA .*)$/::notice title=NDQA::\1/'
+          grep -E 'NDQA' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -120
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-runtime-smoke-logs
+          path: run/logs/
+          if-no-files-found: warn
