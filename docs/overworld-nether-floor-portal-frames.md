@@ -41,6 +41,27 @@ do; the expected count per area is attempts, times the share left by the exclusi
 the chance that one of the tried sites passes. Real encounters on fixed seeds, counted with the
 real site code, are in "Measured encounters" below.
 
+## Measured encounters
+
+Counted by the `qa/portal-rates` GameTest probe (run 50644258197, QA commit 43a024a) in the
+FreeTerraForged deep preset, structures on, over a 6144 by 6144 block square (37.7 square
+kilometres) centred on 0,0. "Before" rebuilds the old placements (spacing 32/8 and 64/16, one
+site try); "now" uses the registered structure sets and four site tries. Both run the real site
+code on the generation random, and the probe checked that `Structure.generate` agreed with the
+counted rule on every attempt it compared (34 and 33 attempts near 0,0).
+
+| Seed | Unlit frames, before → now | Lit portals, before → now | Per 1000 by 1000 blocks, unlit | Per 1000 by 1000 blocks, lit |
+| --- | --- | --- | --- | --- |
+| 500500500 | 30 → 133 | 9 → 59 | 0.79 → 3.52 | 0.24 → 1.56 |
+| 20261220 | 39 → 177 | 10 → 82 | 1.03 → 4.69 | 0.26 → 2.17 |
+
+Lit portals came out at 0.44 and 0.46 of the unlit count. About 36 to 48 percent of the attempts
+left after the fortress exclusion found a site; nearly every failed site had no floor in the
+band below the Y 0 limit and the blend taper, and a few were near Deep Dark. Nearest new frames
+to 0,0: on seed 500500500 an unlit frame at 5, -249, 104 and a lit portal at 101..104, -249..-245,
+56 (stand at 102, -248, 54); on seed 20261220 an unlit frame at -104, -248, 52 and a lit portal at
+-247..-244, -250..-246, 42 (stand at -246, -249, 40).
+
 ## What generates
 
 - A standard frame: 4 wide, 5 tall, 14 obsidian around a 2 by 3 interior. The lit variant
