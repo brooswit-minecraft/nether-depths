@@ -50,7 +50,7 @@ import net.minecraft.world.level.levelgen.structure.structures.NetherFortressPie
  * Its {@code biomes} field lists the Overworld biomes only so the structure set survives the generator's
  * possible-biome filter. Every check reads noise only; no chunk is loaded.
  */
-public final class NetherFloorOverlayFortressStructure extends Structure {
+public final class NetherFloorOverlayFortressStructure extends Structure implements NetherFloorOverlayStructure {
 
     public static final MapCodec<NetherFloorOverlayFortressStructure> CODEC =
             simpleCodec(NetherFloorOverlayFortressStructure::new);

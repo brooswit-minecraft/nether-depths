@@ -1,0 +1,6 @@
+{
+  "type": "netherdepths:nether_floor_overlay_nether_fossil",
+  "biomes": "#netherdepths:has_structure/nether_floor_overlay_nether_fossil",
+  "spawn_overrides": {},
+  "step": "underground_decoration"
+}

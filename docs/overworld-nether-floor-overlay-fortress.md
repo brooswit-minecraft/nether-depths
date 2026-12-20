@@ -40,7 +40,10 @@ The overlay's margin carve, native lava sea, its rims and the band features run 
 decoration step, after structures. They skip exactly the blocks the fortress wrote (its
 `StructureStart.placeInChunk` writes are recorded per chunk, in memory), so corridors are not
 carved through, flooded or decorated over. Parts of a piece's box the fortress did not write
-are carved as usual. Surface rules and quartz only change netherrack, so they need no guard.
+are carved as usual. Nether surface rules and quartz also skip recorded blocks, since other
+overlay structures write netherrack. While its pillars are placed, terrain reads in the band's
+unblended rows answer with the final Nether terrain, so pillars reach the final floor (see
+`overworld-nether-floor-overlay-structures.md`).
 
 ## Checking it on a fresh world
 
