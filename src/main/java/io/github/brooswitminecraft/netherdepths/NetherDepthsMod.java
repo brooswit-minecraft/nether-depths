@@ -27,6 +27,7 @@ public class NetherDepthsMod {
         ModDensityFunctions.register(modEventBus);
         ModChunkGenerators.register(modEventBus);
         ModStructureTypes.register(modEventBus);
+        ModStructurePieces.register(modEventBus);
         NeoForge.EVENT_BUS.register(NetherFloorMobSpawnHandler.class);
         NeoForge.EVENT_BUS.register(NetherFloorGlowstoneHandler.class);
         NeoForge.EVENT_BUS.register(NetherFloorBedrockFloorHandler.class);
@@ -38,6 +39,8 @@ public class NetherDepthsMod {
         NeoForge.EVENT_BUS.register(NetherFloorFeatureCommand.class);
         NeoForge.EVENT_BUS.register(NetherFloorOverlayFortressCommand.class);
         NeoForge.EVENT_BUS.register(NetherFloorOverlayStructuresCommand.class);
+        NeoForge.EVENT_BUS.register(NetherFloorOverlayPortalFrameCommand.class);
+        NeoForge.EVENT_BUS.register(NetherFloorOverlayPortalFramePoi.class);
         NeoForge.EVENT_BUS.register(NetherPortalRestrictionHandler.class);
         NeoForge.EVENT_BUS.register(NetherReturnPortalHandler.class);
     }

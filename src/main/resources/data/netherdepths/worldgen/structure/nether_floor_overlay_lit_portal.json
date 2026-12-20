@@ -1,0 +1,7 @@
+{
+  "type": "netherdepths:nether_floor_overlay_portal_frame",
+  "biomes": "#netherdepths:has_structure/nether_floor_overlay_portal_frame",
+  "lit": true,
+  "spawn_overrides": {},
+  "step": "underground_decoration"
+}

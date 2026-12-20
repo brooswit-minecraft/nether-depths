@@ -52,6 +52,9 @@ public final class ModStructureTypes {
     public static final DeferredHolder<StructureType<?>, StructureType<NetherFloorOverlayRuinedPortalStructure>> NETHER_FLOOR_OVERLAY_RUINED_PORTAL =
             STRUCTURE_TYPES.register("nether_floor_overlay_ruined_portal", () -> () -> NetherFloorOverlayRuinedPortalStructure.CODEC);
 
+    public static final DeferredHolder<StructureType<?>, StructureType<NetherFloorOverlayPortalFrameStructure>> NETHER_FLOOR_OVERLAY_PORTAL_FRAME =
+            STRUCTURE_TYPES.register("nether_floor_overlay_portal_frame", () -> () -> NetherFloorOverlayPortalFrameStructure.CODEC);
+
     private ModStructureTypes() {
     }
 

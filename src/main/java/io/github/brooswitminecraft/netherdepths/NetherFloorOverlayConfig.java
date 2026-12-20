@@ -60,6 +60,8 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.BooleanValue BASTION_REMNANT;
     public static final ModConfigSpec.BooleanValue NETHER_FOSSIL;
     public static final ModConfigSpec.BooleanValue RUINED_PORTAL;
+    public static final ModConfigSpec.BooleanValue PORTAL_FRAME;
+    public static final ModConfigSpec.BooleanValue LIT_PORTAL;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -124,6 +126,18 @@ public final class NetherFloorOverlayConfig {
                         + "ruined portal templates with the Nether setup: blackstone, magma, netherrack spread and a loot "
                         + "chest). Never in the real Nether. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayRuinedPortal", true);
+        PORTAL_FRAME = builder
+                .comment("On by default. When true, the overlay band can hold a rare complete, unlit obsidian Nether "
+                        + "portal frame (not a ruined portal) in a small blackstone-floored landing pocket, always below "
+                        + "Y 0 where Overworld portals work and clear of Deep Dark. "
+                        + "Never in the real Nether. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayPortalFrame", true);
+        LIT_PORTAL = builder
+                .comment("On by default. When true, the overlay band can hold an even rarer complete Nether portal "
+                        + "that generates already lit, with the same landing pocket and the same rules as "
+                        + "netherFloorOverlayPortalFrame. Never in the real Nether. Only affects chunks generated "
+                        + "after the change.")
+                .define("netherFloorOverlayLitPortal", true);
         SPEC = builder.build();
     }
 
@@ -251,6 +265,24 @@ public final class NetherFloorOverlayConfig {
     public static boolean ruinedPortal() {
         try {
             return RUINED_PORTAL.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #PORTAL_FRAME}, or its default (on) when the config is not loaded yet. */
+    public static boolean portalFrame() {
+        try {
+            return PORTAL_FRAME.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #LIT_PORTAL}, or its default (on) when the config is not loaded yet. */
+    public static boolean litPortal() {
+        try {
+            return LIT_PORTAL.get();
         } catch (IllegalStateException notLoaded) {
             return true;
         }
