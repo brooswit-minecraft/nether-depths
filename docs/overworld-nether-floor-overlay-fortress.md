@@ -83,6 +83,26 @@ rules, exactly as for a stand-alone lit portal. An unlit frame can be lit with f
 or portal blocks, pocket, Y limit, band and Deep Dark, and portal registration), and
 `/netherdepths portalframe` lists fortress frames after the stand-alone ones.
 
+### Measured on fixed seeds
+
+The `qa/portal-rates` GameTest probe (run 50644258197, QA commit 43a024a; FreeTerraForged deep
+preset, structures on) generated every overlay fortress start in a 3072 by 3072 block square
+around 0,0 and checked the frames:
+
+| Seed | Fortresses | Exactly one frame | Landing | Alcove | Lit |
+| --- | --- | --- | --- | --- | --- |
+| 500500500 | 7 (from 49 placement attempts) | 7/7 | 3 | 4 | 1 |
+| 20261220 | 27 (from 54 placement attempts) | 27/27 | 4 | 23 | 4 |
+
+No fortress was turned away for lack of room for its frame. On the nearest fortress of each seed
+(and the first lit one) it loaded the frame's chunks and read the blocks: obsidian 14/14,
+interior 6/6 (portal blocks on a lit frame, air on an unlit one), pocket clear 134/134, floor
+solid 26/26, walkway air beside the alcove doorway 15/15, and on lit frames 6/6 portal points of
+interest registered before any reload. On seed 500500500 the nearest fortress's frame is a lit
+alcove at -235, -227..-223, 677..680 (stand at -237, -226, 678); on seed 20261220 it is an unlit
+alcove at -187, -230..-226, -322..-319 (stand at -189, -229, -321), and a lit alcove sits at
+481, -224..-220, 933..936 (stand at 479, -223, 934).
+
 ## Keeping the pieces after later passes
 
 The overlay's margin carve, native lava sea, its rims and the band features run at the
