@@ -14,7 +14,29 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.slf4j.Logger;
 
+import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.levelgen.GenerationStep;
+import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
+import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
+import net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import net.minecraft.world.level.levelgen.structure.templatesystem.BlockMatchTest;
+
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Optional;
+import java.util.Set;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -357,7 +379,253 @@ public final class QaBiomeTerrainGameTest {
             helper.fail("NDQA stop: found " + examples.size() + " of 5 biome examples");
             return;
         }
+        Example fixtureAt = examples.get(NetherFloorTerrainProfiles.Profile.NETHER_WASTES);
+        int fcx = fixtureAt.x() >> 4;
+        int fcz = fixtureAt.z() >> 4;
+        oreBoundaryFixture(level, generator, entry, minY, firstCarvedY, fcx, fcz + 3);
+        glowstoneOrderFixture(level, generator, entry, minY, firstCarvedY, fcx, fcz);
         helper.succeed();
+    }
+
+    /**
+     * A real vanilla ore vein (netherrack to magma, size 33) through the real band level, started at a carve-top
+     * boundary: the chunk's west half is carved up to band row 40, its east half only up to row 20, and every
+     * block of the test box is netherrack. Ore must appear in carved blocks on both halves and never above row 20
+     * on the east half. The control replays the same veins with the whole chunk carved up to row 40 and counts how
+     * many of them do reach that restricted part.
+     */
+    private static void oreBoundaryFixture(ServerLevel level, ChunkGenerator generator, NetherFloorOverlayRegistry.Entry entry,
+            int minY, int firstCarvedY, int cx, int cz) {
+        LevelChunk chunk = level.getChunk(cx, cz);
+        ChunkPos cp = chunk.getPos();
+        int offset = (int) Math.round(entry.bounds().lowerY());
+        int height = NetherFloorFeatureInventory.bandHeight(offset, entry.bounds().upperY());
+        int low = minY + 40;
+        int high = minY + 20;
+        int[] split = new int[256];
+        int[] full = new int[256];
+        for (int i = 0; i < 256; i++) {
+            split[i] = (i & 15) < 8 ? low : high;
+            full[i] = low;
+        }
+        long refusedBefore = NetherFloorBandFeatures.sectionWritesRefused();
+        int[] guarded = runOres(level, generator, entry, chunk, cp, offset, height, minY, firstCarvedY, split, high);
+        long refused = NetherFloorBandFeatures.sectionWritesRefused() - refusedBefore;
+        int[] control = runOres(level, generator, entry, chunk, cp, offset, height, minY, firstCarvedY, full, high);
+        LOGGER.info("NDQA ore boundary chunk {},{} (40 veins of netherrack->magma size 33 around x+8, band row 20): guarded "
+                        + "magma west {} east-below-top {} east-above-top {} (section writes refused {}); control with no "
+                        + "boundary east-above-top {}",
+                cx, cz, guarded[0], guarded[1], guarded[2], refused, control[2]);
+    }
+
+    private static int[] runOres(ServerLevel level, ChunkGenerator generator, NetherFloorOverlayRegistry.Entry entry,
+            LevelChunk chunk, ChunkPos cp, int offset, int height, int minY, int firstCarvedY, int[] tops, int high) {
+        BlockState netherrack = Blocks.NETHERRACK.defaultBlockState();
+        for (int x = cp.getMinBlockX() - 8; x <= cp.getMaxBlockX() + 8; x++) {
+            for (int z = cp.getMinBlockZ() - 8; z <= cp.getMaxBlockZ() + 8; z++) {
+                for (int y = firstCarvedY; y < minY + 48; y++) {
+                    if ((x >> 4) == cp.x && (z >> 4) == cp.z) {
+                        level.setBlock(new BlockPos(x, y, z), netherrack, 2 | 16);
+                    } else if (level.getBlockState(new BlockPos(x, y, z)).is(Blocks.MAGMA_BLOCK)) {
+                        level.setBlock(new BlockPos(x, y, z), netherrack, 2 | 16);
+                    }
+                }
+            }
+        }
+        NetherFloorOverlayTerrain.CarveResult carve = new NetherFloorOverlayTerrain.CarveResult(firstCarvedY, tops.clone());
+        WorldGenLevel band = NetherFloorBandFeatures.bandLevel(level, chunk, entry, carve, offset, height);
+        OreConfiguration config = new OreConfiguration(new BlockMatchTest(Blocks.NETHERRACK), Blocks.MAGMA_BLOCK.defaultBlockState(), 33);
+        RandomSource random = RandomSource.create(20261220L);
+        for (int i = 0; i < 40; i++) {
+            BlockPos origin = new BlockPos(cp.getMinBlockX() + 6 + random.nextInt(5), (high - minY) - 2 + random.nextInt(5),
+                    cp.getMinBlockZ() + 3 + random.nextInt(10));
+            Feature.ORE.place(new FeaturePlaceContext<>(Optional.empty(), band, generator, random, origin, config));
+        }
+        int west = 0;
+        int eastBelow = 0;
+        int eastAbove = 0;
+        for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
+            for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
+                for (int y = firstCarvedY; y < minY + 48; y++) {
+                    if (!level.getBlockState(new BlockPos(x, y, z)).is(Blocks.MAGMA_BLOCK)) {
+                        continue;
+                    }
+                    if ((x & 15) < 8) {
+                        west++;
+                    } else if (y < high) {
+                        eastBelow++;
+                    } else {
+                        eastAbove++;
+                    }
+                }
+            }
+        }
+        return new int[] {west, eastBelow, eastAbove};
+    }
+
+    /**
+     * Two neighbouring chunks rebuilt as stacked ceilings (a netherrack row every third row, cave air between) and
+     * carved to band row 57, then glowstone placed for both: first A then B, then, from the same starting blocks,
+     * B then A. With the shipped path (glowstone kept in its own chunk) the two final sets of glowstone coordinates
+     * must match. The control replays the same seeded features without that limit.
+     */
+    private static void glowstoneOrderFixture(ServerLevel level, ChunkGenerator generator, NetherFloorOverlayRegistry.Entry entry,
+            int minY, int firstCarvedY, int cx, int cz) {
+        LevelChunk a = level.getChunk(cx, cz);
+        LevelChunk b = level.getChunk(cx + 1, cz);
+        for (int dx = -1; dx <= 2; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.getChunk(cx + dx, cz + dz);
+            }
+        }
+        int[] tops = new int[256];
+        Arrays.fill(tops, minY + 57);
+        NetherFloorOverlayTerrain.CarveResult carve = new NetherFloorOverlayTerrain.CarveResult(firstCarvedY, tops);
+        a.setData(ModAttachments.NETHER_FLOOR_CARVE_TOPS, tops.clone());
+        b.setData(ModAttachments.NETHER_FLOOR_CARVE_TOPS, tops.clone());
+        int x0 = a.getPos().getMinBlockX() - 16;
+        int x1 = b.getPos().getMaxBlockX() + 16;
+        int z0 = a.getPos().getMinBlockZ() - 16;
+        int z1 = a.getPos().getMaxBlockZ() + 16;
+        int y0 = minY;
+        int y1 = minY + 64;
+        BlockState air = Blocks.CAVE_AIR.defaultBlockState();
+        BlockState netherrack = Blocks.NETHERRACK.defaultBlockState();
+        for (int x = a.getPos().getMinBlockX(); x <= b.getPos().getMaxBlockX(); x++) {
+            for (int z = a.getPos().getMinBlockZ(); z <= a.getPos().getMaxBlockZ(); z++) {
+                for (int y = firstCarvedY; y < minY + 57; y++) {
+                    int row = y - minY;
+                    level.setBlock(new BlockPos(x, y, z), row > 5 && row % 3 != 0 ? air : netherrack, 2 | 16);
+                }
+            }
+        }
+        BlockState[] start = snapshot(level, x0, x1, z0, z1, y0, y1);
+        Set<Long> before = glowstone(level, x0, x1, z0, z1, y0, y1);
+
+        long homeBefore = NetherFloorBandFeatures.glowstoneWritesKeptHome();
+        NetherFloorBandFeatures.place(level, generator, a, entry, carve, true);
+        NetherFloorBandFeatures.place(level, generator, b, entry, carve, true);
+        long kept = NetherFloorBandFeatures.glowstoneWritesKeptHome() - homeBefore;
+        Set<Long> ab = glowstone(level, x0, x1, z0, z1, y0, y1);
+        ab.removeAll(before);
+        restore(level, start, x0, x1, z0, z1, y0, y1);
+        NetherFloorBandFeatures.place(level, generator, b, entry, carve, true);
+        NetherFloorBandFeatures.place(level, generator, a, entry, carve, true);
+        Set<Long> ba = glowstone(level, x0, x1, z0, z1, y0, y1);
+        ba.removeAll(before);
+        restore(level, start, x0, x1, z0, z1, y0, y1);
+        unboundedGlowstone(level, generator, a, entry, carve);
+        unboundedGlowstone(level, generator, b, entry, carve);
+        Set<Long> cab = glowstone(level, x0, x1, z0, z1, y0, y1);
+        cab.removeAll(before);
+        restore(level, start, x0, x1, z0, z1, y0, y1);
+        unboundedGlowstone(level, generator, b, entry, carve);
+        unboundedGlowstone(level, generator, a, entry, carve);
+        Set<Long> cba = glowstone(level, x0, x1, z0, z1, y0, y1);
+        cba.removeAll(before);
+        restore(level, start, x0, x1, z0, z1, y0, y1);
+
+        int seam = b.getPos().getMinBlockX();
+        LOGGER.info("NDQA seam glowstone chunks {},{} and {},{}: shipped A-then-B {} blocks ({} within 2 of the seam, {} outside "
+                        + "the two chunks), B-then-A {} blocks, differing coordinates {}, out-of-chunk writes refused {}; control "
+                        + "without the limit A-then-B {} B-then-A {} differing {} ({} outside the two chunks)",
+                cx, cz, cx + 1, cz, ab.size(), nearSeam(ab, seam), outside(ab, a, b), ba.size(), difference(ab, ba), kept,
+                cab.size(), cba.size(), difference(cab, cba), outside(cab, a, b));
+    }
+
+    private static void unboundedGlowstone(ServerLevel level, ChunkGenerator generator, LevelChunk chunk,
+            NetherFloorOverlayRegistry.Entry entry, NetherFloorOverlayTerrain.CarveResult carve) {
+        int offset = (int) Math.round(entry.bounds().lowerY());
+        int height = NetherFloorFeatureInventory.bandHeight(offset, entry.bounds().upperY());
+        WorldGenLevel ceiling = NetherFloorBandFeatures.stoneCeilingAsNetherrack(
+                NetherFloorBandFeatures.bandLevel(level, chunk, entry, carve, offset, height));
+        ChunkPos cp = chunk.getPos();
+        WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(level.getSeed()));
+        long seed = random.setDecorationSeed(level.getSeed(), cp.getMinBlockX(), cp.getMinBlockZ());
+        BlockPos origin = new BlockPos(cp.getMinBlockX(), 0, cp.getMinBlockZ());
+        Registry<PlacedFeature> placed = level.registryAccess().registryOrThrow(Registries.PLACED_FEATURE);
+        int slot = NetherFloorFeatureInventory.GLOWSTONE_SEED_SLOT;
+        for (String name : List.of("glowstone_extra", "glowstone")) {
+            Holder<PlacedFeature> feature = placed.getHolderOrThrow(
+                    ResourceKey.create(Registries.PLACED_FEATURE, ResourceLocation.withDefaultNamespace(name)));
+            random.setFeatureSeed(seed, slot++, GenerationStep.Decoration.UNDERGROUND_DECORATION.ordinal());
+            feature.value().placeWithBiomeCheck(ceiling, generator, random, origin);
+        }
+    }
+
+    private static BlockState[] snapshot(ServerLevel level, int x0, int x1, int z0, int z1, int y0, int y1) {
+        BlockState[] out = new BlockState[(x1 - x0 + 1) * (z1 - z0 + 1) * (y1 - y0)];
+        int i = 0;
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                for (int y = y0; y < y1; y++) {
+                    out[i++] = level.getBlockState(new BlockPos(x, y, z));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void restore(ServerLevel level, BlockState[] states, int x0, int x1, int z0, int z1, int y0, int y1) {
+        int i = 0;
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                for (int y = y0; y < y1; y++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    BlockState want = states[i++];
+                    if (level.getBlockState(pos) != want) {
+                        level.setBlock(pos, want, 2 | 16);
+                    }
+                }
+            }
+        }
+    }
+
+    private static Set<Long> glowstone(ServerLevel level, int x0, int x1, int z0, int z1, int y0, int y1) {
+        Set<Long> out = new HashSet<>();
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                for (int y = y0; y < y1; y++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (level.getBlockState(pos).is(Blocks.GLOWSTONE)) {
+                        out.add(pos.asLong());
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static int difference(Set<Long> p, Set<Long> q) {
+        Set<Long> d = new HashSet<>(p);
+        d.addAll(q);
+        Set<Long> both = new HashSet<>(p);
+        both.retainAll(q);
+        d.removeAll(both);
+        return d.size();
+    }
+
+    private static int nearSeam(Set<Long> set, int seamX) {
+        int n = 0;
+        for (long l : set) {
+            int x = BlockPos.getX(l);
+            if (x >= seamX - 2 && x <= seamX + 1) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static int outside(Set<Long> set, LevelChunk a, LevelChunk b) {
+        int n = 0;
+        for (long l : set) {
+            int cx = BlockPos.getX(l) >> 4;
+            int cz = BlockPos.getZ(l) >> 4;
+            if (cz != a.getPos().z || (cx != a.getPos().x && cx != b.getPos().x)) {
+                n++;
+            }
+        }
+        return n;
     }
 
     private static boolean interior(NetherFloorOverlayRegistry.Entry entry, NetherFloorTerrainProfiles.Profile p, int x, int z) {
