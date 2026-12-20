@@ -33,6 +33,15 @@ runs for the `nether_floor_overworld` preset, for worlds using this mod's biome 
 overlay worlds with `netherFloorOverlayNativeFeatures` off. Chunks it had already marked as
 owed glowstone are still finished.
 
+Glowstone stays in the chunk being decorated: its writes outside that chunk are refused, and
+glowstone in another chunk reads as cave air while it grows. Vanilla's cluster adds a block only
+next to exactly one glowstone block, so a neighbour's cluster seen across the border would change
+it, and which neighbour generates first would change the result. With this, a chunk's glowstone is
+the same whatever order its neighbours generate in. The cost is that a cluster that would cross a
+chunk border is cut straight there; vanilla's clusters can cross. Neighbours' other features can
+write into a chunk only after it has finished its decoration, and none of them replaces
+glowstone, so they do not change this.
+
 Ceiling features (`glowstone_extra`, `glowstone`, `weeping_vines`) only start under a Nether
 block: netherrack, basalt or blackstone for glowstone, netherrack or nether wart block for the
 vines. Where the band is open up to the seam, its ceiling is the original Overworld stone that
@@ -68,12 +77,13 @@ biome at each position, so a feature only places where its biome is.
   neighbour with no recorded carve top, for example one reloaded from disk, refuses
   every write.
 - Vanilla's `ore` feature (magma, gravel, blackstone, Nether gold, deltas gold and quartz,
-  soul sand) writes through section access instead of block by block, so the guard above does
-  not see its writes. Its only target is netherrack, which in and around the band exists only
-  in carved blocks, so it cannot reach Deep Dark, the floor rows or uncarved terrain. Section
-  access needs the band to start on a section boundary (it does with the default lower bound,
-  the world's min Y); otherwise these ores are skipped. Before this was handled, every `ore`
-  feature placed nothing in the band.
+  soul sand) writes straight into chunk sections rather than through `setBlock`, but it asks
+  `ensureCanWrite` for every block first, and the band answers that with the same guard. So
+  each ore block keeps to carved blocks, below the column's carve top, out of Deep Dark and
+  fortresses, and out of neighbours that are not finished, even when the vein started in an
+  allowed place. Section access needs the band to start on a section boundary (it does with
+  the default lower bound, the world's min Y); otherwise these ores are skipped. Before this
+  was handled, every `ore` feature placed nothing in the band.
 - No chunk is loaded or created for this. Work per chunk is one pass over the features of
   the biomes present, like vanilla's own decoration.
 - Runs once per chunk at decoration time, after the carve and the surface blocks.

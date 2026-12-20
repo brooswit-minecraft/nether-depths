@@ -114,6 +114,19 @@ class NetherFloorFeatureInventoryTest {
     }
 
     @Test
+    void glowstoneHomeChunkIncludesItsOwnColumnsOnly() {
+        assertTrue(NetherFloorFeatureInventory.inChunk(0, 0, 0, 0));
+        assertTrue(NetherFloorFeatureInventory.inChunk(15, 15, 0, 0));
+        assertFalse(NetherFloorFeatureInventory.inChunk(16, 0, 0, 0));
+        assertFalse(NetherFloorFeatureInventory.inChunk(0, -1, 0, 0));
+        // Negative coordinates: chunk -1 is x -16..-1.
+        assertTrue(NetherFloorFeatureInventory.inChunk(-1, -16, -1, -1));
+        assertTrue(NetherFloorFeatureInventory.inChunk(-16, -1, -1, -1));
+        assertFalse(NetherFloorFeatureInventory.inChunk(-17, -1, -1, -1));
+        assertFalse(NetherFloorFeatureInventory.inChunk(0, -1, -1, -1));
+    }
+
+    @Test
     void bandCoordinatesRoundTrip() {
         assertEquals(-64, worldY(0, -64));
         assertEquals(31, netherY(-33, -64));
