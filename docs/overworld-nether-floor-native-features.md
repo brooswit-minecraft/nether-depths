@@ -67,6 +67,13 @@ biome at each position, so a feature only places where its biome is.
   the raw seam the terrain is original Overworld, so writes there are refused. A
   neighbour with no recorded carve top, for example one reloaded from disk, refuses
   every write.
+- Vanilla's `ore` feature (magma, gravel, blackstone, Nether gold, deltas gold and quartz,
+  soul sand) writes through section access instead of block by block, so the guard above does
+  not see its writes. Its only target is netherrack, which in and around the band exists only
+  in carved blocks, so it cannot reach Deep Dark, the floor rows or uncarved terrain. Section
+  access needs the band to start on a section boundary (it does with the default lower bound,
+  the world's min Y); otherwise these ores are skipped. Before this was handled, every `ore`
+  feature placed nothing in the band.
 - No chunk is loaded or created for this. Work per chunk is one pass over the features of
   the biomes present, like vanilla's own decoration.
 - Runs once per chunk at decoration time, after the carve and the surface blocks.

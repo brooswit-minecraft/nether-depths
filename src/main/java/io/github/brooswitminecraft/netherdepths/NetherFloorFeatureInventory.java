@@ -136,6 +136,19 @@ public final class NetherFloorFeatureInventory {
         return netherY + bandOffset;
     }
 
+    /**
+     * Index in the real chunk's section array of the section holding band Y {@code bandY}, for features that write
+     * through section access (vanilla's ore feature). Section-local coordinates are {@code bandY & 15}, which only
+     * match the real block when the band's offset is a whole number of sections; otherwise -1 (no section), so such
+     * features place nothing rather than in the wrong block.
+     */
+    public static int realSectionIndex(int bandY, int bandOffset, int realMinSection) {
+        if (Math.floorMod(bandOffset, 16) != 0) {
+            return -1;
+        }
+        return Math.floorDiv(worldY(bandY, bandOffset), 16) - realMinSection;
+    }
+
     /** World Y to the band coordinate features see. */
     public static int netherY(int worldY, int bandOffset) {
         return worldY - bandOffset;

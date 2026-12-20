@@ -245,6 +245,14 @@ public final class NetherFloorBandFeatures {
                         return 0;
                     }
                     break;
+                case "getSectionIndex":
+                    // Vanilla's ore feature writes through section access: it asks for the section index of a
+                    // band Y and then reads and writes that section of the real chunk. Without this the band Y
+                    // was taken as a world Y, so ores looked at a section far above the band and never placed.
+                    if (argc == 1 && args[0] instanceof Integer y) {
+                        return NetherFloorFeatureInventory.realSectionIndex(y, offset, real.getMinSection());
+                    }
+                    break;
                 case "getMaxSection":
                     if (argc == 0) {
                         return SectionPos.blockToSectionCoord(height - 1) + 1;
