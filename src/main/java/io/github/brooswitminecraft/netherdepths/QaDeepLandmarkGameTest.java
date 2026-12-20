@@ -59,6 +59,12 @@ public final class QaDeepLandmarkGameTest {
                 NetherFloorOverlayConfig.depth(), NetherFloorOverlayConfig.nativeLava(), NetherFloorOverlayConfig.spire(),
                 NetherFloorOverlayConfig.spireRegionChunks(), NetherFloorOverlayConfig.spireChance(),
                 NetherFloorOverlayConfig.spireTestEveryRegion());
+        if (generator instanceof net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator noise) {
+            LOGGER.info("NDQA setup Overworld noise settings {} (sea level {}, noise min y {}, height {})",
+                    noise.generatorSettings().unwrapKey().map(k -> k.location().toString()).orElse("inline"),
+                    noise.generatorSettings().value().seaLevel(), noise.generatorSettings().value().noiseSettings().minY(),
+                    noise.generatorSettings().value().noiseSettings().height());
+        }
         if (level.getSeed() != EXPECTED_SEED) {
             helper.fail("NDQA stop: world seed is " + level.getSeed() + ", not " + EXPECTED_SEED);
             return;

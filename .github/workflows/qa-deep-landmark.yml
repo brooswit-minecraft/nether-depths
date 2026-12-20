@@ -49,7 +49,7 @@ jobs:
           echo "::notice title=NDQA preset::$(echo "$files" | wc -l) files in the generated deep preset"
           { echo '## Generated deep preset files'; echo '```'; echo "$files" | head -200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           dirs=$(echo "$files" | sed -E 's|/[^/]*$||' | sort | uniq -c | sort -k2)
-          echo "$dirs" | head -40 | while read -r n d; do echo "::notice title=NDQA preset dir::$d ($n files)"; done
+          echo "$dirs" | head -6 | while read -r n d; do echo "::notice title=NDQA preset dir::$d ($n files)"; done
           for f in data/minecraft/dimension_type/overworld.json data/minecraft/worldgen/noise_settings/overworld.json \
                    data/minecraft/worldgen/multi_noise_biome_source_parameter_list/overworld.json; do
             if [ -f "$PACK/$f" ]; then
