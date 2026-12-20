@@ -473,6 +473,7 @@ class NetherFloorSpireTowerTest {
     void dungeonsNeverFillNaturalAirAndAMetCaveStaysAWayIn() {
         int openings = 0;
         int ways = 0;
+        int boundaryFluid = 0;
         for (int i = 0; i < 10; i++) {
             NetherFloorSpireShape shape = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR));
             for (NetherFloorSpireShape.Dungeon d : shape.tower().dungeons()) {
@@ -527,6 +528,24 @@ class NetherFloorSpireTowerTest {
                 // The fluid in the room is sealed, neither drained into the room nor left open beside its air;
                 // the cave's air where the room's far wall would be stays air.
                 assertEquals(Material.BLACKSTONE, world.get(key(poolX, f + 1, poolZ)), "a fluid in the room is sealed with blackstone");
+                // Deliberate liquid policy at the boundary: a fluid cell where the dungeon has a floor, wall or ceiling
+                // block takes that block (it seals the fluid out of the dungeon's air); a fluid cell the dungeon does not
+                // draw is left untouched.
+                for (int fx = poolX - 2; fx <= poolX; fx++) {
+                    for (int fy = f + 1; fy <= f + 2; fy++) {
+                        Material drawn = shape.materialAt(fx, fy, poolZ);
+                        if (!shape.dungeonOutside(fx, fy, poolZ) || drawn == null) {
+                            if (!shape.inDungeon(fx, fy, poolZ) && !shape.insideOutline(fx, fy, poolZ)) {
+                                assertEquals(Material.MAGMA, world.get(key(fx, fy, poolZ)), "a fluid outside the dungeon is left");
+                            }
+                            continue;
+                        }
+                        if (drawn != Material.AIR) {
+                            boundaryFluid++;
+                            assertEquals(drawn, world.get(key(fx, fy, poolZ)), "a fluid where the dungeon's wall goes takes the wall");
+                        }
+                    }
+                }
                 for (int fx = poolX - 2; fx <= poolX; fx++) {
                     for (int fy = f + 1; fy <= f + 2; fy++) {
                         if (world.get(key(fx, fy, poolZ)) != Material.MAGMA) {
@@ -567,6 +586,7 @@ class NetherFloorSpireTowerTest {
         }
         assertTrue(openings > 0, "some dungeon walls met the cave and were left open");
         assertTrue(ways > 0, "the opening is a usable way between the stairs and the cave, both ways");
+        assertTrue(boundaryFluid > 0, "some fluid sat where a dungeon wall goes");
     }
 
     @Test
