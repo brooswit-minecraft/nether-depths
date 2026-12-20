@@ -60,7 +60,10 @@ public final class NetherFloorBandFeatures {
     private NetherFloorBandFeatures() {
     }
 
-    /** Placement results since server start, by feature: "attempts/placed", sorted by name. */
+    /**
+     * Placement results in this game process, by feature: "attempts/placed", sorted by name. JVM-wide, so they
+     * include every world opened since launch; compare a fresh process or per-run deltas, never one world alone.
+     */
     public static Map<String, String> placementCounts() {
         Map<String, String> out = new TreeMap<>();
         for (Map.Entry<String, AtomicLong> e : ATTEMPTS.entrySet()) {
