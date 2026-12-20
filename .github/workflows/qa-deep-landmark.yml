@@ -108,8 +108,22 @@ jobs:
             grep -E 'NDQA|netherdepths spire:|freeterraforged|Started game test server|GameTest|game test|tests? (passed|failed)|Exception|Caused by' "$LOG" | sed -E 's/^\[[^]]*\] //' | head -200
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          grep -E 'NDQA|netherdepths spire:' "$LOG" | sed -E 's/^.*(NDQA .*|netherdepths spire: .*)$/\1/' | head -45 | sed -E 's/^/::notice title=NDQA::/'
           grep -E 'Exception|Caused by|failed' "$LOG" | sed -E 's/^\[[^]]*\] //' | head -8 | sed -E 's/^/::warning title=log::/'
+          grep -E 'NDQA (setup|boot|candidate|start )' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
+
+      - name: Report the spire check lines
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA (diag|centre|summary)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
+
+      - name: Report the mod's own spire report
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'netherdepths spire: ' "$LOG" | sed -E 's/^.*netherdepths spire: (.*)$/\1/' | head -10 | sed -E "s/^/::notice title=spire report::/"
 
       - name: Upload logs
         if: always()

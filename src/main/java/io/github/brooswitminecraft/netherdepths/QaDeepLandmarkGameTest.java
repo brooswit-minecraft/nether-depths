@@ -128,6 +128,23 @@ public final class QaDeepLandmarkGameTest {
         LevelChunk startChunk = level.getChunk(siteChunk.x, siteChunk.z);
         StructureStart start = startChunk.getStartForStructure(structure);
         if (start == null || !start.isValid()) {
+            final ChunkPos probe = siteChunk;
+            boolean inPossibleSets = level.getChunkSource().getGeneratorState().possibleStructureSets().stream()
+                    .anyMatch(holder -> holder.is(NetherFloorSpireCommand.SET));
+            LOGGER.info("NDQA diag spire set among the generator's possible structure sets: {}; placement chunk check: {}",
+                    inPossibleSets, placement.isStructureChunk(level.getChunkSource().getGeneratorState(), probe.x, probe.z));
+            LOGGER.info("NDQA diag start counts: {}", NetherFloorSpireStructure.startCounts());
+            LOGGER.info("NDQA diag starts in chunk {},{}: {}; references there: {}", probe.x, probe.z,
+                    startChunk.getAllStarts().keySet().stream().map(s1 -> String.valueOf(level.registryAccess()
+                            .registryOrThrow(Registries.STRUCTURE).getKey(s1))).toList(),
+                    startChunk.getAllReferences().keySet().stream().map(s1 -> String.valueOf(level.registryAccess()
+                            .registryOrThrow(Registries.STRUCTURE).getKey(s1))).toList());
+            NetherFloorSpireStructure.Evaluation again = NetherFloorSpireStructure.evaluate(entry, generator,
+                    generator.getBiomeSource(), randomState, startChunk, seed, probe);
+            LOGGER.info("NDQA diag re-evaluated with the chunk as height accessor: {}", again.site() != null ? "site"
+                    : again.rejection() + " (" + again.detail() + ")");
+            LOGGER.info("NDQA diag mods: freeterraforged {}", net.neoforged.fml.ModList.get().getModContainerById("freeterraforged")
+                    .map(c -> c.getModInfo().getVersion().toString()).orElse("not loaded"));
             helper.fail("NDQA stop: generation wrote no spire start in chunk " + siteChunk.x + "," + siteChunk.z);
             return;
         }
