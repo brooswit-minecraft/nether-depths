@@ -24,7 +24,11 @@ import java.util.function.IntBinaryOperator;
  *       makes rugged floors with pockets, ledges and overhangs and a few blobs above them.</li>
  *   <li>{@code roof}: added above a domed ceiling line (from {@link #ROOF_START} blocks up, give or take
  *       {@link #ROOF_WOBBLE} with the roll noise, ramping in over {@link #ROOF_SPAN} blocks), which closes the
- *       space above the floor into a lower cavern ceiling. Only reaches bands whose seam is above that line.</li>
+ *       space above the floor into a lower cavern ceiling (negative: keeps the space above clear). Only reaches
+ *       bands whose seam is above that line.</li>
+ *   <li>{@code rim}: the biome's own share of the blend, {@code r} from 0 outside to 1 deep inside. The floor is
+ *       raised by {@link #RIM_AMPLITUDE}{@code * 4r(1 - r)}: banks where the biome meets its neighbours and a
+ *       low floor inside, i.e. a valley. Nothing changes outside the biome or deep inside it.</li>
  * </ul>
  *
  * <p><b>Basalt Deltas is the reference.</b> Its profile is all zeros, and {@link #build} keeps every block in a
@@ -53,14 +57,17 @@ public final class NetherFloorTerrainProfiles {
     public static final double ROOF_SPAN = 12.0;
     /** How far the roll noise raises or lowers the roof line, in blocks. */
     public static final double ROOF_WOBBLE = 6.0;
+    /** Density added at the middle of a {@code rim} bank (about 7 blocks of floor). */
+    public static final double RIM_AMPLITUDE = 0.12;
     /** Number of blended parameters. */
-    static final int PARAM_COUNT = 6;
+    static final int PARAM_COUNT = 7;
     static final int FLOOR_BIAS = 0;
     static final int ROLL = 1;
     static final int STRETCH = 2;
     static final int PILLAR = 3;
     static final int ROUGH = 4;
     static final int ROOF = 5;
+    static final int RIM = 6;
 
     private NetherFloorTerrainProfiles() {
     }
@@ -72,15 +79,15 @@ public final class NetherFloorTerrainProfiles {
      */
     public enum Profile {
         /** The reference: the overlay's shape before per-biome profiles (flat floor, open above). */
-        BASALT_DELTAS(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        BASALT_DELTAS(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
         /** Rugged and raised: uneven floors with pockets and overhangs, many pillars, layered when deep. */
-        NETHER_WASTES(0.03, 0.06, 0.40, 0.95, 0.22, 0.0),
+        NETHER_WASTES(0.03, 0.06, 0.40, 0.95, 0.22, 0.0, 0.0),
         /** Rolling hills: the floor rises and falls by several blocks over tens of blocks. */
-        CRIMSON_FOREST(0.02, 0.28, 0.0, 0.0, 0.03, 0.0),
+        CRIMSON_FOREST(0.04, 0.28, 0.0, 0.0, 0.03, 0.0, 0.0),
         /** A forest cavern: a level floor under a lower, domed ceiling with room for the fungi. */
-        WARPED_FOREST(0.0, 0.04, 0.0, 0.0, 0.02, 0.7),
-        /** The flattest floor and the most open space: a wide valley. */
-        SOUL_SAND_VALLEY(-0.01, 0.0, -0.45, 0.0, 0.0, 0.0);
+        WARPED_FOREST(0.0, 0.04, 0.0, 0.0, 0.02, 0.7, 0.0),
+        /** A valley: raised banks where it meets other biomes, a flat low floor inside, clear space above. */
+        SOUL_SAND_VALLEY(-0.01, 0.0, -0.45, 0.0, 0.0, -0.3, 1.0);
 
         final double floorBias;
         final double roll;
@@ -88,14 +95,16 @@ public final class NetherFloorTerrainProfiles {
         final double pillar;
         final double rough;
         final double roof;
+        final double rim;
 
-        Profile(double floorBias, double roll, double stretch, double pillar, double rough, double roof) {
+        Profile(double floorBias, double roll, double stretch, double pillar, double rough, double roof, double rim) {
             this.floorBias = floorBias;
             this.roll = roll;
             this.stretch = stretch;
             this.pillar = pillar;
             this.rough = rough;
             this.roof = roof;
+            this.rim = rim;
         }
 
         double param(int index) {
@@ -106,6 +115,7 @@ public final class NetherFloorTerrainProfiles {
                 case PILLAR -> pillar;
                 case ROUGH -> rough;
                 case ROOF -> roof;
+                case RIM -> rim;
                 default -> throw new IllegalArgumentException("param " + index);
             };
         }
@@ -168,6 +178,12 @@ public final class NetherFloorTerrainProfiles {
         return smoothstep((pillarNoise - 0.55) / 0.25);
     }
 
+    /** Floor bias of a {@code rim} bank for a blended rim share {@code r}: 0 at 0 and 1, the full amount at 0.5. */
+    public static double rimBias(double r) {
+        double c = clamp(r, 0.0, 1.0);
+        return RIM_AMPLITUDE * 4.0 * c * (1.0 - c);
+    }
+
     /** Band-relative height where a column's roof term starts: {@link #ROOF_START} moved by the roll noise. */
     public static double roofBase(double rollNoise) {
         return ROOF_START + ROOF_WOBBLE * clamp(rollNoise, -1.0, 1.0);
@@ -225,7 +241,8 @@ public final class NetherFloorTerrainProfiles {
             double rollNoise = params[ROLL] != 0.0 || params[ROOF] != 0.0 ? roll.at(x, z) : 0.0;
             double pillarNoise = params[PILLAR] != 0.0 ? pillar.at(x, z) : 0.0;
             return new Column(false, params[STRETCH],
-                    columnBias(params[FLOOR_BIAS], params[ROLL], rollNoise, params[PILLAR], pillarNoise),
+                    columnBias(params[FLOOR_BIAS], params[ROLL], rollNoise, params[PILLAR], pillarNoise)
+                            + rimBias(params[RIM]),
                     params[ROUGH], params[ROOF], NetherFloorTerrainProfiles.roofBase(rollNoise));
         }
     }
