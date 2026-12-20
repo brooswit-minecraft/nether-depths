@@ -243,8 +243,8 @@ public final class QaBandLavaGameTest {
                     lava.size(), sources, exposed.size(), magma, pools, poolBlocks, springs, falls, flows, closed, floorCells, nearLava,
                     floorCells == 0 ? 0 : Math.round(1000.0 * nearLava / floorCells) / 10.0, lavaByBiome, exposedByBiome);
             LOGGER.info("NDQA safe {}: lava in floor rows {}, within 3 quarts of Deep Dark {}, inside structure pieces {}, inside piece+margin {} "
-                            + "({} pieces); lava with a scheduled tick {} of {}; other blocks hash {} (glowstone {}, fungi/stems/wart {}, Nether ores {})",
-                    e.profile(), inFloorRows, nearDeepDark, structure[0], structure[1], structure[2], ticked, lava.size(),
+                            + "({} pieces {}); lava with a scheduled tick {} of {}; other blocks hash {} (glowstone {}, fungi/stems/wart {}, Nether ores {})",
+                    e.profile(), inFloorRows, nearDeepDark, structure[0], structure[1], structure[2], LAST_KINDS, ticked, lava.size(),
                     Long.toHexString(otherHash), glowstone, fungi, ores);
             if (e.profile() == NetherFloorTerrainProfiles.Profile.BASALT_DELTAS) {
                 deltas = e;
@@ -289,9 +289,37 @@ public final class QaBandLavaGameTest {
     /** Route across Basalt Deltas floor on real blocks: the longest shortest-path walk from a few starts near the centre. */
     private static void route(ServerLevel level, Example e, int ax0, int az0, int span, int firstCarvedY, int bandTop, Set<Long> exposed) {
         List<int[]> starts = new ArrayList<>();
-        for (int r = 0; r < 24 && starts.size() < 6; r++) {
-            for (int dx = -r; dx <= r && starts.size() < 6; dx++) {
-                for (int dz = -r; dz <= r && starts.size() < 6; dz++) {
+        // Starts next to exposed lava in the deltas first, nearest the centre, spaced apart; then near the centre.
+        List<int[]> byLava = new ArrayList<>();
+        for (long k : exposed) {
+            BlockPos l = BlockPos.of(k);
+            if (!isDeltas(level, l.getX(), l.getY(), l.getZ())) {
+                continue;
+            }
+            for (int[] d : new int[][] {{2, 0}, {-2, 0}, {0, 2}, {0, -2}}) {
+                for (int dy = -1; dy <= 2; dy++) {
+                    int x = l.getX() + d[0];
+                    int y = l.getY() + dy;
+                    int z = l.getZ() + d[1];
+                    if (x >= ax0 && x < ax0 + span && z >= az0 && z < az0 + span && standable(level, x, y, z)) {
+                        byLava.add(new int[] {x, y, z});
+                    }
+                }
+            }
+        }
+        byLava.sort(java.util.Comparator.comparingDouble(p -> Math.hypot(p[0] - e.x(), p[2] - e.z())));
+        for (int[] p : byLava) {
+            boolean spaced = true;
+            for (int[] q : starts) {
+                spaced &= Math.abs(p[0] - q[0]) + Math.abs(p[2] - q[2]) > 10;
+            }
+            if (spaced && starts.size() < 6) {
+                starts.add(p);
+            }
+        }
+        for (int r = 0; r < 24 && starts.size() < 9; r++) {
+            for (int dx = -r; dx <= r && starts.size() < 9; dx++) {
+                for (int dz = -r; dz <= r && starts.size() < 9; dz++) {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) != r || (dx + dz) % 5 != 0) {
                         continue;
                     }
@@ -309,7 +337,7 @@ public final class QaBandLavaGameTest {
         List<int[]> best = null;
         for (int[] start : starts) {
             List<int[]> path = longestWalk(level, start, ax0, az0, span, firstCarvedY, bandTop);
-            if (best == null || score(path) > score(best)) {
+            if (best == null || score(path, exposed) > score(best, exposed)) {
                 best = path;
             }
         }
@@ -350,13 +378,20 @@ public final class QaBandLavaGameTest {
         LOGGER.info("NDQA way BASALT_DELTAS waypoints every 12 steps:{}", way);
     }
 
-    private static double score(List<int[]> path) {
+    /** Long enough first (48 steps), then straight distance covered, then lava passed on the way. */
+    private static double score(List<int[]> path, Set<Long> exposed) {
         if (path.isEmpty()) {
             return -1;
         }
         int[] a = path.get(0);
         int[] b = path.get(path.size() - 1);
-        return Math.min(path.size(), 120) * 1000 + Math.hypot(b[0] - a[0], b[2] - a[2]);
+        int near = 0;
+        for (int[] p : path) {
+            if (distanceToLava(exposed, p[0], p[1], p[2], 3) <= 3) {
+                near++;
+            }
+        }
+        return (path.size() > 48 ? 1_000_000 : 0) + Math.round(Math.hypot(b[0] - a[0], b[2] - a[2])) * 1000 + Math.min(near, 999);
     }
 
     private static List<int[]> longestWalk(ServerLevel level, int[] start, int ax0, int az0, int span, int firstCarvedY, int bandTop) {
@@ -376,7 +411,7 @@ public final class QaBandLavaGameTest {
             long pk = BlockPos.asLong(p[0], p[1], p[2]);
             int d = dist.get(pk);
             double straight = Math.hypot(p[0] - start[0], p[2] - start[2]);
-            if (d > farDist || (d == farDist && straight > farStraight)) {
+            if (straight > farStraight || (straight == farStraight && d < farDist)) {
                 far = pk;
                 farDist = d;
                 farStraight = straight;
@@ -539,11 +574,17 @@ public final class QaBandLavaGameTest {
             }
         }
         List<BoundingBox> boxes = new ArrayList<>();
+        Map<String, Integer> kinds = new TreeMap<>();
         for (StructureStart start : starts) {
+            String name = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE)
+                    .getResourceKey(start.getStructure()).map(k -> k.location().toString()).orElse("?");
+            BoundingBox w = start.getBoundingBox();
+            kinds.merge(name + " y" + w.minY() + ".." + w.maxY(), start.getPieces().size(), Integer::sum);
             for (StructurePiece piece : start.getPieces()) {
                 boxes.add(piece.getBoundingBox());
             }
         }
+        LAST_KINDS = kinds.toString();
         int inside = 0;
         int margin = 0;
         for (long k : lava) {
@@ -564,6 +605,8 @@ public final class QaBandLavaGameTest {
         }
         return new int[] {inside, margin, boxes.size()};
     }
+
+    private static String LAST_KINDS = "";
 
     private static boolean deepDarkNear(ServerLevel level, int x, int y, int z) {
         int r = NetherFloorLavaPools.DEEP_DARK_CLEARANCE_QUARTS;

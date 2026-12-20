@@ -4,7 +4,8 @@ name: QA band lava
 # for the band lava pools build (PR #25 plus the QA-only harness from qa/biome-terrain d1aeb03) twice, in identical
 # throwaway worlds made from FreeTerraForged 1.0.0's deep preset (floor y -256), seed 500500500, overlay depth 64,
 # native lava off: once with the new pass OFF ("before") and once with the shipped default for a new world
-# ("after", no lavaPools line), and runs QaBandLavaGameTest. Writes only the throwaway game test worlds.
+# ("after", no lavaPools line), plus a second identical "before" run to show which differences are just run-to-run
+# generation order, and runs QaBandLavaGameTest. Writes only the throwaway game test worlds.
 on:
   push:
     branches: [qa/band-lava]
@@ -17,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [before, after]
+        mode: [before, before-again, after]
     name: band-lava-${{ matrix.mode }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -92,7 +93,7 @@ jobs:
           mkdir -p run/defaultconfigs
           printf '%s\n' 'netherFloorOverlayDimensions = ["minecraft:overworld"]' 'netherFloorOverlayDepth = 64.0' \
             'netherFloorOverlayNativeLava = false' 'netherFloorOverlayBiomeTerrain = true' > run/defaultconfigs/netherdepths-overlay-server.toml
-          if [ "${{ matrix.mode }}" = before ]; then
+          if [ "${{ matrix.mode }}" != after ]; then
             echo 'netherFloorOverlayLavaPools = "OFF"' >> run/defaultconfigs/netherdepths-overlay-server.toml
           fi
           cat run/defaultconfigs/netherdepths-overlay-server.toml
