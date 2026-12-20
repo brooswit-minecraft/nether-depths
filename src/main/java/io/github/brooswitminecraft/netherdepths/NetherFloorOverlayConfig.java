@@ -62,6 +62,15 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.BooleanValue RUINED_PORTAL;
     public static final ModConfigSpec.BooleanValue PORTAL_FRAME;
     public static final ModConfigSpec.BooleanValue LIT_PORTAL;
+    public static final ModConfigSpec.BooleanValue SPIRE;
+    public static final ModConfigSpec.IntValue SPIRE_REGION_CHUNKS;
+    public static final ModConfigSpec.DoubleValue SPIRE_CHANCE;
+    public static final ModConfigSpec.BooleanValue SPIRE_TEST_EVERY_REGION;
+
+    /** Default size of a Nether Spire region, in chunks along each side. */
+    public static final int DEFAULT_SPIRE_REGION_CHUNKS = 64;
+    /** Default chance that a region's one candidate site is tried at all. */
+    public static final double DEFAULT_SPIRE_CHANCE = 0.2;
     public static final ModConfigSpec.BooleanValue BIOME_TERRAIN;
 
     static {
@@ -139,6 +148,29 @@ public final class NetherFloorOverlayConfig {
                         + "netherFloorOverlayPortalFrame. Never in the real Nether. Only affects chunks generated "
                         + "after the change.")
                 .define("netherFloorOverlayLitPortal", true);
+        SPIRE = builder
+                .comment("On by default. When true, the overlay can hold a Nether Spire: a huge tapering blackstone, "
+                        + "basalt and magma landmark rooted on the band's floor that rises through the Overworld to "
+                        + "100 blocks above the natural surface (capped at the build height). Rare: at most one per "
+                        + "region (netherFloorOverlaySpireRegionChunks) and only when the region's roll passes "
+                        + "netherFloorOverlaySpireChance and its one candidate site is valid. Never in the real "
+                        + "Nether. Only affects chunks generated after the change.")
+                .define("netherFloorOverlaySpire", true);
+        SPIRE_REGION_CHUNKS = builder
+                .comment("Side of a Nether Spire region in chunks. Each region has exactly one candidate site, "
+                        + "picked from the world seed and a fixed salt; a site that fails its checks means no spire "
+                        + "in that region, never a retry elsewhere. Default 64 (1024 blocks). Changing it moves the "
+                        + "candidates for chunks generated afterwards.")
+                .defineInRange("netherFloorOverlaySpireRegionChunks", DEFAULT_SPIRE_REGION_CHUNKS, 4, 1024);
+        SPIRE_CHANCE = builder
+                .comment("Chance (0 to 1) that a region's candidate site is tried. Default 0.2. The roll is fixed "
+                        + "per region by the world seed and salt.")
+                .defineInRange("netherFloorOverlaySpireChance", DEFAULT_SPIRE_CHANCE, 0.0, 1.0);
+        SPIRE_TEST_EVERY_REGION = builder
+                .comment("Testing only, off by default. When true every region's roll passes (the chance is "
+                        + "treated as 1), so every region whose candidate site is valid gets a spire. Use it on a "
+                        + "disposable world, together with a smaller netherFloorOverlaySpireRegionChunks if wanted.")
+                .define("netherFloorOverlaySpireTestEveryRegion", false);
         BIOME_TERRAIN = builder
                 .comment("On by default. When true, each of the five Nether biomes in the overlay band gets its own "
                         + "terrain shape (Nether wastes raised and rugged with pillars, crimson forests on rolling hills, "
@@ -303,6 +335,45 @@ public final class NetherFloorOverlayConfig {
             return LIT_PORTAL.get();
         } catch (IllegalStateException notLoaded) {
             return true;
+        }
+    }
+
+    /** {@link #SPIRE}, or its default (on) when the config is not loaded yet. */
+    public static boolean spire() {
+        try {
+            return SPIRE.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #SPIRE_REGION_CHUNKS}, or its default when the config is not loaded yet. */
+    public static int spireRegionChunks() {
+        try {
+            return SPIRE_REGION_CHUNKS.get();
+        } catch (IllegalStateException notLoaded) {
+            return DEFAULT_SPIRE_REGION_CHUNKS;
+        }
+    }
+
+    /** {@link #SPIRE_TEST_EVERY_REGION}, or its default (off) when the config is not loaded yet. */
+    public static boolean spireTestEveryRegion() {
+        try {
+            return SPIRE_TEST_EVERY_REGION.get();
+        } catch (IllegalStateException notLoaded) {
+            return false;
+        }
+    }
+
+    /** The chance a region's roll must beat: 1 under {@link #SPIRE_TEST_EVERY_REGION}, else {@link #SPIRE_CHANCE}. */
+    public static double spireChance() {
+        if (spireTestEveryRegion()) {
+            return 1.0;
+        }
+        try {
+            return SPIRE_CHANCE.get();
+        } catch (IllegalStateException notLoaded) {
+            return DEFAULT_SPIRE_CHANCE;
         }
     }
 }
