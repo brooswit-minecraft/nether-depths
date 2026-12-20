@@ -10,7 +10,8 @@ band. They are not ruined portals: the frame is whole, with no ruin, loot or net
 
 Both structure sets keep an exclusion zone of 8 chunks around the overlay fortress's set. Every
 overlay fortress also carries one frame of its own, unlit by default, on a landing just outside it
-or in an alcove off its start crossing; see `overworld-nether-floor-overlay-fortress.md`. The
+that can be walked to from the fortress, or otherwise in an alcove off its start crossing; see
+`overworld-nether-floor-overlay-fortress.md`. The
 real Nether, the `nether_floor_overworld` preset and the other overlay structures are
 unchanged. Turning a switch off only affects chunks generated afterwards.
 

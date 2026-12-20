@@ -118,23 +118,34 @@ or portal blocks, pocket, Y limit, band and Deep Dark, and portal registration),
 
 ### Measured on fixed seeds
 
-The `qa/portal-rates` GameTest probe (run 50644258197, QA commit 43a024a; FreeTerraForged deep
-preset, structures on) generated every overlay fortress start in a 3072 by 3072 block square
-around 0,0 and checked the frames:
+FreeTerraForged deep preset (floor -256, band -256..-192, lava sea top -224), structures on,
+native lava off, every overlay fortress start in a 3072 by 3072 block square around 0,0.
 
-| Seed | Fortresses | Exactly one frame | Landing | Alcove | Lit |
-| --- | --- | --- | --- | --- | --- |
-| 500500500 | 7 (from 49 placement attempts) | 7/7 | 3 | 4 | 1 |
-| 20261220 | 27 (from 54 placement attempts) | 27/27 | 4 | 23 | 4 |
+With the route rule (`qa/fortress-portal-route`, QA commit 8d7ef28, run 50660458923, both seeds
+passed):
 
-No fortress was turned away for lack of room for its frame. On the nearest fortress of each seed
-(and the first lit one) it loaded the frame's chunks and read the blocks: obsidian 14/14,
-interior 6/6 (portal blocks on a lit frame, air on an unlit one), pocket clear 134/134, floor
-solid 26/26, walkway air beside the alcove doorway 15/15, and on lit frames 6/6 portal points of
-interest registered before any reload. On seed 500500500 the nearest fortress's frame is a lit
-alcove at -235, -227..-223, 677..680 (stand at -237, -226, 678); on seed 20261220 it is an unlit
-alcove at -187, -230..-226, -322..-319 (stand at -189, -229, -321), and a lit alcove sits at
-481, -224..-220, 933..936 (stand at 479, -223, 934).
+| Seed | Fortresses | Exactly one frame | Landing | Alcove | Lit | Landing places fitting the site rule | of them with a route |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 500500500 | 7 (from 49 placement attempts) | 7/7 | 0 | 7 | 1 | 17 | 0 |
+| 20261220 | 27 (from 54 placement attempts) | 27/27 | 0 | 27 | 4 | 31 | 0 |
+
+Every choice agreed with the rule (34/34: an alcove only where no landing place has a route).
+The 7 fortresses that used a landing before the route rule (3 and 4 on the two seeds,
+`qa/portal-rates` run 50644258197) now use the alcove: none of their fitting landing places can be
+walked to from the crossing. On these seeds the crossings stand as bridges in open cavern, with no
+floor within a block of the walkway outside it, and the search does not claim a way through the
+other pieces, so in practice the alcove is what players find. Walking the generated blocks (all
+chunks around the crossing and the frame built) from the walkway to the pocket of the two nearest
+alcoves on each seed took 1 step each, with no fluid and no magma on the way.
+
+The earlier run (`qa/portal-rates`, QA commit 43a024a) loaded the nearest fortress's frame chunks,
+and the first lit one's, and read the blocks: obsidian 14/14, interior 6/6 (portal blocks on a lit
+frame, air on an unlit one), pocket clear 134/134, floor solid 26/26, walkway air beside the alcove
+doorway 15/15, and on lit frames 6/6 portal points of interest registered before any reload. Those
+frames were alcoves and are unchanged by the route rule: on seed 500500500 the nearest fortress's
+frame is a lit alcove at -235, -227..-223, 677..680 (stand at -237, -226, 678); on seed 20261220 it
+is an unlit alcove at -187, -230..-226, -322..-319 (stand at -189, -229, -321), and a lit alcove
+sits at 481, -224..-220, 933..936 (stand at 479, -223, 934).
 
 ## Keeping the pieces after later passes
 
@@ -158,8 +169,9 @@ a fresh disposable world for each run and never an existing save.
 3. Expect: at least one start; pieces inside the band and clear of Deep Dark both equal to
    the piece count; "Portal frames: 1" with obsidian 14/14, interior air 6/6 (or, lit, portal
    blocks 6/6 and 6/6 registered), pocket clear and floor solid equal to their totals, highest
-   write below 0 and clear of Deep Dark; walk to it from the walkway (an alcove) or from the
-   fortress's edge (a landing); nether bricks above 0; at least one `CastleStalkRoom` with wart and soul
+   write below 0 and clear of Deep Dark; walk to it from the start crossing's walkway without
+   jumping more than one block (an alcove is right off the walkway; a landing has a route from it);
+   nether bricks above 0; at least one `CastleStalkRoom` with wart and soul
    sand, or a loot chest; at least one `MonsterThrone` with a blaze spawner; and "fortress
    list, blazes included". Then stand in the throne room in survival at night and watch the
    spawner and the corridors for blazes.
