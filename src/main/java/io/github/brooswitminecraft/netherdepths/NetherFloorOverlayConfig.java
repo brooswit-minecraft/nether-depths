@@ -56,6 +56,7 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.BooleanValue NATIVE_SURFACE;
     public static final ModConfigSpec.BooleanValue NATIVE_FEATURES;
     public static final ModConfigSpec.BooleanValue NATIVE_LAVA;
+    public static final ModConfigSpec.EnumValue<NetherFloorLavaPools.Mode> LAVA_POOLS;
     public static final ModConfigSpec.BooleanValue FORTRESS;
     public static final ModConfigSpec.BooleanValue BASTION_REMNANT;
     public static final ModConfigSpec.BooleanValue NETHER_FOSSIL;
@@ -105,6 +106,16 @@ public final class NetherFloorOverlayConfig {
                         + "would touch an Overworld cave or Deep Dark), floor lava holes, and the Nether biomes' lava "
                         + "springs and basalt delta lava pools. Springs flow. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayNativeLava", false);
+        LAVA_POOLS = builder
+                .comment("Natural lava pools and springs in the overlay band, separate from the native lava sea above: "
+                        + "small lava pools set into band floors (delta pools with a magma rim in basalt deltas, the "
+                        + "richest biome), lava springs in walls and lava falls from ceilings. Never a lava sea, never a "
+                        + "terrain change; never in Deep Dark, structures or near their entrances. "
+                        + "NEW_WORLDS (default): on in worlds created with this version or later, off in worlds that "
+                        + "existed before, so their new chunks match their old ones. ON: on in every world (new chunks "
+                        + "only). OFF: no lava from this pass. For a fully lava-free band set this to OFF and keep "
+                        + "netherFloorOverlayNativeLava = false. Only affects chunks generated after the change.")
+                .defineEnum("netherFloorOverlayLavaPools", NetherFloorLavaPools.Mode.NEW_WORLDS);
         FORTRESS = builder
                 .comment("On by default. When true, the overlay band can hold Nether fortresses: vanilla fortress pieces "
                         + "with their nether wart gardens, loot chests, blaze spawner and fortress mobs, placed only "
@@ -249,6 +260,15 @@ public final class NetherFloorOverlayConfig {
             return NATIVE_LAVA.get();
         } catch (IllegalStateException notLoaded) {
             return false;
+        }
+    }
+
+    /** {@link #LAVA_POOLS}, or its default ({@code NEW_WORLDS}) when the config is not loaded yet. */
+    public static NetherFloorLavaPools.Mode lavaPools() {
+        try {
+            return LAVA_POOLS.get();
+        } catch (IllegalStateException notLoaded) {
+            return NetherFloorLavaPools.Mode.NEW_WORLDS;
         }
     }
 
