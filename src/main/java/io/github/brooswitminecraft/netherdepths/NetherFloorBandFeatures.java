@@ -1,0 +1,293 @@
+package io.github.brooswitminecraft.netherdepths;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.QuartPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.GenerationStep;
+import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Places the five Nether biomes' own vanilla placed features in the Overworld overlay's
+ * carved band, band-relative, after the carve and the native surface are done.
+ *
+ * <p>Features see a level whose Y axis is the band's ("Nether Y"): Y 0 is the band's lower
+ * bound and the level is as tall as the band, so vanilla's height ranges, {@code above_bottom}
+ * and {@code below_top} anchors and every-layer counts land inside the band, the same way the
+ * carve samples the Nether's density. Biome filters see the real per-position biome, so each
+ * feature only places where its own biome is.
+ *
+ * <p>Which features run is decided by {@link NetherFloorFeatureInventory}: lava springs and
+ * delta lava pools are left to the lava work, and quartz and glowstone keep their existing
+ * passes.
+ *
+ * <p>Writes are kept to carved blocks: inside the decorated chunk, below its carve top and at or
+ * above the floor rows; never in Deep Dark; into a neighbouring chunk only once that neighbour
+ * has finished its own decoration (its carve is final), and never further. No chunk is loaded or
+ * created: neighbours are only read when the generation region already holds them. Work per
+ * chunk is one pass over the features of the biomes present, like vanilla's own decoration.
+ */
+public final class NetherFloorBandFeatures {
+
+    private static final Map<String, AtomicLong> PLACED = new ConcurrentHashMap<>();
+    private static final Map<String, AtomicLong> ATTEMPTS = new ConcurrentHashMap<>();
+    private static final AtomicLong WRITES_KEPT = new AtomicLong();
+    private static final AtomicLong WRITES_DROPPED = new AtomicLong();
+
+    private NetherFloorBandFeatures() {
+    }
+
+    /**
+     * Placement results in this game process, by feature: "attempts/placed", sorted by name. JVM-wide, so they
+     * include every world opened since launch; compare a fresh process or per-run deltas, never one world alone.
+     */
+    public static Map<String, String> placementCounts() {
+        Map<String, String> out = new TreeMap<>();
+        for (Map.Entry<String, AtomicLong> e : ATTEMPTS.entrySet()) {
+            AtomicLong placed = PLACED.get(e.getKey());
+            out.put(e.getKey(), e.getValue().get() + "/" + (placed == null ? 0 : placed.get()));
+        }
+        return out;
+    }
+
+    public static long writesKept() {
+        return WRITES_KEPT.get();
+    }
+
+    public static long writesDropped() {
+        return WRITES_DROPPED.get();
+    }
+
+    public static void place(
+            WorldGenLevel level, ChunkGenerator generator, ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry,
+            NetherFloorOverlayTerrain.CarveResult carve) {
+        if (carve == null) {
+            return;
+        }
+        // Neighbours' band features read this chunk's real (smoothed) carve bound from here.
+        chunk.setData(ModAttachments.NETHER_FLOOR_CARVE_TOPS, carve.carveTops().clone());
+        if (!NetherFloorOverlayConfig.nativeFeatures()) {
+            return;
+        }
+        int maxTop = Integer.MIN_VALUE;
+        for (int top : carve.carveTops()) {
+            maxTop = Math.max(maxTop, top);
+        }
+        if (maxTop <= carve.firstCarvedY()) {
+            return;
+        }
+        List<Holder<Biome>> biomes = netherBiomesIn(chunk, carve.firstCarvedY(), maxTop);
+        if (biomes.isEmpty()) {
+            return;
+        }
+
+        int offset = (int) Math.round(entry.bounds().lowerY());
+        int height = NetherFloorFeatureInventory.bandHeight(offset, entry.bounds().upperY());
+        ChunkPos chunkPos = chunk.getPos();
+        WorldGenLevel band = bandLevel(level, chunk, entry, carve, offset, height);
+
+        WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(level.getSeed()));
+        long decorationSeed = random.setDecorationSeed(level.getSeed(), chunkPos.getMinBlockX(), chunkPos.getMinBlockZ());
+        BlockPos origin = new BlockPos(chunkPos.getMinBlockX(), 0, chunkPos.getMinBlockZ());
+        int steps = GenerationStep.Decoration.values().length;
+        for (int step = 0; step < steps; step++) {
+            Set<Holder<PlacedFeature>> features = new LinkedHashSet<>();
+            for (Holder<Biome> biome : biomes) {
+                List<HolderSet<PlacedFeature>> perStep = biome.value().getGenerationSettings().features();
+                if (step >= perStep.size()) {
+                    continue;
+                }
+                for (Holder<PlacedFeature> feature : perStep.get(step)) {
+                    ResourceKey<PlacedFeature> key = feature.unwrapKey().orElse(null);
+                    if (key != null && NetherFloorFeatureInventory.placedHere(
+                            key.location().getNamespace(), key.location().getPath())) {
+                        features.add(feature);
+                    }
+                }
+            }
+            int index = 0;
+            for (Holder<PlacedFeature> feature : features) {
+                random.setFeatureSeed(decorationSeed, index++, step);
+                String name = feature.unwrapKey().map(k -> k.location().getPath()).orElse("?");
+                ATTEMPTS.computeIfAbsent(name, n -> new AtomicLong()).incrementAndGet();
+                if (feature.value().placeWithBiomeCheck(band, generator, random, origin)) {
+                    PLACED.computeIfAbsent(name, n -> new AtomicLong()).incrementAndGet();
+                }
+            }
+        }
+    }
+
+    /** The Nether biomes present in the chunk's carved range, in a fixed order. */
+    private static List<Holder<Biome>> netherBiomesIn(ChunkAccess chunk, int fromY, int toY) {
+        Map<NetherFloorSurfaceRules.NetherBiome, Holder<Biome>> found = new TreeMap<>();
+        ChunkPos chunkPos = chunk.getPos();
+        int qx0 = QuartPos.fromBlock(chunkPos.getMinBlockX());
+        int qz0 = QuartPos.fromBlock(chunkPos.getMinBlockZ());
+        for (int qy = QuartPos.fromBlock(fromY); qy <= QuartPos.fromBlock(toY - 1); qy++) {
+            for (int qx = 0; qx < 4; qx++) {
+                for (int qz = 0; qz < 4; qz++) {
+                    Holder<Biome> biome = chunk.getNoiseBiome(qx0 + qx, qy, qz0 + qz);
+                    NetherFloorSurfaceRules.NetherBiome kind = NetherFloorNetherSurface.netherBiome(biome);
+                    if (kind != null) {
+                        found.putIfAbsent(kind, biome);
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(found.values());
+    }
+
+    /**
+     * The level features see: Y shifted by {@code offset} so the band starts at 0, height
+     * {@code height}, writes limited by {@link NetherFloorFeatureInventory#allowWrite}.
+     */
+    static WorldGenLevel bandLevel(
+            WorldGenLevel real, ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry,
+            NetherFloorOverlayTerrain.CarveResult carve, int offset, int height) {
+        ChunkPos home = chunk.getPos();
+        InvocationHandler handler = (proxy, method, args) -> {
+            String name = method.getName();
+            int argc = args == null ? 0 : args.length;
+            switch (name) {
+                case "getMinBuildHeight":
+                case "getMinY":
+                    if (argc == 0) {
+                        return 0;
+                    }
+                    break;
+                case "getHeight":
+                    if (argc == 0) {
+                        return height;
+                    }
+                    break;
+                case "getMaxBuildHeight":
+                    if (argc == 0) {
+                        return height;
+                    }
+                    break;
+                case "getMinSection":
+                    if (argc == 0) {
+                        return 0;
+                    }
+                    break;
+                case "getMaxSection":
+                    if (argc == 0) {
+                        return SectionPos.blockToSectionCoord(height - 1) + 1;
+                    }
+                    break;
+                case "getSectionsCount":
+                    if (argc == 0) {
+                        return SectionPos.blockToSectionCoord(height - 1) + 1;
+                    }
+                    break;
+                case "isOutsideBuildHeight":
+                    if (argc == 1 && args[0] instanceof BlockPos p) {
+                        return p.getY() < 0 || p.getY() >= height;
+                    }
+                    if (argc == 1 && args[0] instanceof Integer y) {
+                        return y < 0 || y >= height;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            Object[] shifted = args;
+            if (argc > 0) {
+                shifted = args.clone();
+                for (int i = 0; i < argc; i++) {
+                    if (shifted[i] instanceof BlockPos p) {
+                        shifted[i] = new BlockPos(p.getX(), NetherFloorFeatureInventory.worldY(p.getY(), offset), p.getZ());
+                    }
+                }
+                if (name.equals("getNoiseBiome") && argc == 3 && shifted[1] instanceof Integer qy) {
+                    shifted[1] = qy + QuartPos.fromBlock(offset);
+                }
+            }
+            if (isWrite(name) && argc > 0 && shifted[0] instanceof BlockPos target
+                    && !allowed(real, chunk, home, entry, carve, target)) {
+                WRITES_DROPPED.incrementAndGet();
+                return Boolean.FALSE;
+            }
+            Object result;
+            try {
+                result = method.invoke(real, shifted);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+            if (isWrite(name) && Boolean.TRUE.equals(result)) {
+                WRITES_KEPT.incrementAndGet();
+            }
+            // Heightmaps are clamped to the band's top, like the Nether's roof caps them there.
+            if (name.equals("getHeightmapPos") && result instanceof BlockPos p) {
+                return new BlockPos(p.getX(), Math.min(height, NetherFloorFeatureInventory.netherY(p.getY(), offset)), p.getZ());
+            }
+            if (name.equals("getHeight") && argc == 3 && result instanceof Integer y) {
+                return Math.min(height, NetherFloorFeatureInventory.netherY(y, offset));
+            }
+            return result;
+        };
+        return (WorldGenLevel) Proxy.newProxyInstance(
+                WorldGenLevel.class.getClassLoader(), new Class<?>[] {WorldGenLevel.class}, handler);
+    }
+
+    private static boolean isWrite(String name) {
+        return name.equals("setBlock") || name.equals("setBlockAndUpdate") || name.equals("removeBlock")
+                || name.equals("destroyBlock");
+    }
+
+    private static boolean allowed(
+            WorldGenLevel real, ChunkAccess chunk, ChunkPos home, NetherFloorOverlayRegistry.Entry entry,
+            NetherFloorOverlayTerrain.CarveResult carve, BlockPos target) {
+        int cx = SectionPos.blockToSectionCoord(target.getX());
+        int cz = SectionPos.blockToSectionCoord(target.getZ());
+        int distance = Math.max(Math.abs(cx - home.x), Math.abs(cz - home.z));
+        if (distance > 1) {
+            return false;
+        }
+        ChunkAccess destination = chunk;
+        int carveTopFloor;
+        boolean neighbourDone = false;
+        if (distance == 0) {
+            carveTopFloor = carve.carveTops()[(target.getZ() & 15) * 16 + (target.getX() & 15)];
+        } else {
+            destination = real.getChunk(cx, cz, ChunkStatus.EMPTY, false);
+            neighbourDone = destination != null && destination.getPersistedStatus().isOrAfter(ChunkStatus.FEATURES);
+            if (!neighbourDone) {
+                return false;
+            }
+            // The destination's own smoothed carve bound, never the raw seam: between the two the terrain is
+            // original Overworld. A neighbour without the recorded bound refuses the write.
+            int[] destinationTops = destination.hasData(ModAttachments.NETHER_FLOOR_CARVE_TOPS)
+                    ? destination.getData(ModAttachments.NETHER_FLOOR_CARVE_TOPS)
+                    : null;
+            carveTopFloor = NetherFloorFeatureInventory.carveTopAt(destinationTops, target.getX() & 15, target.getZ() & 15);
+        }
+        boolean deepDark = NetherFloorOverlayTerrain.shouldPreserveOriginal(destination.getNoiseBiome(
+                QuartPos.fromBlock(target.getX()), QuartPos.fromBlock(target.getY()), QuartPos.fromBlock(target.getZ())));
+        return NetherFloorFeatureInventory.allowWrite(
+                distance, neighbourDone, target.getY(), carve.firstCarvedY(), carveTopFloor, deepDark);
+    }
+}

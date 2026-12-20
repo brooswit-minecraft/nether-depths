@@ -54,6 +54,7 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.DoubleValue DEPTH;
     public static final ModConfigSpec.BooleanValue EXPOSED_FLUID_UPDATES;
     public static final ModConfigSpec.BooleanValue NATIVE_SURFACE;
+    public static final ModConfigSpec.BooleanValue NATIVE_FEATURES;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -83,6 +84,13 @@ public final class NetherFloorOverlayConfig {
                         + "blackstone, nylium and wart blocks, gravel), following the vanilla Nether surface rules. "
                         + "Only affects chunks generated after the change. Set false for plain netherrack.")
                 .define("netherFloorOverlayNativeSurface", true);
+        NATIVE_FEATURES = builder
+                .comment("When true (default), newly generated chunks get the five Nether biomes' own vanilla features "
+                        + "in the overlay's carved band: fungi, roots, vines and sprouts in the forests, basalt "
+                        + "columns and blobs in basalt deltas, basalt pillars and soul fire in soul sand valleys, "
+                        + "mushrooms, fire, magma and Nether ores. Lava springs and delta lava pools are not part of "
+                        + "this. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayNativeFeatures", true);
         SPEC = builder.build();
     }
 
@@ -156,6 +164,15 @@ public final class NetherFloorOverlayConfig {
     public static boolean nativeSurface() {
         try {
             return NATIVE_SURFACE.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #NATIVE_FEATURES}, or its default when the config is not loaded yet. */
+    public static boolean nativeFeatures() {
+        try {
+            return NATIVE_FEATURES.get();
         } catch (IllegalStateException notLoaded) {
             return true;
         }

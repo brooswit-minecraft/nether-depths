@@ -337,6 +337,13 @@ public final class NetherFloorOverlayTerrain {
     }
 
     /**
+     * Where the finished carve sits in a chunk: its lowest carved Y and, per column
+     * ({@code dz * 16 + dx}), the first Y above the carved range.
+     */
+    public record CarveResult(int firstCarvedY, int[] carveTops) {
+    }
+
+    /**
      * The NEAR-SEAM half of the carve: the thin {@link #SEAM_SCAN_MARGIN}-
      * wide slice immediately below the seam that {@link #applyDeepOverlay}
      * deliberately left untouched -- see this class's own Javadoc for why.
@@ -363,9 +370,9 @@ public final class NetherFloorOverlayTerrain {
      * should see this overlay's real terrain. See {@link #SEAM_SCAN_MARGIN}'s
      * own Javadoc for the full investigation this rests on.
      */
-    public static void applyMarginOverlay(
+    public static CarveResult applyMarginOverlay(
             NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, BiomeSource biomeSource, ChunkAccess chunk) {
-        carve(entry, activeRandomState, biomeSource, chunk, false);
+        return carve(entry, activeRandomState, biomeSource, chunk, false);
     }
 
     /**
@@ -377,7 +384,7 @@ public final class NetherFloorOverlayTerrain {
      * and both blend toward the original terrain near Deep Dark cells and
      * just below the carve top (see {@link NetherFloorBoundarySmoothing}).
      */
-    private static void carve(
+    private static CarveResult carve(
             NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState, BiomeSource biomeSource,
             ChunkAccess chunk, boolean deep) {
         ChunkPos chunkPos = chunk.getPos();
@@ -411,6 +418,7 @@ public final class NetherFloorOverlayTerrain {
         }
         NetherFloorFluidUpdates.scheduleWithinChunk(chunk, carvedAir);
         NetherFloorFluidUpdates.rememberNewEdgeAir(chunk, carvedAir);
+        return new CarveResult(firstCarvedY, carveTops);
     }
 
     /**
