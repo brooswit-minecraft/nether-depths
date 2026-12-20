@@ -52,6 +52,12 @@ Non-MONSTER categories, and positions at/above Y=0, are left untouched.
 
 ## Glowstone
 
+In the Mixin-wired overlay (not this preset), new chunks get vanilla's own `glowstone_extra` and
+`glowstone` from the band feature pass instead, seeded at generation time
+(`overworld-nether-floor-native-features.md`); this handler then only finishes chunks it had
+already marked, and keeps placing in overlay worlds with `netherFloorOverlayNativeFeatures` off.
+The preset below is unchanged.
+
 `NetherFloorGlowstoneHandler` places natural glowstone clusters by
 directly invoking vanilla's own `Feature.GLOWSTONE_BLOB` (a
 `GlowstoneFeature`, the exact feature `minecraft:nether_wastes` decorates

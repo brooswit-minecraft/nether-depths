@@ -41,8 +41,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * feature only places where its own biome is.
  *
  * <p>Which features run is decided by {@link NetherFloorFeatureInventory}: lava springs and
- * delta lava pools are left to the lava work, and quartz and glowstone keep their existing
- * passes.
+ * delta lava pools are left to the lava work, quartz keeps its existing pass, and glowstone
+ * ({@code glowstone_extra}, {@code glowstone}) is placed after the other features of its step in
+ * seed slots of its own, so every other feature lands exactly where it did before glowstone was
+ * added here.
  *
  * <p>Writes are kept to carved blocks: inside the decorated chunk, below its carve top and at or
  * above the floor rows; never in Deep Dark; into a neighbouring chunk only once that neighbour
@@ -116,6 +118,7 @@ public final class NetherFloorBandFeatures {
         boolean lavaOn = NetherFloorOverlayConfig.nativeLava();
         for (int step = 0; step < steps; step++) {
             Set<Holder<PlacedFeature>> features = new LinkedHashSet<>();
+            Set<Holder<PlacedFeature>> glowstone = new LinkedHashSet<>();
             for (Holder<Biome> biome : biomes) {
                 List<HolderSet<PlacedFeature>> perStep = biome.value().getGenerationSettings().features();
                 if (step >= perStep.size()) {
@@ -126,18 +129,31 @@ public final class NetherFloorBandFeatures {
                     if (key != null && NetherFloorFeatureInventory.placedHere(
                             key.location().getNamespace(), key.location().getPath(), lavaOn)) {
                         features.add(feature);
+                    } else if (key != null && NetherFloorFeatureInventory.placedAsGlowstone(
+                            key.location().getNamespace(), key.location().getPath())) {
+                        glowstone.add(feature);
                     }
                 }
             }
             int index = 0;
             for (Holder<PlacedFeature> feature : features) {
-                random.setFeatureSeed(decorationSeed, index++, step);
-                String name = feature.unwrapKey().map(k -> k.location().getPath()).orElse("?");
-                ATTEMPTS.computeIfAbsent(name, n -> new AtomicLong()).incrementAndGet();
-                if (feature.value().placeWithBiomeCheck(band, generator, random, origin)) {
-                    PLACED.computeIfAbsent(name, n -> new AtomicLong()).incrementAndGet();
-                }
+                placeOne(feature, band, generator, random, decorationSeed, index++, step, origin);
             }
+            int glowIndex = NetherFloorFeatureInventory.GLOWSTONE_SEED_SLOT;
+            for (Holder<PlacedFeature> feature : glowstone) {
+                placeOne(feature, band, generator, random, decorationSeed, glowIndex++, step, origin);
+            }
+        }
+    }
+
+    private static void placeOne(
+            Holder<PlacedFeature> feature, WorldGenLevel band, ChunkGenerator generator, WorldgenRandom random,
+            long decorationSeed, int index, int step, BlockPos origin) {
+        random.setFeatureSeed(decorationSeed, index, step);
+        String name = feature.unwrapKey().map(k -> k.location().getPath()).orElse("?");
+        ATTEMPTS.computeIfAbsent(name, n -> new AtomicLong()).incrementAndGet();
+        if (feature.value().placeWithBiomeCheck(band, generator, random, origin)) {
+            PLACED.computeIfAbsent(name, n -> new AtomicLong()).incrementAndGet();
         }
     }
 
