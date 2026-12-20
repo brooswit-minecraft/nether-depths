@@ -19,5 +19,9 @@ bump: minor
   dungeon that fits is still built. Another structure across the stair core or the entrance
   corridor rejects the whole spire, so the route is never cut; one across a side dungeon only
   notches it. Spires already saved keep building as the original solid spire.
+- Features keep out of a spire's blocks while chunks decorate: a geode, lake or tree from the chunk
+  next door no longer carves through a side dungeon's floor after it is built, or leaves a cavity
+  there first that the dungeon took for natural air, so a dungeon that is kept stays connected
+  room to room whichever chunk generates first. Caves the world was carved with stay open.
 - `/netherdepths spire` reports the tower's layout and walks its route on the world's actual
   blocks; `/netherdepths spire candidates` lists the entrance and the side dungeons.
