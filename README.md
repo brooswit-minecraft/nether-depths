@@ -44,16 +44,17 @@ FreeTerraForged's presets, without picking a special World Type. It works
 with any Overworld that uses vanilla's own noise generator. It is **off
 until you turn it on**: `netherFloorOverlayDimensions` is empty by default.
 
-1. Set this line in `netherdepths-overlay-server.toml`:
+1. Set this line in `config/netherdepths-overlay-server.toml`:
 
    ```toml
    netherFloorOverlayDimensions = ["minecraft:overworld"]
    ```
 
-   For a new world, put the file in the game's `defaultconfigs/` folder
-   before you create the world, and NeoForge copies it into the world's
-   `serverconfig/` folder. For a world that already exists, edit the file
-   in that world's own `serverconfig/` folder while the game is closed.
+   The file is in the game instance's `config/` folder (it appears there
+   after the first launch with the mod). Edit it with Minecraft closed,
+   before you create the world. To change only one world instead, put a
+   copy of the file in that world's own `serverconfig/` folder, which
+   overrides `config/` for that world.
    The band is the bottom 64 blocks of the world (`netherFloorOverlayDepth`).
 2. Generate fresh chunks. The overlay only changes chunks generated after
    it is turned on. Chunks that already exist keep what they have. New
