@@ -233,6 +233,26 @@ public final class NetherFloorOverlayPortalFrameCommand {
                 }
             }
         }
+        Structure fortress = overworld.registryAccess().registryOrThrow(Registries.STRUCTURE).get(NetherFloorOverlayFortressStructure.KEY);
+        LongSet references = fortress == null ? null : chunk.getAllReferences().get(fortress);
+        if (references != null) {
+            for (long packed : references) {
+                ChunkPos startPos = new ChunkPos(packed);
+                LevelChunk startChunk = overworld.getChunkSource().getChunkNow(startPos.x, startPos.z);
+                StructureStart fortressStart = startChunk == null ? null : startChunk.getStartForStructure(fortress);
+                if (fortressStart == null || !fortressStart.isValid()) {
+                    continue;
+                }
+                for (StructurePiece piece : fortressStart.getPieces()) {
+                    if (piece instanceof NetherFloorOverlayPortalFramePiece frame && frame.lit()
+                            && piece.getBoundingBox().isInside(p[0], p[1], p[2])) {
+                        NetherFloorOverlayFortressFit.Box box = frame.layout().frameBox();
+                        return "it is an overlay fortress's generated lit portal at x " + box.minX() + ".." + box.maxX() + ", y "
+                                + box.minY() + ".." + box.maxY() + ", z " + box.minZ() + ".." + box.maxZ();
+                    }
+                }
+            }
+        }
         return "it is not a generated lit portal (a built, carved or fixture portal: normal linking)";
     }
 
@@ -280,7 +300,7 @@ public final class NetherFloorOverlayPortalFrameCommand {
                 for (StructurePiece piece : start.getPieces()) {
                     if (piece instanceof NetherFloorOverlayPortalFramePiece frame) {
                         reported++;
-                        report(level, entry, startChunk, frame, lines);
+                        report(level, entry, frame, lines);
                     }
                 }
             }
@@ -289,6 +309,7 @@ public final class NetherFloorOverlayPortalFrameCommand {
             }
             lines.add("  Start attempts since the server started: " + NetherFloorOverlayPortalFrameStructure.startCounts(lit) + ".");
         }
+        reported += fortressFrames(level, entry, origin, radius, lines);
         lines.add("A frame placed with /netherdepths portalframe place is not a structure start, so it is not listed here.");
         for (String line : lines) {
             LOGGER.info("[Nether Depths] {}", line);
@@ -298,11 +319,67 @@ public final class NetherFloorOverlayPortalFrameCommand {
         return reported;
     }
 
-    private static void report(ServerLevel level, NetherFloorOverlayRegistry.Entry entry, LevelChunk chunk,
+    /** Lists every overlay fortress frame whose fortress start chunk is loaded within the radius; returns how many. */
+    private static int fortressFrames(ServerLevel level, NetherFloorOverlayRegistry.Entry entry, BlockPos origin, int radius,
+            List<String> lines) {
+        lines.add("Overlay fortress portal frames: "
+                + (entry == null ? "none here (the overlay is not active in this dimension)."
+                        : !NetherFloorOverlayConfig.fortress() ? "none (overlay fortresses are turned off by netherFloorOverlayFortress)."
+                                : NetherFloorOverlayConfig.fortressPortal()
+                                        ? "every overlay fortress generated with netherFloorOverlayFortressPortal on has one."
+                                        : "turned off by netherFloorOverlayFortressPortal."));
+        Structure fortress = level.registryAccess().registryOrThrow(Registries.STRUCTURE).get(NetherFloorOverlayFortressStructure.KEY);
+        if (fortress == null) {
+            return 0;
+        }
+        LongSet startChunks = new LongOpenHashSet();
+        for (int cx = (origin.getX() >> 4) - radius; cx <= (origin.getX() >> 4) + radius; cx++) {
+            for (int cz = (origin.getZ() >> 4) - radius; cz <= (origin.getZ() >> 4) + radius; cz++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                LongSet references = chunk == null ? null : chunk.getAllReferences().get(fortress);
+                if (references != null) {
+                    startChunks.addAll(references);
+                }
+            }
+        }
+        int reported = 0;
+        for (long packed : startChunks) {
+            ChunkPos startPos = new ChunkPos(packed);
+            LevelChunk startChunk = level.getChunkSource().getChunkNow(startPos.x, startPos.z);
+            StructureStart start = startChunk == null ? null : startChunk.getStartForStructure(fortress);
+            if (start == null || !start.isValid()) {
+                lines.add("  Fortress at chunk " + startPos + ": start chunk not loaded; stand nearer to check its frame.");
+                continue;
+            }
+            int frames = 0;
+            for (StructurePiece piece : start.getPieces()) {
+                if (piece instanceof NetherFloorOverlayPortalFramePiece frame) {
+                    frames++;
+                    reported++;
+                    report(level, entry, frame, lines);
+                }
+            }
+            if (frames == 0) {
+                lines.add("  Fortress at chunk " + startPos + ": no portal frame (generated before fortress frames, or with "
+                        + "netherFloorOverlayFortressPortal off).");
+            }
+        }
+        lines.add("  Fortress start attempts since the server started: " + NetherFloorOverlayFortressStructure.startCounts() + ".");
+        return reported;
+    }
+
+    /**
+     * The frame's blocks, pocket, Y limit, band fit, Deep Dark and (lit) portal registration, read from loaded chunks
+     * only. Shared with {@code /netherdepths fortress} for an overlay fortress's frame.
+     */
+    static void report(ServerLevel level, NetherFloorOverlayRegistry.Entry entry,
             NetherFloorOverlayPortalFramePiece frame, List<String> lines) {
         NetherFloorOverlayPortalFrameFit.Layout layout = frame.layout();
         NetherFloorOverlayFortressFit.Box box = layout.frameBox();
-        lines.add("  " + (frame.lit() ? "Lit portal" : "Unlit frame") + " at x " + box.minX() + ".." + box.maxX()
+        String where = frame.fortressKind() == null ? ""
+                : frame.fortressKind() == NetherFloorOverlayFortressPortal.Kind.LANDING ? " (fortress frame, landing outside the fortress)"
+                        : " (fortress frame, alcove off the start crossing's walkway)";
+        lines.add("  " + (frame.lit() ? "Lit portal" : "Unlit frame") + where + " at x " + box.minX() + ".." + box.maxX()
                 + ", y " + box.minY() + ".." + box.maxY() + ", z " + box.minZ() + ".." + box.maxZ()
                 + ", along " + (layout.alongX() ? "X" : "Z") + "; stand at " + layout.standX() + " " + layout.standY()
                 + " " + layout.standZ() + ".");
@@ -315,6 +392,7 @@ public final class NetherFloorOverlayPortalFrameCommand {
         int floorSolid = 0;
         int floorCells = 0;
         int fluid = 0;
+        int notLoaded = 0;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         int side = NetherFloorOverlayPortalFrameFit.POCKET_SIDE + NetherFloorOverlayPortalFrameFit.SHELL;
         int depth = NetherFloorOverlayPortalFrameFit.POCKET_DEPTH + NetherFloorOverlayPortalFrameFit.SHELL;
@@ -322,7 +400,13 @@ public final class NetherFloorOverlayPortalFrameCommand {
             for (int w = -depth; w <= depth; w++) {
                 for (int v = -NetherFloorOverlayPortalFrameFit.WRITE_BELOW; v <= NetherFloorOverlayPortalFrameFit.WRITE_TOP; v++) {
                     NetherFloorOverlayPortalFrameFit.Part part = NetherFloorOverlayPortalFrameFit.partAt(u, v, w);
-                    BlockState state = chunk.getBlockState(pos.set(layout.worldX(u, w), layout.worldY(v), layout.worldZ(u, w)));
+                    pos.set(layout.worldX(u, w), layout.worldY(v), layout.worldZ(u, w));
+                    LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+                    if (chunk == null) {
+                        notLoaded++;
+                        continue;
+                    }
+                    BlockState state = chunk.getBlockState(pos);
                     if (!state.getFluidState().isEmpty() && part != NetherFloorOverlayPortalFrameFit.Part.OUTSIDE) {
                         fluid++;
                     }
@@ -368,7 +452,8 @@ public final class NetherFloorOverlayPortalFrameCommand {
                         : ", interior air " + interiorAir + "/" + NetherFloorOverlayPortalFrameFit.PORTAL_BLOCKS
                                 + (portal > 0 ? " (" + portal + " portal blocks: it has been lit)" : ""))
                 + ". Pocket: clear " + pocketAir + "/" + pocketCells + ", solid floor " + floorSolid + "/" + floorCells
-                + ", fluid in pocket and shell " + fluid + ".");
+                + ", fluid in pocket and shell " + fluid
+                + (notLoaded > 0 ? "; " + notLoaded + " blocks in chunks not loaded, not checked" : "") + ".");
         int top = layout.writeBox().maxY();
         String fit = "    Highest write y " + top + " (" + (top < NetherFloorOverlayPortalFrameFit.PORTAL_LIMIT_Y ? "below" : "NOT below")
                 + " the Y " + NetherFloorOverlayPortalFrameFit.PORTAL_LIMIT_Y + " portal limit)";
@@ -380,10 +465,14 @@ public final class NetherFloorOverlayPortalFrameCommand {
                     (x, z) -> NetherFloorOverworldPreset.seamHeight(randomState, x, z, entry.bounds()));
             BiomeSource biomeSource = level.getChunkSource().getGenerator().getBiomeSource();
             Climate.Sampler sampler = randomState.sampler();
-            boolean inside = NetherFloorOverlayStructureFit.everyInsideUnblended(boxes, tops, firstCarvedY);
+            boolean alcove = frame.fortressKind() == NetherFloorOverlayFortressPortal.Kind.ALCOVE;
+            boolean inside = alcove ? boxes.get(0).minY() >= firstCarvedY
+                    : NetherFloorOverlayStructureFit.everyInsideUnblended(boxes, tops, firstCarvedY);
             boolean clear = NetherFloorOverlayFortressFit.avoidsDeepDark(boxes, firstCarvedY, NetherFloorBoundarySmoothing.DEEP_DARK_BLUR_CELLS,
                     (qx, qy, qz) -> NetherFloorOverlayBiomes.isDeepDark(biomeSource.getNoiseBiome(qx, qy, qz, sampler)));
-            fit += "; " + (inside ? "inside" : "NOT inside") + " the band's unblended rows; "
+            fit += "; " + (inside ? "inside" : "NOT inside") + (alcove
+                    ? " the band (in the start crossing, which the fortress fit keeps in the carved band); "
+                    : " the band's unblended rows; ")
                     + (clear ? "clear of" : "NOT clear of") + " Deep Dark";
         }
         lines.add(fit + ".");
