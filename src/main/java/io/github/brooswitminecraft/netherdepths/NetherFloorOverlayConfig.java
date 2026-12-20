@@ -141,8 +141,8 @@ public final class NetherFloorOverlayConfig {
                 .define("netherFloorOverlayLitPortal", true);
         BIOME_TERRAIN = builder
                 .comment("On by default. When true, each of the five Nether biomes in the overlay band gets its own "
-                        + "terrain shape (Nether wastes rugged with pillars, crimson and warped forests tall over rolling "
-                        + "floors, soul sand valleys low, flat and open), blended smoothly between biomes; basalt deltas "
+                        + "terrain shape (Nether wastes raised and rugged with pillars, crimson forests on rolling hills, "
+                        + "warped forests under a lower domed ceiling, soul sand valleys flat and open), blended smoothly between biomes; basalt deltas "
                         + "keep the band's earlier shape exactly. Set false to give every biome the earlier shape, e.g. "
                         + "so that new chunks of a world made before this change match its old ones. "
                         + "Never in the real Nether. Only affects chunks generated after the change.")

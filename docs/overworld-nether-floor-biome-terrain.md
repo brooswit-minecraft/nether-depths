@@ -6,13 +6,13 @@ and called solid above 0.390625. Only the surface blocks, features and mobs told
 apart. Now each of the five Nether biomes has its own height and shape profile, blended
 smoothly where biomes meet. Basalt Deltas keeps the old shape exactly and is the reference.
 
-| Biome | Shape | floorBias | roll | stretch | pillar | rough |
-| --- | --- | --- | --- | --- | --- | --- |
-| Basalt Deltas | the band's earlier shape, unchanged: a flat floor about 7 blocks up, open above | 0 | 0 | 0 | 0 | 0 |
-| Nether Wastes | rugged and varied: uneven floors with pockets, ledges and overhangs, many floor-to-ceiling pillars, layered where the band is deep | +0.03 | 0.06 | +0.40 | 0.95 | 0.22 |
-| Crimson Forest | strongly rolling floors, hills and hollows of several blocks, taller caverns where the band is deep | 0 | 0.10 | -0.20 | 0 | 0.05 |
-| Warped Forest | lower, gently rolling floors under the tallest, most open forest room | -0.02 | 0.05 | -0.35 | 0 | 0.02 |
-| Soul Sand Valley | the lowest, flattest, widest floors and the most open space | -0.05 | 0 | -0.45 | 0 | 0 |
+| Biome | Shape | floorBias | roll | stretch | pillar | rough | roof |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Basalt Deltas | the band's earlier shape, unchanged: a flat floor about 7 blocks up, open above | 0 | 0 | 0 | 0 | 0 | 0 |
+| Nether Wastes | rugged and raised: uneven floors with pockets, ledges and overhangs, floor-to-ceiling pillars, layered where the band is deep | +0.03 | 0.06 | +0.40 | 0.95 | 0.22 | 0 |
+| Crimson Forest | rolling hills: the floor rises and falls by several blocks over tens of blocks | +0.02 | 0.28 | 0 | 0 | 0.03 | 0 |
+| Warped Forest | a forest cavern: a level floor under a lower, domed ceiling (about 23 to 30 blocks up) with room for the fungi | 0 | 0.04 | 0 | 0 | 0.02 | 0.7 |
+| Soul Sand Valley | a wide valley: the flattest floor and the most open space | -0.01 | 0 | -0.45 | 0 | 0 | 0 |
 
 Any other biome a data pack adds to the Nether parameter list uses the reference shape.
 
@@ -31,11 +31,11 @@ where the Nether's floor ramp crosses the threshold, about 7 blocks above the ba
 mostly open space above it up to the seam's taper. The parameters work with that:
 
 - **floorBias**: added to the density everywhere. Near the floor ramp this moves the floor,
-  about 2.3 blocks up per +0.05; negative values lower it towards the five preserved bottom rows
+  roughly 3 blocks up per +0.05; negative values lower it towards the five preserved bottom rows
   (it cannot go below them). Higher up the density is far below the threshold, so the space
   above stays open.
 - **roll**: amplitude of a slow seeded 2D noise (wavelength about 64 blocks) added like
-  `floorBias`, which makes rolling floors: 0.10 gives hills and hollows of roughly +-4 blocks.
+  `floorBias`, which makes rolling floors.
 - **stretch**: above band-relative height 24 (the top of the floor ramp) the sample height
   grows by `1 + stretch` per block. Below 0 the Nether's caverns are taller and more open;
   above 0 they are compressed and more layered. This only shows where the seam is high enough
@@ -44,6 +44,12 @@ mostly open space above it up to the seam's taper. The parameters work with that
   makes solid columns from the floor to the carve top.
 - **rough**: amplitude of a seeded 3D noise (wavelength about 16 blocks) added to the density,
   which makes rugged floors with pockets, ledges and overhangs, and a few blobs above them.
+- **roof**: added above a ceiling line that starts 24 blocks up, raised or lowered by up to 6
+  blocks with the roll noise and ramping in over 12 blocks, which closes the space into a
+  domed cavern ceiling. Only shows where the seam is above that line.
+
+The floor cannot go below the five preserved bottom rows, so the valley profile keeps its floor
+at the reference height and differs by being flat and open instead of lower.
 
 ## Blending and determinism
 
@@ -89,8 +95,9 @@ density bits as the old formula at every height, that every block of every Basal
 in a mixed five-biome layout is the reference, that neighbouring chunks (and a wider, differently
 aligned field) give identical parameters where they overlap, that no two neighbouring columns in
 a 384 by 384 area (every chunk border included) differ by more than 1.5 blocks of band-top
-sample height, 0.005 of bias or 0.01 of roughness, and that each other biome really changes the
-density.
+sample height, 0.005 of bias, 0.01 of roughness or 0.04 of roof, that the Warped Forest roof
+closes between 26 and 36 blocks up on a reference-like floor ramp while the open profiles stay
+open, and that each other biome really changes the density.
 
 On a disposable world (never an existing save), compare the floor and headroom of the five
 biomes in the band with the setting on and off at the same coordinates.
