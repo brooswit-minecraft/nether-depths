@@ -19,7 +19,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        bandOres: [false, true]
+        include:
+          - run: off
+            bandOres: false
+          - run: on
+            bandOres: true
+          - run: off-repeat
+            bandOres: false
     steps:
       - uses: actions/checkout@v4
 
@@ -89,24 +95,36 @@ jobs:
           { echo "## QA band ores, bandOres=${{ matrix.bandOres }}"; echo; echo "commit: $GITHUB_SHA"; echo; echo '```';
             grep -E 'NDQA|Exception|Caused by|tests? (passed|failed)|GameTest' "$LOG" | sed -E 's/^\[[^]]*\] //' | head -200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           grep -E 'Exception|Caused by|failed' "$LOG" | sed -E 's/^\[[^]]*\] //' | head -4 | sed -E 's/^/::warning title=log::/'
-          grep -E 'NDQA (setup|ex|guard|hash|stop)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -6 | sed -E "s/^/::notice title=NDQA ${{ matrix.bandOres }}::/"
+          grep -E 'NDQA (setup|ex|guard|hash|stop)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -6 | sed -E "s/^/::notice title=NDQA ${{ matrix.run }}::/"
 
       - name: Report ores by biome
         if: always()
         run: |
           LOG=run/logs/latest.log; [ -f "$LOG" ] || exit 0
-          grep -E 'NDQA ores' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA ${{ matrix.bandOres }}::/"
+          grep -E 'NDQA ores' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA ${{ matrix.run }}::/"
 
       - name: Report native ores and counters
         if: always()
         run: |
           LOG=run/logs/latest.log; [ -f "$LOG" ] || exit 0
-          grep -E 'NDQA (native|counters|route)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA ${{ matrix.bandOres }}::/"
+          grep -E 'NDQA (native)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA ${{ matrix.run }}::/"
+
+      - name: Report counters, route and chunk hashes
+        if: always()
+        run: |
+          LOG=run/logs/latest.log; [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA (counters|route|chunkhash)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA ${{ matrix.run }}::/"
+
+      - name: Report band composition
+        if: always()
+        run: |
+          LOG=run/logs/latest.log; [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA comp' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA ${{ matrix.run }}::/"
 
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-band-ores-logs-${{ matrix.bandOres }}
+          name: qa-band-ores-logs-${{ matrix.run }}
           path: run/logs/
           if-no-files-found: warn

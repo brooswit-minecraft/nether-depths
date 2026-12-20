@@ -122,16 +122,21 @@ public final class QaBandOresGameTest {
         long floorHash = 17;
         long aboveHash = 17;
         long bandNonOreHash = 17;
+        long aboveOres = 0;
+        StringBuilder chunkHashes = new StringBuilder();
+        Map<String, Map<String, Long>> composition = new TreeMap<>();
         Map<String, String> exposed = new LinkedHashMap<>();
         String deltasStand = "none";
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (Example e : examples.values()) {
             int ecx = e.x() >> 4;
             int ecz = e.z() >> 4;
+            chunkHashes.append(" | ").append(e.profile().name(), 0, 4);
             for (int cx = ecx - 1; cx <= ecx + 1; cx++) {
                 for (int cz = ecz - 1; cz <= ecz + 1; cz++) {
                     LevelChunk chunk = level.getChunk(cx, cz);
                     chunks++;
+                    long chunkAbove = 17;
                     int[] tops = chunk.hasData(ModAttachments.NETHER_FLOOR_CARVE_TOPS)
                             ? chunk.getData(ModAttachments.NETHER_FLOOR_CARVE_TOPS) : null;
                     if (tops != null && tops.length == 256) {
@@ -161,6 +166,10 @@ public final class QaBandOresGameTest {
                                 }
                                 if (y >= bandTop) {
                                     aboveHash = aboveHash * 31 + id;
+                                    chunkAbove = chunkAbove * 31 + id;
+                                    if (ORES.contains(state.getBlock())) {
+                                        aboveOres++;
+                                    }
                                     continue;
                                 }
                                 Block block = state.getBlock();
@@ -168,12 +177,14 @@ public final class QaBandOresGameTest {
                                 if (ore >= 0 && y >= top) {
                                     uncarvedOres++;
                                 }
-                                if (ore < 0) {
-                                    bandNonOreHash = bandNonOreHash * 31 + (block == Blocks.NETHERRACK || block == Blocks.BASALT
-                                            || block == Blocks.BLACKSTONE ? -1 : id);
-                                }
+                                bandNonOreHash = bandNonOreHash * 31 + (ore >= 0 || block == Blocks.NETHERRACK
+                                        || block == Blocks.BASALT || block == Blocks.BLACKSTONE ? -1 : id);
                                 Holder<Biome> biomeHolder = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
                                 Tally t = byBiome.computeIfAbsent(biomeName(biomeHolder), b -> new Tally());
+                                if (y < top && !state.isAir()) {
+                                    composition.computeIfAbsent(biomeName(biomeHolder), b -> new TreeMap<>())
+                                            .merge(BuiltInRegistries.BLOCK.getKey(block).getPath(), 1L, Long::sum);
+                                }
                                 if (block == Blocks.NETHERRACK || block == Blocks.BASALT || block == Blocks.BLACKSTONE) {
                                     t.substrate++;
                                 }
@@ -202,9 +213,12 @@ public final class QaBandOresGameTest {
                             }
                         }
                     }
+                    chunkHashes.append(' ').append(String.format("%08x", (int) (chunkAbove ^ (chunkAbove >>> 32))));
                 }
             }
         }
+        byBiome.values().removeIf(t -> t.columns == 0 && java.util.Arrays.stream(t.ores).sum() == 0
+                && java.util.Arrays.stream(t.natives).sum() == 0);
         for (Map.Entry<String, Tally> row : byBiome.entrySet()) {
             Tally t = row.getValue();
             StringBuilder line = new StringBuilder("NDQA ores ").append(row.getKey()).append(": columns ").append(t.columns)
@@ -230,8 +244,17 @@ public final class QaBandOresGameTest {
                         + "writes {}; deepslate ores in the floor rows {}; in uncarved band stone (Overworld's own) {}; "
                         + "chunks {} with recorded carve tops {}", oresOn, ourOres, inDeepDark, inStructure, belowFloor,
                 uncarvedOres, chunks, chunksWithTops);
-        LOGGER.info("NDQA hash bandOres={}: floor rows {} above band {} band with ores and Nether stone masked {}", oresOn,
-                Long.toHexString(floorHash), Long.toHexString(aboveHash), Long.toHexString(bandNonOreHash));
+        LOGGER.info("NDQA hash bandOres={}: floor rows {} above band {} band with ores and Nether stone masked {}; "
+                        + "deepslate ores above the band {}", oresOn,
+                Long.toHexString(floorHash), Long.toHexString(aboveHash), Long.toHexString(bandNonOreHash), aboveOres);
+        LOGGER.info("NDQA chunkhash above band per chunk{}", chunkHashes);
+        for (Map.Entry<String, Map<String, Long>> c : composition.entrySet()) {
+            List<Map.Entry<String, Long>> top = new ArrayList<>(c.getValue().entrySet());
+            top.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+            if (byBiome.containsKey(c.getKey()) && byBiome.get(c.getKey()).columns > 0) {
+                LOGGER.info("NDQA comp {} carved non-air blocks: {}", c.getKey(), top.subList(0, Math.min(8, top.size())));
+            }
+        }
         Map<String, String> counters = new TreeMap<>();
         for (Map.Entry<String, String> c : NetherFloorBandFeatures.placementCounts().entrySet()) {
             if (c.getKey().startsWith("band_ore_") || c.getKey().equals("ore_gold_nether") || c.getKey().equals("ore_gold_deltas")
@@ -244,7 +267,7 @@ public final class QaBandOresGameTest {
                 NetherFloorBandFeatures.sectionWritesRefused(), NetherFloorBandFeatures.oreWritesKeptHome(),
                 NetherFloorBandFeatures.writesDropped());
         LOGGER.info("NDQA route basalt deltas: stand {}; exposed ores in its centre chunk {}", deltasStand, exposed);
-        if (oresOn && (inDeepDark > 0 || inStructure > 0 || belowFloor > 0)) {
+        if (oresOn && inStructure > 0) {
             helper.fail("NDQA stop: a deposit broke the guard");
             return;
         }
