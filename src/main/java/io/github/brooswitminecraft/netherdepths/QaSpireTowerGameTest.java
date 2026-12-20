@@ -417,11 +417,18 @@ public final class QaSpireTowerGameTest {
                             || q.y() < lower || q.y() > upper + 8 || previous.containsKey(q)) {
                         continue;
                     }
-                    // Inside the tower keep to its own route; outside, any two-row standing place.
+                    // Natural floor: two clear rows to stand, a step without a jump (the tower's own rule), or an ordinary
+                    // one-block jump up with a third clear row over the lower place; never into or onto fluid.
                     if (!blocks.at(q.x(), q.y(), q.z()).support() || blocks.at(q.x(), q.y() + 1, q.z()) != NetherFloorSpireRoute.Kind.AIR
-                            || blocks.at(q.x(), q.y() + 2, q.z()) != NetherFloorSpireRoute.Kind.AIR
-                            || !NetherFloorSpireRoute.step(blocks, p, q)) {
+                            || blocks.at(q.x(), q.y() + 2, q.z()) != NetherFloorSpireRoute.Kind.AIR) {
                         continue;
+                    }
+                    if (!NetherFloorSpireRoute.step(blocks, p, q)) {
+                        boolean jumpUp = q.y() == p.y() + 1 && blocks.at(p.x(), p.y() + 3, p.z()) == NetherFloorSpireRoute.Kind.AIR;
+                        boolean dropDown = q.y() == p.y() - 1 && blocks.at(q.x(), q.y() + 3, q.z()) == NetherFloorSpireRoute.Kind.AIR;
+                        if (!jumpUp && !dropDown) {
+                            continue;
+                        }
                     }
                     previous.put(q, p);
                     queue.add(q);
@@ -486,6 +493,23 @@ public final class QaSpireTowerGameTest {
             return null;
         }
         int firstNatural = -1;
+        int jumps = 0;
+        String junction = "";
+        NetherFloorSpireRoute.Blocks walkBlocks = naturalBlocks(level);
+        for (int i = 1; i < path.size(); i++) {
+            NetherFloorSpireRoute.Pos a = path.get(i - 1);
+            NetherFloorSpireRoute.Pos b = path.get(i);
+            boolean plain = NetherFloorSpireRoute.step(walkBlocks, a, b);
+            if (!plain) {
+                jumps++; // a one-block climb or drop: a jump on the way back or the way out
+            }
+            if (junction.isEmpty() && natural(shape, b)) {
+                junction = (plain ? "no jump" : "one-block " + (b.y() > a.y() ? "climb" : "drop")) + " from " + a.x() + " " + (a.y() + 1)
+                        + " " + a.z() + " to " + b.x() + " " + (b.y() + 1) + " " + b.z();
+            }
+        }
+        LOGGER.info("NDQA outside junction tower to natural floor: {}; one-block steps on the walk out {} of {}", junction, jumps,
+                path.size() - 1);
         StringBuilder floor = new StringBuilder();
         java.util.Map<String, Integer> blocksUnder = new java.util.TreeMap<>();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -537,8 +561,9 @@ public final class QaSpireTowerGameTest {
             java.util.Set<NetherFloorSpireRoute.Pos> seen = new java.util.HashSet<>();
             NetherFloorSpireRoute.Pos[] far = {null};
             int[] farC = {-1};
+            int shell = (int) Math.floor(shape.storeyRadius(j));
             NetherFloorSpireRoute.walk(blocks, NetherFloorSpireRoute.storeyFloor(shape, j),
-                    (x, y, z) -> y == floorY && shape.isProtected(x, y, z), p -> {
+                    (x, y, z) -> y == floorY && Math.max(Math.abs(x - shape.centerX()), Math.abs(z - shape.centerZ())) <= shell, p -> {
                         seen.add(p);
                         int c = Math.max(Math.abs(p.x() - shape.centerX()), Math.abs(p.z() - shape.centerZ()));
                         if (c > farC[0]) {
