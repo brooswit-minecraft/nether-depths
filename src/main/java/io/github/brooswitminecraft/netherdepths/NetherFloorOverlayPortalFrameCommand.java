@@ -15,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
+import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -181,6 +182,7 @@ public final class NetherFloorOverlayPortalFrameCommand {
         for (BlockPos pos : overworld.getPoiManager()
                 .getInSquare(type -> type.is(PoiTypes.NETHER_PORTAL), target, NetherReturnPortalPick.SEARCH_RADIUS,
                         PoiManager.Occupancy.ANY)
+                .map(PoiRecord::getPos)
                 .toList()) {
             if (!overworld.getWorldBorder().isWithinBounds(pos)) {
                 continue;
