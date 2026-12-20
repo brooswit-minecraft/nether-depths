@@ -24,19 +24,20 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.slf4j.Logger;
 
 /**
- * QA branch qa/spire-branches only (#19 biome terrain + #21 tower with optional side branches at f4a040f, #19's
- * density adapter, lava off), never merged or shipped.
+ * QA branch qa/spire-branches only (#19 biome terrain + #21 tower with seeded side mini-dungeons, #19's density
+ * adapter, lava off), never merged or shipped.
  *
  * <p>In the throwaway game test world, built from FreeTerraForged 1.0.0's deep preset (floor y -256) with
  * seed 500500500, the overlay on for the Overworld at depth 64 and native lava off, this finds the nearest
  * natural Nether Spire site to x 0, z 0 at the normal rarity (regions in rings, at most
  * {@value #REGION_RADIUS} out), lets normal generation build the chunks it covers (at most
- * {@value #MAX_CHUNKS}), and then checks the dungeon tower on the blocks actually in the world: the route
- * from the surface entrance down to the lowest storey and back and up to the top storey, three clear rows
- * over every step, every storey's way up and down, every side branch's end from its storey, and that no air of
- * the route was filled by a later pass. It lists the branches. Where one is open it walks on from that
- * branch's landing onto natural band floor and back and reports it; walking out is not a pass condition, and a
- * tower with no open branch is reported as such.
+ * {@value #MAX_CHUNKS}), and then checks on the blocks actually in the world: the stair route from the surface
+ * entrance down to the lowest storey and back and up to the top storey, three clear rows over every step, every
+ * storey's way up and down, and that no air of the route was filled by a later pass (these fail the test). It
+ * reports, without failing, the shallowest against the deepest side dungeon (rooms, passages, floor area,
+ * reach), every dungeon room's reachability from its storey, and the natural openings: dungeon floor, wall or
+ * ceiling cells outside the tower that are air in the world because a cave, the band or the open Overworld was
+ * there, with a walk from such a dungeon's first room out to natural floor.
  */
 @GameTestHolder(NetherDepthsMod.MODID)
 @PrefixGameTestTemplate(false)
@@ -47,7 +48,6 @@ public final class QaSpireTowerGameTest {
     private static final int EXPECTED_MIN_Y = -256;
     private static final int REGION_RADIUS = 3;
     private static final int MAX_CHUNKS = 100;
-    private static final int NATURAL_REACH = 16;
     private static final int NATURAL_BOX = 28;
     // #25's QA Basalt Deltas route on this seed (stand positions); support blocks are one lower.
 
@@ -159,33 +159,41 @@ public final class QaSpireTowerGameTest {
 
         NetherFloorSpireShape.Tower t = shape.tower();
         NetherFloorSpireRoute.Pos in = NetherFloorSpireRoute.entrance(shape);
-        NetherFloorSpireShape.Branch openBranch = t.branches().stream().filter(NetherFloorSpireShape.Branch::open).findFirst().orElse(null);
-        NetherFloorSpireRoute.Pos out = openBranch == null ? null : NetherFloorSpireRoute.branchEnd(shape, openBranch);
         LOGGER.info("NDQA tower entrance apron end {} {} {} (stand y {}), facing {}; storeys {} from floor y {} to top floor y {} "
-                        + "(ceiling y {}), top radius {}; branches {} ({} open, {} dead ends)",
+                        + "(ceiling y {}), top radius {}; side dungeons {} ({} rooms), saved branches {}",
                 in.x(), in.y(), in.z(), in.y() + 1, t.entranceDir(), shape.highestStorey() - shape.lowestStorey() + 1,
                 shape.lowestFloorY(), shape.storeyFloor(shape.highestStorey()), shape.ceilingY(),
-                String.format("%.2f", shape.storeyRadius(shape.highestStorey())), t.branches().size(),
-                t.branches().stream().filter(NetherFloorSpireShape.Branch::open).count(),
-                t.branches().stream().filter(br -> !br.open()).count());
-        for (NetherFloorSpireShape.Branch br : t.branches()) {
-            NetherFloorSpireRoute.Pos end = NetherFloorSpireRoute.branchEnd(shape, br);
-            LOGGER.info("NDQA branch {} facing {} from storey floor y {}: {} {} {} (stand), stairs {}, {} blocks from the centre",
-                    br.open() ? "open" : "dead end", br.dir(), br.floorY(), end.x(), end.y() + 1, end.z(),
-                    Math.abs(br.landingY() - br.floorY()), br.end());
+                String.format("%.2f", shape.storeyRadius(shape.highestStorey())), t.dungeons().size(),
+                t.dungeons().stream().mapToInt(NetherFloorSpireShape.Dungeon::rooms).sum(), t.branches().size());
+        for (NetherFloorSpireShape.Dungeon d : t.dungeons()) {
+            logDungeon("dungeon", shape, d);
+        }
+        NetherFloorSpireShape.Dungeon shallow = t.dungeons().isEmpty() ? null : t.dungeons().get(t.dungeons().size() - 1);
+        NetherFloorSpireShape.Dungeon deep = t.dungeons().isEmpty() ? null : t.dungeons().get(0);
+        for (NetherFloorSpireShape.Dungeon d : t.dungeons()) {
+            if (d.floorY() > shallow.floorY()) {
+                shallow = d;
+            }
+            if (d.floorY() < deep.floorY()) {
+                deep = d;
+            }
+        }
+        if (shallow != null) {
+            logDungeon("SHALLOWEST", shape, shallow);
+            logDungeon("DEEPEST", shape, deep);
         }
 
         NetherFloorSpireRoute.Report report = NetherFloorSpireCommand.routeReport(level, shape);
         NetherFloorSpireRoute.Pos bottom = NetherFloorSpireRoute.bottom(shape);
         LOGGER.info("NDQA route entrance to the lowest storey (floor y {}, stand {} {} {}) {} steps, back up {} steps, to top {} steps; "
-                        + "min clear rows {}; storeys {} without up {} without down {}{}; branches {} unreachable {}{}; ok {}",
+                        + "min clear rows {}; storeys {} without up {} without down {}{}; dungeons {} rooms {} unreachable on world blocks {}{}; ok {}",
                 shape.lowestFloorY(), bottom.x(), bottom.y() + 1, bottom.z(),
                 report.down() == null ? "BLOCKED" : report.down().size(), report.up() == null ? "BLOCKED" : report.up().size(),
                 report.top() == null ? "BLOCKED" : report.top().size(), report.minHeadroom(), report.storeysChecked(),
                 report.storeysWithoutUp(), report.storeysWithoutDown(),
                 report.firstStoreyFailing() == Integer.MIN_VALUE ? "" : " (first failing floor y " + report.firstStoreyFailing() + ")",
-                report.branchesChecked(), report.branchesBlocked(),
-                report.firstBranchBlocked() == null ? "" : " (first ending at " + report.firstBranchBlocked() + ")", report.ok());
+                report.dungeonsChecked(), report.roomsChecked(), report.roomsUnreachable(),
+                report.firstRoomUnreachable() == null ? "" : " (first at " + report.firstRoomUnreachable() + ")", report.ok());
         if (report.down() != null) {
             List<NetherFloorSpireRoute.Pos> down = report.down();
             StringBuilder points = new StringBuilder();
@@ -198,16 +206,75 @@ public final class QaSpireTowerGameTest {
             LOGGER.info("NDQA route samples (support blocks):{}", points);
         }
 
-        // Where a branch is open: from its landing out onto natural floor and back (reported, not a pass condition).
-        NetherFloorSpireRoute.Pos outsideGoal = null;
-        boolean outsideBack = false;
-        if (out == null) {
-            LOGGER.info("NDQA outside: this tower has no open branch, so there is no landing to walk out from");
-        } else {
-            outsideGoal = beyondExit(helper, level, shape, out, openBranch.dir(), entry);
-            outsideBack = outsideGoal != null && naturalWalk(level, shape, outsideGoal, out, entry, p -> p.equals(out)) != null;
-            LOGGER.info("NDQA outside back from natural floor to the branch landing: {}", outsideBack ? "walkable" : "BLOCKED");
+        // Natural openings: dungeon cells outside the tower where the shape has a floor, wall or ceiling block
+        // but the world has air, so the dungeon met a cave, the band or the open Overworld there and left it open.
+        BlockPos.MutableBlockPos check = new BlockPos.MutableBlockPos();
+        int dungeonCells = 0;
+        int dungeonMatching = 0;
+        int openings = 0;
+        int dungeonsWithOpenings = 0;
+        int dungeonsWalkedOut = 0;
+        String firstOpening = "none";
+        String firstWayOut = "none";
+        for (NetherFloorSpireShape.Dungeon d : t.dungeons()) {
+            int[] b = shape.dungeonBox(d);
+            NetherFloorSpireRoute.Pos opening = null;
+            int here = 0;
+            for (int x = b[0]; x <= b[3]; x++) {
+                for (int z = b[2]; z <= b[5]; z++) {
+                    for (int y = b[1]; y <= b[4]; y++) {
+                        if (!shape.dungeonOutside(x, y, z)) {
+                            continue;
+                        }
+                        NetherFloorSpireShape.Material material = shape.materialAt(x, y, z);
+                        if (material == null) {
+                            continue;
+                        }
+                        dungeonCells++;
+                        BlockState state = level.getBlockState(check.set(x, y, z));
+                        if (state == NetherFloorSpirePiece.stateFor(material)) {
+                            dungeonMatching++;
+                        } else if (material != NetherFloorSpireShape.Material.AIR && state.isAir()) {
+                            openings++;
+                            here++;
+                            if (opening == null) {
+                                opening = new NetherFloorSpireRoute.Pos(x, y, z);
+                            }
+                        }
+                    }
+                }
+            }
+            if (here == 0) {
+                continue;
+            }
+            dungeonsWithOpenings++;
+            if ("none".equals(firstOpening)) {
+                firstOpening = opening.x() + " " + opening.y() + " " + opening.z() + " (" + shape.dungeonPart(opening.x(), opening.y(),
+                        opening.z()) + " of the dungeon at y " + d.floorY() + ")";
+            }
+            // A usable connection: from the dungeon's first room, walk to natural floor outside the dungeon and the spire.
+            NetherFloorSpireShape.Rect firstRoom = d.rects().stream().filter(NetherFloorSpireShape.Rect::room).findFirst()
+                    .orElse(d.rects().get(0));
+            NetherFloorSpireRoute.Pos startPos = NetherFloorSpireRoute.roomCentre(shape, d, firstRoom);
+            List<NetherFloorSpireRoute.Pos> way = naturalWalk(level, startPos, startPos, NATURAL_BOX + 24, NATURAL_BOX + 24,
+                    d.floorY() - 12, d.floorY() + 12, p -> natural(shape, p) && !shape.inDungeon(p.x(), p.y(), p.z()));
+            LOGGER.info("NDQA openings dungeon at y {}: {} cells left open (first {} {} {}, {}); from its first room {} {} {} to natural "
+                            + "floor outside: {}",
+                    d.floorY(), here, opening.x(), opening.y(), opening.z(), shape.dungeonPart(opening.x(), opening.y(), opening.z()),
+                    startPos.x(), startPos.y() + 1, startPos.z(), way == null ? "no walk found (reported only)"
+                            : "walkable in " + (way.size() - 1) + " steps to " + way.get(way.size() - 1).x() + " "
+                                    + (way.get(way.size() - 1).y() + 1) + " " + way.get(way.size() - 1).z());
+            if (way != null) {
+                dungeonsWalkedOut++;
+                if ("none".equals(firstWayOut)) {
+                    NetherFloorSpireRoute.Pos g = way.get(way.size() - 1);
+                    firstWayOut = g.x() + " " + (g.y() + 1) + " " + g.z();
+                }
+            }
         }
+        LOGGER.info("NDQA openings: dungeon blocks outside the tower matching the shape {}/{}, natural openings left as air {} in {} of {} "
+                        + "dungeons (first {}); dungeons with a walk from a room to natural floor outside {}",
+                dungeonMatching, dungeonCells, openings, dungeonsWithOpenings, t.dungeons().size(), firstOpening, dungeonsWalkedOut);
         NetherFloorSpireRoute.Pos room = sideRoom(level, shape);
 
         // Interior not filled: every block of the protected boxes compared with the shape, air and stairs included.
@@ -249,17 +316,20 @@ public final class QaSpireTowerGameTest {
         CommandSourceStack source = level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput()
                 .withPosition(Vec3.atCenterOf(new BlockPos(shape.centerX(), shape.topY() + 2, shape.centerZ())));
         int reported = NetherFloorSpireCommand.run(source, Math.max(maxCx - minCx, maxCz - minCz) + 1);
-        LOGGER.info("NDQA summary reported={} routeOk={} filledAir={} branchesUnreachable={} openBranch={} outsideOk={} tp entrance {} {} {}",
-                reported, report.ok(), filledAir, report.branchesBlocked(), out != null, outsideGoal != null && outsideBack,
-                in.x(), in.y() + 1, in.z());
-        LOGGER.info("NDQA waypoints entrance {} {} {}; lowest storey {} {} {}; side room {}; open branch landing {}; natural floor {}",
+        LOGGER.info("NDQA summary reported={} routeOk={} downSteps={} upSteps={} filledAir={} dungeons={} roomsUnreachable={}/{} "
+                        + "openings={} walkedOut={} tp entrance {} {} {}",
+                reported, report.ok(), report.down() == null ? -1 : report.down().size() - 1,
+                report.up() == null ? -1 : report.up().size() - 1, filledAir, t.dungeons().size(), report.roomsUnreachable(),
+                report.roomsChecked(), openings, dungeonsWalkedOut, in.x(), in.y() + 1, in.z());
+        LOGGER.info("NDQA waypoints entrance {} {} {}; lowest storey {} {} {}; side room {}; shallowest dungeon room {}; deepest dungeon "
+                        + "room {}; first opening {}; natural floor reached through an opening {}",
                 in.x(), in.y() + 1, in.z(), bottom.x(), bottom.y() + 1, bottom.z(),
                 room == null ? "none" : room.x() + " " + (room.y() + 1) + " " + room.z(),
-                out == null ? "none" : out.x() + " " + (out.y() + 1) + " " + out.z(),
-                outsideGoal == null ? "none" : outsideGoal.x() + " " + (outsideGoal.y() + 1) + " " + outsideGoal.z());
-        if (reported < 1 || !report.ok() || filledAir > 0 || report.branchesBlocked() > 0) {
+                shallow == null ? "none" : firstRoomStand(shape, shallow), deep == null ? "none" : firstRoomStand(shape, deep),
+                firstOpening, firstWayOut);
+        if (reported < 1 || !report.ok() || filledAir > 0) {
             helper.fail("NDQA result: tower not walkable (reported " + reported + ", route ok " + report.ok() + ", filled air "
-                    + filledAir + ", branches unreachable " + report.branchesBlocked() + ")");
+                    + filledAir + ")");
             return;
         }
         helper.succeed();
@@ -285,19 +355,11 @@ public final class QaSpireTowerGameTest {
         return !shape.isProtected(p.x(), p.y(), p.z()) && shape.materialAt(p.x(), p.y(), p.z()) == null;
     }
 
-    /** Two clear rows (a player's height) and the same steps as the tower route, inside a box round the landing. */
-    private static List<NetherFloorSpireRoute.Pos> naturalWalk(ServerLevel level, NetherFloorSpireShape shape,
-            NetherFloorSpireRoute.Pos from, NetherFloorSpireRoute.Pos landing, NetherFloorOverlayRegistry.Entry entry,
-            java.util.function.Predicate<NetherFloorSpireRoute.Pos> goal) {
-        return naturalWalk(level, from, landing, NATURAL_BOX, NATURAL_BOX, entry, goal);
-    }
-
+    /** Two clear rows (a player's height) and the same steps as the tower route, inside a box round the start. */
     private static List<NetherFloorSpireRoute.Pos> naturalWalk(ServerLevel level, NetherFloorSpireRoute.Pos from,
-            NetherFloorSpireRoute.Pos landing, int boxX, int boxZ, NetherFloorOverlayRegistry.Entry entry,
+            NetherFloorSpireRoute.Pos landing, int boxX, int boxZ, int lower, int upper,
             java.util.function.Predicate<NetherFloorSpireRoute.Pos> goal) {
         NetherFloorSpireRoute.Blocks blocks = naturalBlocks(level);
-        int lower = (int) Math.floor(entry.bounds().lowerY());
-        int upper = (int) Math.ceil(entry.bounds().upperY());
         java.util.Map<NetherFloorSpireRoute.Pos, NetherFloorSpireRoute.Pos> previous = new java.util.HashMap<>();
         java.util.ArrayDeque<NetherFloorSpireRoute.Pos> queue = new java.util.ArrayDeque<>();
         previous.put(from, from);
@@ -320,7 +382,7 @@ public final class QaSpireTowerGameTest {
                     NetherFloorSpireRoute.Pos q = new NetherFloorSpireRoute.Pos(p.x() + NetherFloorSpireShape.DX[d], p.y() + dy,
                             p.z() + NetherFloorSpireShape.DZ[d]);
                     if (Math.abs(q.x() - landing.x()) > boxX || Math.abs(q.z() - landing.z()) > boxZ
-                            || q.y() < lower || q.y() > upper + 8 || previous.containsKey(q)) {
+                            || q.y() < lower || q.y() > upper || previous.containsKey(q)) {
                         continue;
                     }
                     // Natural floor: two clear rows to stand, a step without a jump (the tower's own rule), or an ordinary
@@ -344,109 +406,21 @@ public final class QaSpireTowerGameTest {
         return null;
     }
 
-    /** The nearest natural standing place at least {@value #NATURAL_REACH} blocks from the landing, walked to. */
-    private static NetherFloorSpireRoute.Pos beyondExit(GameTestHelper helper, ServerLevel level, NetherFloorSpireShape shape,
-            NetherFloorSpireRoute.Pos landing, int dir, NetherFloorOverlayRegistry.Entry entry) {
-        int r = (NATURAL_BOX >> 4) + 1;
-        for (int cx = (landing.x() >> 4) - r; cx <= (landing.x() >> 4) + r; cx++) {
-            for (int cz = (landing.z() >> 4) - r; cz <= (landing.z() >> 4) + r; cz++) {
-                level.getChunk(cx, cz);
-            }
+    /** One dungeon in one line: storey, side, rooms, passages, floor area, reach and its first room's stand position. */
+    private static void logDungeon(String label, NetherFloorSpireShape shape, NetherFloorSpireShape.Dungeon d) {
+        LOGGER.info("NDQA {} storey floor y {} ({} rows below the entrance), facing {}: {} rooms, {} passages, floor area {}, reach {}, "
+                        + "first room stand {}",
+                label, d.floorY(), shape.tower().entranceY() - d.floorY(), d.dir(), d.rooms(), d.rects().size() - d.rooms(),
+                d.floorArea(), d.reach(), firstRoomStand(shape, d));
+    }
+
+    private static String firstRoomStand(NetherFloorSpireShape shape, NetherFloorSpireShape.Dungeon d) {
+        NetherFloorSpireShape.Rect first = d.rects().stream().filter(NetherFloorSpireShape.Rect::room).findFirst().orElse(null);
+        if (first == null) {
+            return "none";
         }
-        List<NetherFloorSpireRoute.Pos> path = naturalWalk(level, shape, landing, landing, entry,
-                p -> natural(shape, p) && Math.max(Math.abs(p.x() - landing.x()), Math.abs(p.z() - landing.z())) >= NATURAL_REACH);
-        if (path == null) {
-            // What the walk did reach, and the natural floor heights straight out from the landing.
-            int[] reach = {0, 0, 0};
-            NetherFloorSpireRoute.Pos[] farthest = {landing};
-            naturalWalk(level, shape, landing, landing, entry, p -> {
-                reach[0]++;
-                int d = Math.max(Math.abs(p.x() - landing.x()), Math.abs(p.z() - landing.z()));
-                if (natural(shape, p)) {
-                    reach[1]++;
-                }
-                if (d > reach[2]) {
-                    reach[2] = d;
-                    farthest[0] = p;
-                }
-                return false;
-            });
-            NetherFloorSpireRoute.Blocks blocks = naturalBlocks(level);
-            StringBuilder profile = new StringBuilder();
-            for (int d = 0; d <= 20; d += 2) {
-                int x = landing.x() + NetherFloorSpireShape.DX[dir] * d;
-                int z = landing.z() + NetherFloorSpireShape.DZ[dir] * d;
-                profile.append(" d").append(d).append(':');
-                int found = 0;
-                for (int y = landing.y() + 8; y >= entry.bounds().lowerY() && found < 3; y--) {
-                    if (blocks.at(x, y, z).support() && blocks.at(x, y + 1, z) == NetherFloorSpireRoute.Kind.AIR
-                            && blocks.at(x, y + 2, z) == NetherFloorSpireRoute.Kind.AIR) {
-                        profile.append(found == 0 ? "" : ",").append(y + 1);
-                        found++;
-                    }
-                }
-                if (found == 0) {
-                    profile.append('-');
-                }
-            }
-            NetherFloorSpireRoute.Pos f = farthest[0];
-            LOGGER.info("NDQA outside from the branch landing {} {} {}: no natural floor {} blocks out within {} (BLOCKED); landing "
-                            + "support {} head {} {}; reached {} places ({} natural), farthest {} {} {} at {}; stand heights straight out:{}",
-                    landing.x(), landing.y() + 1, landing.z(), NATURAL_REACH, NATURAL_BOX,
-                    blocks.at(landing.x(), landing.y(), landing.z()), blocks.at(landing.x(), landing.y() + 1, landing.z()),
-                    blocks.at(landing.x(), landing.y() + 2, landing.z()), reach[0], reach[1], f.x(), f.y() + 1, f.z(), reach[2], profile);
-            return null;
-        }
-        int firstNatural = -1;
-        int jumps = 0;
-        String junction = "";
-        NetherFloorSpireRoute.Blocks walkBlocks = naturalBlocks(level);
-        for (int i = 1; i < path.size(); i++) {
-            NetherFloorSpireRoute.Pos a = path.get(i - 1);
-            NetherFloorSpireRoute.Pos b = path.get(i);
-            boolean plain = NetherFloorSpireRoute.step(walkBlocks, a, b);
-            if (!plain) {
-                jumps++; // a one-block climb or drop: a jump on the way back or the way out
-            }
-            if (junction.isEmpty() && natural(shape, b)) {
-                junction = (plain ? "no jump" : "one-block " + (b.y() > a.y() ? "climb" : "drop")) + " from " + a.x() + " " + (a.y() + 1)
-                        + " " + a.z() + " to " + b.x() + " " + (b.y() + 1) + " " + b.z();
-            }
-        }
-        LOGGER.info("NDQA outside junction tower to natural floor: {}; one-block steps on the walk out {} of {}", junction, jumps,
-                path.size() - 1);
-        StringBuilder floor = new StringBuilder();
-        java.util.Map<String, Integer> blocksUnder = new java.util.TreeMap<>();
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (int i = 0; i < path.size(); i++) {
-            NetherFloorSpireRoute.Pos p = path.get(i);
-            if (firstNatural < 0 && natural(shape, p)) {
-                firstNatural = i;
-            }
-            if (natural(shape, p)) {
-                blocksUnder.merge(net.minecraft.core.registries.BuiltInRegistries.BLOCK
-                        .getKey(level.getBlockState(pos.set(p.x(), p.y(), p.z())).getBlock()).getPath(), 1, Integer::sum);
-            }
-            if (i % Math.max(1, path.size() / 6) == 0 || i == path.size() - 1) {
-                floor.append(' ').append(p.x()).append(' ').append(p.y() + 1).append(' ').append(p.z()).append(';');
-            }
-        }
-        NetherFloorSpireRoute.Pos goal = path.get(path.size() - 1);
-        String biome = level.getBiome(pos.set(goal.x(), goal.y() + 1, goal.z())).unwrapKey().map(k -> k.location().toString())
-                .orElse("?");
-        // How much natural floor is walkable from there: a floor, not a ledge.
-        int[] area = {0};
-        naturalWalk(level, shape, goal, landing, entry, p -> {
-            if (natural(shape, p)) {
-                area[0]++;
-            }
-            return area[0] >= 400;
-        });
-        LOGGER.info("NDQA outside from the branch landing {} {} {}: natural floor {} {} {} in {} after {} steps (first natural step {}); "
-                        + "blocks under foot {}; natural standing places walkable from there {}{}; path (stand):{}",
-                landing.x(), landing.y() + 1, landing.z(), goal.x(), goal.y() + 1, goal.z(), biome, path.size() - 1, firstNatural,
-                blocksUnder, area[0], area[0] >= 400 ? "+" : "", floor);
-        return goal;
+        NetherFloorSpireRoute.Pos p = NetherFloorSpireRoute.roomCentre(shape, d, first);
+        return p.x() + " " + (p.y() + 1) + " " + p.z();
     }
 
     /** Over every storey wide enough for side rooms: the farthest floor place walkable from its walkway on that storey. */

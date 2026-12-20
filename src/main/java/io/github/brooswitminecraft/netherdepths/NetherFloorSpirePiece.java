@@ -34,9 +34,10 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSeriali
 
 /**
  * One piece of a Nether Spire ({@link NetherFloorSpireStructure}): a vertical segment of the shell (its box is
- * the segment's rows and the widest of them), the tower's entrance corridor or one of its side branches. It places exactly the blocks
- * {@link NetherFloorSpireShape} gives for the columns of the chunk being decorated, air included for the
- * tower's hollow, and only the blocks its own box is the first box to hold ({@link NetherFloorSpireShape#owner}),
+ * the segment's rows and the widest of them), the tower's entrance corridor or one of its side dungeons (or a
+ * branch saved by an earlier build). It places exactly the blocks
+ * {@link NetherFloorSpireShape} gives for the columns of the chunk being decorated, air included for the tower's
+ * hollow, and only the blocks its own box is the first box to hold ({@link NetherFloorSpireShape#owner}),
  * so a spire across several chunks is built piece by piece as each chunk generates, from the same numbers,
  * without loading or reading a neighbour, and no block is written twice.
  *
@@ -49,7 +50,10 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSeriali
  *       is the backstop);</li>
  *   <li>on bedrock, and on any block with a block entity outside the protected boxes (inside them, where the
  *       route runs, a block entity a feature left there, such as a monster room's chest, is replaced so it
- *       cannot block the route; another structure there rejects the whole spire instead).</li>
+ *       cannot block the route; another structure there rejects the whole spire instead);</li>
+ *   <li>for a side dungeon outside the tower, in natural air (no block goes in, so a cave, the band or the open
+ *       Overworld it meets stays an opening) and in natural fluid (left, not drained);
+ *       {@link NetherFloorSpireConflicts#keepsNaturalAir}.</li>
  * </ul>
  * Writes the level accepts are recorded ({@code StructureStartFortressWritesMixin}), so the overlay's later
  * carve, lava and band-feature passes leave the spire's band rows alone.
@@ -165,7 +169,22 @@ public final class NetherFloorSpirePiece extends StructurePiece {
                     BlockState existing = level.getBlockState(pos.set(x, y, z));
                     return existing.is(Blocks.BEDROCK) || (existing.hasBlockEntity() && !spire.isProtected(x, y, z));
                 },
+                (x, y, z) -> natural(level.getBlockState(pos.set(x, y, z))),
                 (x, y, z, material) -> level.setBlock(pos.set(x, y, z), stateFor(material), 2));
+    }
+
+    /**
+     * What a block in the world is to a side dungeon: open air (air, or a non-fluid block a player walks through,
+     * such as a plant or a snow layer), a fluid, or solid terrain.
+     */
+    static NetherFloorSpireConflicts.Natural natural(BlockState state) {
+        if (!state.getFluidState().isEmpty()) {
+            return NetherFloorSpireConflicts.Natural.FLUID;
+        }
+        if (state.isAir() || state.canBeReplaced()) {
+            return NetherFloorSpireConflicts.Natural.OPEN;
+        }
+        return NetherFloorSpireConflicts.Natural.SOLID;
     }
 
     /**

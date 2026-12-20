@@ -42,7 +42,7 @@ import org.slf4j.Logger;
  * the natural surface; whether the centre column is unbroken from root to top; and for the dungeon tower its
  * layout and a walk of its route on the world's actual blocks ({@link NetherFloorSpireRoute}): entrance down to
  * the lowest floor and back, entrance up to the top floor, the clear rows over every step, every storey's
- * way up and down, and whether each side branch's end is reachable from its storey. Reads only chunks that are already loaded.
+ * way up and down, and whether every side dungeon room (and any saved side branch's end) is reachable from its storey. Reads only chunks that are already loaded.
  *
  * <p>{@code /netherdepths spire candidates [regions]} lists, for the regions around the player, each region's
  * one candidate site, its roll against the chance, and for rolls that pass the result of the site checks,
@@ -190,6 +190,9 @@ public final class NetherFloorSpireCommand {
         long[] expected = new long[3];
         long[] found = new long[3];
         long missingChunks = 0;
+        long dungeonExpected = 0;
+        long dungeonFound = 0;
+        long dungeonOpenings = 0;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         List<int[]> boxes = shape.pieceBoxes();
         for (int index = 0; index < boxes.size(); index++) {
@@ -215,9 +218,22 @@ public final class NetherFloorSpireCommand {
                                 if (material == null || NetherFloorSpireShape.owner(boxes, bx, by, bz) != index) {
                                     continue;
                                 }
+                                BlockState actual = chunk.getBlockState(pos.set(bx, by, bz));
+                                boolean matches = actual == NetherFloorSpirePiece.stateFor(material);
+                                if (shape.dungeonOutside(bx, by, bz)) {
+                                    // Dungeon blocks outside the tower are never written into natural air,
+                                    // so an unmatched air block there is an opening left on purpose.
+                                    dungeonExpected++;
+                                    if (matches) {
+                                        dungeonFound++;
+                                    } else if (material != NetherFloorSpireShape.Material.AIR && actual.isAir()) {
+                                        dungeonOpenings++;
+                                    }
+                                    continue;
+                                }
                                 int zone = by < carveTop ? 0 : by <= shape.surfaceY() ? 1 : 2;
                                 expected[zone]++;
-                                if (chunk.getBlockState(pos.set(bx, by, bz)) == NetherFloorSpirePiece.stateFor(material)) {
+                                if (matches) {
                                     found[zone]++;
                                 }
                             }
@@ -230,6 +246,10 @@ public final class NetherFloorSpireCommand {
                 + ", Overworld rock up to the surface " + found[1] + "/" + expected[1]
                 + ", above the natural surface " + found[2] + "/" + expected[2]
                 + (missingChunks > 0 ? "; " + missingChunks + " segment/chunk overlaps not loaded" : "") + ".");
+        if (dungeonExpected > 0) {
+            lines.add("  Side dungeon blocks outside the tower found / expected: " + dungeonFound + "/" + dungeonExpected
+                    + ", natural openings left as air " + dungeonOpenings + ".");
+        }
 
         String conflict = NetherFloorSpirePiece.coreConflict(level, shape);
         int core = 2 * (shape.tower() == null ? NetherFloorSpireConflicts.CORE_HALF_WIDTH : NetherFloorSpireShape.TOWER_CORE_HALF_WIDTH) + 1;
@@ -270,7 +290,7 @@ public final class NetherFloorSpireCommand {
 
     private static final String[] SIDES = {"east", "south", "west", "north"};
 
-    /** The tower's layout in one line each for the entrance and branches, and the storeys. */
+    /** The tower's layout in one line each for the entrance, dungeons and any saved branches, and the storeys. */
     static void layout(NetherFloorSpireShape shape, List<String> lines) {
         NetherFloorSpireShape.Tower t = shape.tower();
         NetherFloorSpireRoute.Pos in = NetherFloorSpireRoute.entrance(shape);
@@ -281,7 +301,15 @@ public final class NetherFloorSpireCommand {
             }
         }
         lines.add("  Tower: entrance faces " + SIDES[t.entranceDir()] + ", floor y " + t.entranceY() + ", apron end "
-                + in.x() + " " + (in.y() + 1) + " " + in.z() + "; " + t.branches().size() + " side branches.");
+                + in.x() + " " + (in.y() + 1) + " " + in.z() + "; " + t.dungeons().size() + " side dungeons"
+                + (t.branches().isEmpty() ? "" : ", " + t.branches().size() + " saved side branches") + ".");
+        for (NetherFloorSpireShape.Dungeon d : t.dungeons()) {
+            NetherFloorSpireShape.Rect first = d.rects().stream().filter(NetherFloorSpireShape.Rect::room).findFirst().orElse(null);
+            NetherFloorSpireRoute.Pos room = first == null ? null : NetherFloorSpireRoute.roomCentre(shape, d, first);
+            lines.add("    dungeon facing " + SIDES[d.dir()] + " from the storey at y " + d.floorY() + ": " + d.rooms() + " rooms, "
+                    + (d.rects().size() - d.rooms()) + " passages, floor area " + d.floorArea() + ", reach " + d.reach()
+                    + (room == null ? "" : "; first room " + room.x() + " " + (room.y() + 1) + " " + room.z()) + ".");
+        }
         for (NetherFloorSpireShape.Branch b : t.branches()) {
             NetherFloorSpireRoute.Pos end = NetherFloorSpireRoute.branchEnd(shape, b);
             lines.add("    " + (b.open() ? "open" : "dead end") + " branch facing " + SIDES[b.dir()] + " from the storey at y "
@@ -338,6 +366,10 @@ public final class NetherFloorSpireCommand {
                 + "; side branches " + report.branchesChecked() + ", unreachable " + report.branchesBlocked()
                 + (report.firstBranchBlocked() == null ? "" : " (first ending at " + report.firstBranchBlocked().x() + " "
                         + report.firstBranchBlocked().y() + " " + report.firstBranchBlocked().z() + ")")
+                + "; side dungeons " + report.dungeonsChecked() + ", rooms " + report.roomsChecked() + ", unreachable "
+                + report.roomsUnreachable()
+                + (report.firstRoomUnreachable() == null ? "" : " (first at " + report.firstRoomUnreachable().x() + " "
+                        + report.firstRoomUnreachable().y() + " " + report.firstRoomUnreachable().z() + ")")
                 + (report.ok() ? "; walkable." : "; NOT walkable."));
     }
 
@@ -377,13 +409,13 @@ public final class NetherFloorSpireCommand {
                         sites++;
                         NetherFloorSpireShape shape = evaluation.site().shape();
                         NetherFloorSpireRoute.Pos in = NetherFloorSpireRoute.entrance(shape);
-                        long open = shape.tower() == null ? 0
-                                : shape.tower().branches().stream().filter(NetherFloorSpireShape.Branch::open).count();
-                        int branches = shape.tower() == null ? 0 : shape.tower().branches().size();
+                        int dungeons = shape.tower() == null ? 0 : shape.tower().dungeons().size();
+                        int rooms = shape.tower() == null ? 0
+                                : shape.tower().dungeons().stream().mapToInt(NetherFloorSpireShape.Dungeon::rooms).sum();
                         line.append("; SPIRE: root y ").append(shape.rootY()).append(", surface y ").append(shape.surfaceY())
                                 .append(", top y ").append(shape.topY()).append(", entrance (tp ").append(in.x()).append(' ')
-                                .append(in.y() + 1).append(' ').append(in.z()).append("), side branches ").append(branches)
-                                .append(" (").append(open).append(" open)");
+                                .append(in.y() + 1).append(' ').append(in.z()).append("), side dungeons ").append(dungeons)
+                                .append(" (").append(rooms).append(" rooms)");
                     } else {
                         line.append("; no spire: ").append(evaluation.rejection().description()).append(" (")
                                 .append(evaluation.detail()).append(')');

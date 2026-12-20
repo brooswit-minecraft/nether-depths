@@ -32,11 +32,14 @@ import java.util.List;
  * stays solid. Storeys wide enough get optional side rooms: a wall ring three blocks out with a doorway on
  * each axis, walls along the diagonals, and on wide storeys a second ring with an off-axis doorway. None of
  * them ever stands on the walkway round the stair or on a corridor. A doorway at the entrance floor crosses
- * the shell to an apron outside. Some storeys below the entrance get one side branch ({@link Branch}): a
- * corridor out from the walkway that either opens onto natural cave floor just outside the shell (with at most
- * {@link NetherFloorSpireTower#BRANCH_MAX_STEPS} stairs), or stops inside the shell as a closed dead end in
- * front of a gilded blackstone door block. A tower needs no branch at all; the stair runs unbroken from the
- * entrance down to the lowest storey either way.
+ * the shell to an apron outside. Some storeys below the entrance get a side mini-dungeon ({@link Dungeon}): a
+ * seeded run of three-wide passages and rooms (connected rectangles) leading out of the storey through the
+ * shell, small and short high up and larger and longer with depth, never reaching more than
+ * {@value #DUNGEON_MAX_REACH} blocks from the centre. Outside the shell the dungeon only replaces solid rock:
+ * the piece never writes a dungeon block into natural air or fluid, so where a passage or room meets a cave,
+ * the band or the open Overworld that opening stays as a way in and out. Dead ends are fine; a tower needs no
+ * dungeon at all, and the stair runs unbroken from the entrance down to the lowest storey either way. Towers
+ * saved by an earlier build keep their straight side branches ({@link Branch}).
  *
  * <p>Without a layout ({@code tower == null} and not a tower profile, only for pieces saved before the tower
  * existed) the shape is the original solid spire, unchanged.
@@ -116,6 +119,12 @@ public final class NetherFloorSpireShape {
     public static final int MAX_REACH = 23;
     /** Chebyshev half-width of the protected core: newel, stair and the walkway round it. */
     public static final int TOWER_CORE_HALF_WIDTH = 2;
+    /** Interior rows of a dungeon room. */
+    public static final int DUNGEON_ROOM_HEIGHT = 4;
+    /** Interior rows of a dungeon passage (the walking headroom). */
+    public static final int DUNGEON_PASSAGE_HEIGHT = 3;
+    /** Farthest a dungeon's interior reaches from the centre column, counted the longer way. */
+    public static final int DUNGEON_MAX_REACH = 40;
     /** Storeys at least this wide get the inner side-room ring. */
     public static final double ROOM_RADIUS = 5.0;
     /** Storeys at least this wide also get the outer side-room ring. */
@@ -159,16 +168,116 @@ public final class NetherFloorSpireShape {
     }
 
     /**
-     * The tower's layout, from {@link NetherFloorSpireTower#plan}: the surface entrance and the side branches.
+     * One room or passage of a {@link Dungeon}: the columns {@code x0..x1, z0..z1} (inclusive offsets from the
+     * centre column) whose rows above the dungeon's floor are its interior, {@value #DUNGEON_ROOM_HEIGHT} rows
+     * for a room, {@value #DUNGEON_PASSAGE_HEIGHT} for a passage.
+     */
+    public record Rect(int x0, int z0, int x1, int z1, boolean room) {
+        public Rect {
+            if (x0 > x1 || z0 > z1) {
+                throw new IllegalArgumentException("empty rect " + x0 + ".." + x1 + ", " + z0 + ".." + z1);
+            }
+        }
+
+        /** Interior rows above the floor. */
+        public int height() {
+            return room ? DUNGEON_ROOM_HEIGHT : DUNGEON_PASSAGE_HEIGHT;
+        }
+
+        /** Columns covered. */
+        public int area() {
+            return (x1 - x0 + 1) * (z1 - z0 + 1);
+        }
+
+        /** Whether this rect, grown by {@code pad} columns each way, shares a column with {@code o}. */
+        public boolean overlaps(Rect o, int pad) {
+            return x0 - pad <= o.x1 && x1 + pad >= o.x0 && z0 - pad <= o.z1 && z1 + pad >= o.z0;
+        }
+
+        /** Whether offset (dx, dz) is one of its columns. */
+        public boolean contains(int dx, int dz) {
+            return dx >= x0 && dx <= x1 && dz >= z0 && dz <= z1;
+        }
+    }
+
+    /**
+     * A side mini-dungeon off one storey below the entrance: connected rooms and passages, all level with the
+     * storey's floor. The first rect is the spur, a passage {@value #CORRIDOR_HALF_WIDTH} block either side of
+     * the axis that leaves the walkway along {@code dir} and crosses the shell; every other rect joins an earlier
+     * one through a shared edge column, so the whole dungeon is one walkable space.
+     *
+     * @param floorY the floor of the storey it leaves from
+     * @param dir the direction its spur runs
+     * @param rects the spur, then the rooms and passages in the order they were grown
+     */
+    public record Dungeon(int floorY, int dir, List<Rect> rects) {
+        public Dungeon {
+            rects = List.copyOf(rects);
+            if (rects.isEmpty()) {
+                throw new IllegalArgumentException("a dungeon needs its spur");
+            }
+        }
+
+        /** Its rooms (not counting passages). */
+        public int rooms() {
+            int n = 0;
+            for (Rect r : rects) {
+                n += r.room() ? 1 : 0;
+            }
+            return n;
+        }
+
+        /** Columns covered by its interior (a column two rects share counts once). */
+        public int floorArea() {
+            java.util.Set<Long> cells = new java.util.HashSet<>();
+            for (Rect r : rects) {
+                for (int dx = r.x0(); dx <= r.x1(); dx++) {
+                    for (int dz = r.z0(); dz <= r.z1(); dz++) {
+                        cells.add(((long) dx << 32) | (dz & 0xFFFFFFFFL));
+                    }
+                }
+            }
+            return cells.size();
+        }
+
+        /** The farthest interior column from the centre, counted the longer way (x or z). */
+        public int reach() {
+            int r = 0;
+            for (Rect rect : rects) {
+                r = Math.max(r, Math.max(Math.max(Math.abs(rect.x0()), Math.abs(rect.x1())),
+                        Math.max(Math.abs(rect.z0()), Math.abs(rect.z1()))));
+            }
+            return r;
+        }
+    }
+
+    /** First number of a saved layout with dungeons, so older saved layouts still read as they did. */
+    static final int LAYOUT_V3 = Integer.MIN_VALUE + 3;
+
+    /**
+     * The tower's layout, from {@link NetherFloorSpireTower#plan}: the surface entrance, then the side dungeons
+     * (what new towers get) and any straight side branches a tower saved by an earlier build still has.
      *
      * @param entranceY the entrance floor's row; storeys are anchored on it
      * @param entranceDir the direction the entrance faces
      * @param entranceEnd the last apron column (its natural ground is at {@code entranceY})
-     * @param branches the side branches, lowest storey first; may be empty
+     * @param branches the straight side branches of a tower saved by an earlier build, lowest storey first
+     * @param dungeons the side mini-dungeons, lowest storey first; may be empty
      */
-    public record Tower(int entranceY, int entranceDir, int entranceEnd, List<Branch> branches) {
+    public record Tower(int entranceY, int entranceDir, int entranceEnd, List<Branch> branches, List<Dungeon> dungeons) {
         public Tower {
             branches = List.copyOf(branches);
+            dungeons = List.copyOf(dungeons);
+        }
+
+        /** A layout with straight branches only. */
+        public Tower(int entranceY, int entranceDir, int entranceEnd, List<Branch> branches) {
+            this(entranceY, entranceDir, entranceEnd, branches, List.of());
+        }
+
+        /** This layout with {@code list} as its dungeons. */
+        public Tower withDungeons(List<Dungeon> list) {
+            return new Tower(entranceY, entranceDir, entranceEnd, branches, list);
         }
 
         /** The layout saved by the first tower build: its one lower exit becomes a guarded open branch. */
@@ -178,32 +287,62 @@ public final class NetherFloorSpireShape {
                     List.of(new Branch(exitFloorY, exitDir, exitStairStart, exitLandingY, exitEnd, true, true)));
         }
 
-        /** As saved in a piece: entrance, then six numbers per branch (open and guarded as 0/1 flags). */
+        /**
+         * As saved in a piece. With no dungeons, the branch build's layout: entrance, then six numbers per branch
+         * (open and guarded as 0/1 flags). With dungeons, {@link #LAYOUT_V3} first, then that, then the dungeon
+         * count and for each its floor row, direction, rect count and five numbers per rect (the room flag 0/1).
+         */
         public int[] toArray() {
-            int[] a = new int[4 + 6 * branches.size()];
-            a[0] = entranceY;
-            a[1] = entranceDir;
-            a[2] = entranceEnd;
-            a[3] = branches.size();
-            for (int i = 0; i < branches.size(); i++) {
-                Branch b = branches.get(i);
-                int o = 4 + 6 * i;
-                a[o] = b.floorY();
-                a[o + 1] = b.dir() | (b.open() ? 4 : 0) | (b.guarded() ? 8 : 0);
-                a[o + 2] = b.stairStart();
-                a[o + 3] = b.landingY();
-                a[o + 4] = b.end();
-                a[o + 5] = 0;
+            List<Integer> out = new ArrayList<>();
+            if (!dungeons.isEmpty()) {
+                out.add(LAYOUT_V3);
+            }
+            out.add(entranceY);
+            out.add(entranceDir);
+            out.add(entranceEnd);
+            out.add(branches.size());
+            for (Branch b : branches) {
+                out.add(b.floorY());
+                out.add(b.dir() | (b.open() ? 4 : 0) | (b.guarded() ? 8 : 0));
+                out.add(b.stairStart());
+                out.add(b.landingY());
+                out.add(b.end());
+                out.add(0);
+            }
+            if (!dungeons.isEmpty()) {
+                out.add(dungeons.size());
+                for (Dungeon d : dungeons) {
+                    out.add(d.floorY());
+                    out.add(d.dir());
+                    out.add(d.rects().size());
+                    for (Rect r : d.rects()) {
+                        out.add(r.x0());
+                        out.add(r.z0());
+                        out.add(r.x1());
+                        out.add(r.z1());
+                        out.add(r.room() ? 1 : 0);
+                    }
+                }
+            }
+            int[] a = new int[out.size()];
+            for (int i = 0; i < a.length; i++) {
+                a[i] = out.get(i);
             }
             return a;
         }
 
-        /** Reads {@link #toArray()}, or the first tower build's eight numbers; {@code null} for anything else. */
+        /**
+         * Reads {@link #toArray()}, the branch build's layout or the first tower build's eight numbers;
+         * {@code null} for anything else.
+         */
         public static Tower fromArray(int[] a) {
+            if (a.length > 0 && a[0] == LAYOUT_V3) {
+                return readV3(a);
+            }
             if (a.length == 8) {
                 return legacy(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
             }
-            if (a.length < 4 || a.length != 4 + 6 * a[3]) {
+            if (a.length < 4 || a[3] < 0 || a.length != 4 + 6 * a[3]) {
                 return null;
             }
             List<Branch> branches = new ArrayList<>();
@@ -212,6 +351,46 @@ public final class NetherFloorSpireShape {
                 branches.add(new Branch(a[o], a[o + 1] & 3, a[o + 2], a[o + 3], a[o + 4], (a[o + 1] & 4) != 0, (a[o + 1] & 8) != 0));
             }
             return new Tower(a[0], a[1], a[2], branches);
+        }
+
+        private static Tower readV3(int[] a) {
+            try {
+                int i = 1;
+                int entranceY = a[i++];
+                int entranceDir = a[i++];
+                int entranceEnd = a[i++];
+                int nb = a[i++];
+                if (nb < 0 || nb > 1000) {
+                    return null;
+                }
+                List<Branch> branches = new ArrayList<>();
+                for (int k = 0; k < nb; k++) {
+                    branches.add(new Branch(a[i], a[i + 1] & 3, a[i + 2], a[i + 3], a[i + 4], (a[i + 1] & 4) != 0, (a[i + 1] & 8) != 0));
+                    i += 6;
+                }
+                int nd = a[i++];
+                if (nd < 0 || nd > 1000) {
+                    return null;
+                }
+                List<Dungeon> dungeons = new ArrayList<>();
+                for (int k = 0; k < nd; k++) {
+                    int floorY = a[i++];
+                    int dir = a[i++] & 3;
+                    int nr = a[i++];
+                    if (nr <= 0 || nr > 1000) {
+                        return null;
+                    }
+                    List<Rect> rects = new ArrayList<>();
+                    for (int r = 0; r < nr; r++) {
+                        rects.add(new Rect(a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4] != 0));
+                        i += 5;
+                    }
+                    dungeons.add(new Dungeon(floorY, dir, rects));
+                }
+                return i == a.length ? new Tower(entranceY, entranceDir, entranceEnd, branches, dungeons) : null;
+            } catch (ArrayIndexOutOfBoundsException | IllegalArgumentException e) {
+                return null;
+            }
         }
     }
 
@@ -234,6 +413,7 @@ public final class NetherFloorSpireShape {
     private final int highestStorey;
     private final double[] storeyRadius;
     private final List<int[]> protectedBoxes;
+    private final List<DungeonGrid> dungeonGrids;
 
     /**
      * The original solid spire (no tower), whose centre column is ({@code centerX}, {@code centerZ}), rooted at
@@ -288,7 +468,20 @@ public final class NetherFloorSpireShape {
                     throw new IllegalArgumentException("branch floor y " + branch.floorY() + " is not a storey below the entrance");
                 }
             }
+            for (Dungeon dungeon : tower.dungeons()) {
+                int j = Math.floorDiv(dungeon.floorY() - tower.entranceY(), STOREY_HEIGHT);
+                if (tower.entranceY() + j * STOREY_HEIGHT != dungeon.floorY() || j < lowestStorey || j >= 0) {
+                    throw new IllegalArgumentException("dungeon floor y " + dungeon.floorY() + " is not a storey below the entrance");
+                }
+            }
         }
+        List<DungeonGrid> grids = new ArrayList<>();
+        if (tower != null) {
+            for (Dungeon dungeon : tower.dungeons()) {
+                grids.add(new DungeonGrid(centerX, centerZ, dungeon));
+            }
+        }
+        this.dungeonGrids = List.copyOf(grids);
         List<int[]> boxes = new ArrayList<>();
         int h = tower == null ? NetherFloorSpireConflicts.CORE_HALF_WIDTH : TOWER_CORE_HALF_WIDTH;
         boxes.add(new int[] {centerX - h, rootY, centerZ - h, centerX + h, topY, centerZ + h});
@@ -555,7 +748,217 @@ public final class NetherFloorSpireShape {
                 return true;
             }
         }
+        for (Dungeon dungeon : tower.dungeons()) {
+            if (dungeon.dir() == room && storeyOf(dungeon) == j) {
+                return true;
+            }
+        }
         return false;
+    }
+
+    // ---------------------------------------------------------------- dungeons
+
+    /** Which part of a dungeon a block is. */
+    public enum DungeonPart {
+        NONE,
+        FLOOR,
+        INTERIOR,
+        CEILING,
+        WALL
+    }
+
+    /** One dungeon laid out on a grid of absolute columns, so a block's part is a lookup. */
+    static final class DungeonGrid {
+        final Dungeon dungeon;
+        final int minX;
+        final int minZ;
+        final int maxX;
+        final int maxZ;
+        final int floorY;
+        final int topY;
+        private final int width;
+        private final byte[] interior;
+        private final byte[] wall;
+        private final boolean[] room;
+        private final boolean[] light;
+
+        DungeonGrid(int cx, int cz, Dungeon dungeon) {
+            this.dungeon = dungeon;
+            int x0 = Integer.MAX_VALUE;
+            int z0 = Integer.MAX_VALUE;
+            int x1 = Integer.MIN_VALUE;
+            int z1 = Integer.MIN_VALUE;
+            int maxH = 0;
+            for (Rect r : dungeon.rects()) {
+                x0 = Math.min(x0, r.x0());
+                z0 = Math.min(z0, r.z0());
+                x1 = Math.max(x1, r.x1());
+                z1 = Math.max(z1, r.z1());
+                maxH = Math.max(maxH, r.height());
+            }
+            this.minX = cx + x0 - 1;
+            this.minZ = cz + z0 - 1;
+            this.maxX = cx + x1 + 1;
+            this.maxZ = cz + z1 + 1;
+            this.floorY = dungeon.floorY();
+            this.topY = floorY + maxH + 1;
+            this.width = maxX - minX + 1;
+            int depth = maxZ - minZ + 1;
+            this.interior = new byte[width * depth];
+            this.wall = new byte[width * depth];
+            this.room = new boolean[width * depth];
+            this.light = new boolean[width * depth];
+            for (Rect r : dungeon.rects()) {
+                for (int x = cx + r.x0(); x <= cx + r.x1(); x++) {
+                    for (int z = cz + r.z0(); z <= cz + r.z1(); z++) {
+                        int i = index(x, z);
+                        interior[i] = (byte) Math.max(interior[i], r.height());
+                        room[i] |= r.room();
+                    }
+                }
+                if (r.room()) {
+                    light[index(cx + Math.floorDiv(r.x0() + r.x1(), 2), cz + Math.floorDiv(r.z0() + r.z1(), 2))] = true;
+                }
+            }
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    int i = index(x, z);
+                    if (interior[i] != 0) {
+                        continue;
+                    }
+                    int h = 0;
+                    for (int ox = -1; ox <= 1; ox++) {
+                        for (int oz = -1; oz <= 1; oz++) {
+                            int n = index(x + ox, z + oz);
+                            if (n >= 0) {
+                                h = Math.max(h, interior[n]);
+                            }
+                        }
+                    }
+                    wall[i] = (byte) h;
+                }
+            }
+        }
+
+        int index(int x, int z) {
+            if (x < minX || x > maxX || z < minZ || z > maxZ) {
+                return -1;
+            }
+            return (z - minZ) * width + (x - minX);
+        }
+
+        DungeonPart part(int x, int y, int z) {
+            if (y < floorY || y > topY) {
+                return DungeonPart.NONE;
+            }
+            int i = index(x, z);
+            if (i < 0) {
+                return DungeonPart.NONE;
+            }
+            int h = interior[i];
+            if (h > 0) {
+                if (y == floorY) {
+                    return DungeonPart.FLOOR;
+                }
+                if (y <= floorY + h) {
+                    return DungeonPart.INTERIOR;
+                }
+                return y == floorY + h + 1 ? DungeonPart.CEILING : DungeonPart.NONE;
+            }
+            int w = wall[i];
+            return w > 0 && y <= floorY + w + 1 ? DungeonPart.WALL : DungeonPart.NONE;
+        }
+
+        boolean room(int x, int z) {
+            int i = index(x, z);
+            return i >= 0 && room[i];
+        }
+
+        boolean light(int x, int z) {
+            int i = index(x, z);
+            return i >= 0 && light[i];
+        }
+
+        int[] box() {
+            return new int[] {minX, floorY, minZ, maxX, topY, maxZ};
+        }
+    }
+
+    /** The storey index a dungeon leaves from (needs a layout). */
+    public int storeyOf(Dungeon dungeon) {
+        return Math.floorDiv(dungeon.floorY() - tower.entranceY(), STOREY_HEIGHT);
+    }
+
+    /** Each dungeon's box (interior, floor, ceiling and walls), in layout order. */
+    public List<int[]> dungeonBoxes() {
+        List<int[]> boxes = new ArrayList<>();
+        for (DungeonGrid grid : dungeonGrids) {
+            boxes.add(grid.box());
+        }
+        return boxes;
+    }
+
+    /** A dungeon's box (it must be one of this layout's). */
+    public int[] dungeonBox(Dungeon dungeon) {
+        return new DungeonGrid(centerX, centerZ, dungeon).box();
+    }
+
+    /** Whether a block is inside any dungeon's box. */
+    public boolean inDungeon(int x, int y, int z) {
+        for (DungeonGrid grid : dungeonGrids) {
+            if (x >= grid.minX && x <= grid.maxX && z >= grid.minZ && z <= grid.maxZ && y >= grid.floorY && y <= grid.topY) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The dungeon part of a block, regardless of the outline. */
+    public DungeonPart dungeonPart(int x, int y, int z) {
+        for (DungeonGrid grid : dungeonGrids) {
+            DungeonPart part = grid.part(x, y, z);
+            if (part != DungeonPart.NONE) {
+                return part;
+            }
+        }
+        return DungeonPart.NONE;
+    }
+
+    /**
+     * Whether a block is one a dungeon draws outside the tower's outline. Those blocks only replace solid
+     * terrain: an air block is carved only from solid ground, and floor, wall and ceiling blocks never go where
+     * the world already has air ({@link NetherFloorSpireConflicts#plan}), so where a dungeon meets a cave, the
+     * band or the open surface the opening stays.
+     */
+    public boolean dungeonOutside(int x, int y, int z) {
+        return dungeonPart(x, y, z) != DungeonPart.NONE && !insideOutline(x, y, z);
+    }
+
+    /** A dungeon block, or {@code null} where no dungeon draws one (inside the outline, only the spur's floor and air). */
+    private Material dungeonAt(int x, int y, int z) {
+        for (DungeonGrid grid : dungeonGrids) {
+            DungeonPart part = grid.part(x, y, z);
+            if (part == DungeonPart.NONE) {
+                continue;
+            }
+            if (insideOutline(x, y, z)) {
+                if (part == DungeonPart.FLOOR) {
+                    return Material.POLISHED_BLACKSTONE_BRICKS;
+                }
+                return part == DungeonPart.INTERIOR && y <= grid.floorY + DUNGEON_PASSAGE_HEIGHT ? Material.AIR : null;
+            }
+            double h = NetherFloorSpireMath.hash01(seed ^ 0xD06E0L, x, y, z);
+            return switch (part) {
+                case FLOOR -> grid.room(x, z) ? Material.POLISHED_BLACKSTONE : Material.POLISHED_BLACKSTONE_BRICKS;
+                case INTERIOR -> Material.AIR;
+                case CEILING -> grid.light(x, z) ? Material.SHROOMLIGHT
+                        : h < 0.3 ? Material.BLACKSTONE : Material.POLISHED_BLACKSTONE_BRICKS;
+                default -> h < 0.04 ? Material.GILDED_BLACKSTONE
+                        : h < 0.25 ? Material.CRACKED_POLISHED_BLACKSTONE_BRICKS
+                        : h < 0.4 ? Material.BLACKSTONE : Material.POLISHED_BLACKSTONE_BRICKS;
+            };
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- corridors
@@ -737,10 +1140,11 @@ public final class NetherFloorSpireShape {
         return boxes;
     }
 
-    /** Every piece's box: the shell's segments, then the corridors'. */
+    /** Every piece's box: the shell's segments, then the corridors', then the dungeons'. */
     public List<int[]> pieceBoxes() {
         List<int[]> boxes = segments();
         boxes.addAll(corridorBoxes());
+        boxes.addAll(dungeonBoxes());
         return boxes;
     }
 
@@ -801,6 +1205,10 @@ public final class NetherFloorSpireShape {
             Material corridor = corridorAt(dx, dz, y);
             if (corridor != null) {
                 return corridor;
+            }
+            Material dungeon = dungeonAt(x, y, z);
+            if (dungeon != null) {
+                return dungeon;
             }
         }
         if (!insideOutline(x, y, z)) {

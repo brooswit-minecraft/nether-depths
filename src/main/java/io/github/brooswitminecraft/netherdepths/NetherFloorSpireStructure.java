@@ -44,8 +44,8 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilde
  *   <li>no quart cell from the band's first carved row up to the surface, under or within the Deep Dark blend
  *       radius of the spire's underground part, is Deep Dark;</li>
  *   <li>the dungeon tower's surface entrance fits ({@link NetherFloorSpireTower}): a side with ground just
- *       outside the shell, its corridor not near Deep Dark. The side branches are optional: a branch near Deep
- *       Dark is dropped, and a tower with no branch at all is still built.</li>
+ *       outside the shell, its corridor not near Deep Dark. The side dungeons are optional: a dungeon near Deep
+ *       Dark is dropped, and a tower with no dungeon at all is still built.</li>
  * </ul>
  * A site that fails any check gives no spire in that region; the region is never tried again elsewhere. The
  * body is continuous from the root to the top by construction ({@link NetherFloorSpireShape}). Other
@@ -196,7 +196,7 @@ public final class NetherFloorSpireStructure extends Structure {
                     "top y " + topY + ", highest surface around the footprint y " + maxSurface);
         }
 
-        int reach = Math.max(profile.halfWidth(firstCarvedY), NetherFloorSpireShape.MAX_REACH + 1);
+        int reach = Math.max(profile.halfWidth(firstCarvedY), NetherFloorSpireShape.DUNGEON_MAX_REACH + 2);
         NetherFloorOverlayFortressFit.CarveTops tops = NetherFloorOverlayFortressFit.CarveTops.over(x - reach, z - reach,
                 x + reach, z + reach, (sx, sz) -> NetherFloorOverworldPreset.seamHeight(randomState, sx, sz, entry.bounds()));
         int h = profile.halfWidth(firstCarvedY);
@@ -231,16 +231,15 @@ public final class NetherFloorSpireStructure extends Structure {
                 NetherFloorBoundarySmoothing.DEEP_DARK_BLUR_CELLS, deepDark)) {
             return Evaluation.rejected(Rejection.DEEP_DARK, "beside the entrance corridor");
         }
-        List<NetherFloorSpireShape.Branch> branches = new ArrayList<>();
-        for (NetherFloorSpireShape.Branch branch : plan.tower().branches()) {
-            if (NetherFloorOverlayFortressFit.avoidsDeepDark(underground(List.of(planned.branchBox(branch)), surfaceY), firstCarvedY,
+        List<NetherFloorSpireShape.Dungeon> dungeons = new ArrayList<>();
+        for (NetherFloorSpireShape.Dungeon dungeon : plan.tower().dungeons()) {
+            if (NetherFloorOverlayFortressFit.avoidsDeepDark(underground(List.of(planned.dungeonBox(dungeon)), surfaceY), firstCarvedY,
                     NetherFloorBoundarySmoothing.DEEP_DARK_BLUR_CELLS, deepDark)) {
-                branches.add(branch);
+                dungeons.add(dungeon);
             }
         }
-        NetherFloorSpireShape.Tower t = plan.tower();
-        NetherFloorSpireShape shape = branches.size() == t.branches().size() ? planned
-                : profile.withTower(new NetherFloorSpireShape.Tower(t.entranceY(), t.entranceDir(), t.entranceEnd(), branches));
+        NetherFloorSpireShape shape = dungeons.size() == plan.tower().dungeons().size() ? planned
+                : profile.withTower(plan.tower().withDungeons(dungeons));
         return new Evaluation(new Site(shape, firstCarvedY, minCarveTop, maxSurface, maxBuildHeight), null, "");
     }
 
@@ -256,7 +255,7 @@ public final class NetherFloorSpireStructure extends Structure {
     }
 
     /**
-     * The terrain the tower's entrance and branches are planned on, from noise only: the generator's own surface heights and
+     * The terrain the tower's entrance and side dungeons are planned on, from noise only: the generator's own surface heights and
      * water, and the band as the overlay's carve fills it (the per-biome profiled Nether density with the band's Y
      * remap, pure Nether only below the blend under the carve top, above the first carved row, and with native
      * lava on, not in the lava sea).
@@ -280,6 +279,17 @@ public final class NetherFloorSpireStructure extends Structure {
             public boolean water(int x, int z) {
                 return generator.getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, heightAccessor, randomState)
                         != generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, heightAccessor, randomState);
+            }
+
+            @Override
+            public int floorY(int x, int z) {
+                return generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, heightAccessor, randomState) - 1;
+            }
+
+            @Override
+            public boolean lateCarve(int x, int y, int z) {
+                int seam = tops.carveTopFloor(x, z);
+                return y >= seam - NetherFloorOverlayTerrain.SEAM_SCAN_MARGIN - 1 && y <= seam;
             }
 
             @Override

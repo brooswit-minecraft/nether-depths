@@ -7,9 +7,9 @@ import java.util.Map;
 
 /**
  * Plans a Nether Spire tower's layout ({@link NetherFloorSpireShape.Tower}): its surface entrance and its side
- * branches, from terrain read as noise only, so the plan is made once when the structure starts and every chunk
- * builds from the same numbers. Free of Minecraft classes, so the rules are checked by plain unit tests with
- * made-up terrain.
+ * mini-dungeons, from terrain read as noise only, so the plan is made once when the structure starts and every
+ * chunk builds from the same numbers. Free of Minecraft classes, so the rules are checked by plain unit tests
+ * with made-up terrain.
  *
  * <p><b>Entrance.</b> For each of the four sides, the natural surface (the generator's own height, top block)
  * just outside the shell, {@code halfWidth(surface - 8) + 2} blocks out from the centre, is the candidate
@@ -19,23 +19,26 @@ import java.util.Map;
  * corridor runs level from the walkway round the stair out through the shell to that column, with three rows
  * cleared above it. No side fits means no tower.
  *
- * <p><b>Side branches.</b> Optional, and never a reason to reject a tower. Each storey below the entrance gets
- * at most one, chosen from the spire's seed in a fixed order (lowest storey first, then the four sides starting
- * from a seeded side), so the same site always gets the same branches:
+ * <p><b>Side dungeons.</b> Optional, and never a reason to reject a tower. Going down from the storey under the
+ * entrance, a storey gets a dungeon with chance {@value #DUNGEON_CHANCE}, never on the storey right under
+ * another one, at most {@value #MAX_DUNGEONS} in all. Each is grown from its own seeded random stream, so the
+ * same site always gets the same dungeons whatever order chunks generate in:
  * <ul>
- *   <li><b>Open</b>, with chance {@value #OPEN_CHANCE} when it fits: a corridor out from the walkway through the
- *       shell, then at most {@value #BRANCH_MAX_STEPS} stairs, onto a landing where the carved band (worked out
- *       from the real Nether's noise exactly as the carve works it out) already has solid floor with three rows
- *       of air above it, and the same one column further on. The landing is at most {@value #BRANCH_MAX_DIG}
- *       columns past the shell's widest extent, so the branch never tunnels far to force a way out. Only rows the
- *       carve fills with pure Nether terrain count (not the blend under the band's top, not below its first
- *       carved row), and with native lava on, no block of the corridor, its walls or its ceiling may be in the
- *       lava sea, so a branch never opens into fluid.</li>
- *   <li><b>Dead end</b>, otherwise with chance {@value #DEAD_END_CHANCE}: a level corridor from the walkway into
- *       the shell that stops while the shell still stands in front of it and on both sides, closed by a gilded
- *       blackstone door block, so it digs nothing outside the spire.</li>
+ *   <li>a spur, a passage three blocks wide from the walkway out through the shell on the first side (from a
+ *       seeded side) where it fits;</li>
+ *   <li>then rooms, each joined to the spur or to an earlier room by a passage three blocks wide, all level
+ *       with the storey's floor. How many rooms, how big and how long the passages are all grow with depth
+ *       ({@code d}, 0 just under the entrance to 1 at the lowest storey): {@code 1 + 4d} rooms (plus one at
+ *       random) up to {@value #MAX_ROOMS}, sides of {@code 3 + 4d} (plus one) up to {@value #MAX_ROOM_SIDE},
+ *       passages of {@code 2 + 4d} (plus up to two) up to {@value #MAX_PASSAGE}, and the whole dungeon within
+ *       {@code 6 + 22d} columns past the shell, never past {@link NetherFloorSpireShape#DUNGEON_MAX_REACH}.</li>
  * </ul>
- * A branch whose box would touch another branch's or the entrance's (counting the rows between) is skipped.
+ * A room or passage is left out if it would touch the tower's outline, come within a wall of another one of the
+ * same dungeon, reach past that cap, have any of its sampled blocks in the band's lava sea (with native lava
+ * on) or in the slice just under the band's seam that the overlay carves only after structures, or sit right
+ * under the floor of a sea or lake. A dungeon with no room is dropped. Caves, the band's open
+ * air and the open surface are not avoided: where a dungeon meets them the piece writes no block into that air,
+ * so the opening stays.
  */
 public final class NetherFloorSpireTower {
 
@@ -45,14 +48,18 @@ public final class NetherFloorSpireTower {
     static final int APRON = 2;
     /** Water at the entrance only wins when every side is water. */
     static final int WATER_PENALTY = 100000;
-    /** Most columns past the shell's widest extent an open branch's landing may be. */
-    public static final int BRANCH_MAX_DIG = 4;
-    /** Most stairs an open branch may take to reach its landing. */
-    public static final int BRANCH_MAX_STEPS = 3;
-    /** Chance a storey whose branch fits gets it open. */
-    public static final double OPEN_CHANCE = 0.6;
-    /** Chance a storey with no open branch gets a dead end instead. */
-    public static final double DEAD_END_CHANCE = 0.35;
+    /** Chance a storey below the entrance gets a dungeon (not the storey right under another one). */
+    public static final double DUNGEON_CHANCE = 0.3;
+    /** Most dungeons a tower gets. */
+    public static final int MAX_DUNGEONS = 14;
+    /** Most rooms in one dungeon. */
+    public static final int MAX_ROOMS = 6;
+    /** Longest side of a room, in columns. */
+    public static final int MAX_ROOM_SIDE = 7;
+    /** Longest passage between two rooms, in columns. */
+    public static final int MAX_PASSAGE = 8;
+    /** Tries at growing one more room. */
+    static final int GROW_TRIES = 40;
 
     private NetherFloorSpireTower() {
     }
@@ -64,6 +71,19 @@ public final class NetherFloorSpireTower {
 
         /** Whether the column's surface is water. */
         boolean water(int x, int z);
+
+        /** The top solid block row at a column: under water, the sea or lake floor. */
+        default int floorY(int x, int z) {
+            return surfaceY(x, z);
+        }
+
+        /**
+         * Whether the overlay carves this block only after structures are placed (the thin slice just under the
+         * seam), so what is there when a dungeon is written is not yet what will be there.
+         */
+        default boolean lateCarve(int x, int y, int z) {
+            return false;
+        }
 
         /** Whether the carve leaves this band block solid (netherrack before surface rules). */
         boolean bandSolid(int x, int y, int z);
@@ -110,144 +130,206 @@ public final class NetherFloorSpireTower {
         if (entranceDir < 0) {
             return new Plan(null, true, "no side has ground outside the shell with a climbable storey (side:ground" + sides + ")");
         }
-        NetherFloorSpireShape.Tower bare = new NetherFloorSpireShape.Tower(entranceY, entranceDir, apron, List.of());
-        List<int[]> taken = new ArrayList<>();
-        taken.add(profile.withTower(bare).entranceBox());
-        List<NetherFloorSpireShape.Branch> branches = new ArrayList<>();
         Map<Long, Boolean> solid = new HashMap<>();
         int[] storeys = profile.storeyRange(entranceY);
         long seed = profile.seed();
-        for (int j = storeys[0]; j < 0; j++) {
+        int lowestFloor = entranceY + storeys[0] * NetherFloorSpireShape.STOREY_HEIGHT;
+        List<NetherFloorSpireShape.Dungeon> dungeons = new ArrayList<>();
+        int last = 0;
+        for (int j = -1; j >= storeys[0] && dungeons.size() < MAX_DUNGEONS; j--) {
+            if (j == last - 1 || NetherFloorSpireMath.hash01(seed, 0x610, j, 0) >= DUNGEON_CHANCE) {
+                continue;
+            }
             int floor = entranceY + j * NetherFloorSpireShape.STOREY_HEIGHT;
-            int first = (int) Math.floor(NetherFloorSpireMath.hash01(seed, 0x601, j, 0) * 4) & 3;
-            NetherFloorSpireShape.Branch branch = null;
-            if (NetherFloorSpireMath.hash01(seed, 0x602, j, 0) < OPEN_CHANCE) {
-                for (int i = 0; i < 4 && branch == null; i++) {
-                    branch = openBranch(profile, terrain, solid, floor, (first + i) & 3, taken);
-                }
-            }
-            if (branch == null && NetherFloorSpireMath.hash01(seed, 0x603, j, 0) < DEAD_END_CHANCE) {
-                branch = deadEnd(profile, floor, first, taken);
-            }
-            if (branch != null) {
-                branches.add(branch);
-                taken.add(NetherFloorSpireShape.branchBox(cx, cz, branch));
+            double depth = entranceY == lowestFloor ? 1.0 : (entranceY - floor) / (double) (entranceY - lowestFloor);
+            NetherFloorSpireShape.Dungeon dungeon = dungeon(profile, terrain, solid, floor, j, depth);
+            if (dungeon != null) {
+                dungeons.add(dungeon);
+                last = j;
             }
         }
-        return new Plan(new NetherFloorSpireShape.Tower(entranceY, entranceDir, apron, branches), false, "");
+        java.util.Collections.reverse(dungeons);
+        return new Plan(new NetherFloorSpireShape.Tower(entranceY, entranceDir, apron, List.of(), dungeons), false, "");
     }
 
-    /** The nearest open branch from storey floor {@code floor} along {@code dir}, or {@code null}. */
-    static NetherFloorSpireShape.Branch openBranch(NetherFloorSpireShape profile, Terrain terrain, Map<Long, Boolean> solid,
-            int floor, int dir, List<int[]> taken) {
-        int cx = profile.centerX();
-        int cz = profile.centerZ();
-        int start = 0;
-        for (int y = floor - BRANCH_MAX_STEPS; y <= floor + NetherFloorSpireShape.HEADROOM + BRANCH_MAX_STEPS; y++) {
-            start = Math.max(start, profile.halfWidth(y) + 1);
+    /**
+     * Grows the dungeon off storey floor {@code floor} (storey {@code j}, {@code depth} 0 just under the entrance
+     * to 1 at the lowest storey), or {@code null} when no spur and first room fit.
+     */
+    static NetherFloorSpireShape.Dungeon dungeon(NetherFloorSpireShape profile, Terrain terrain, Map<Long, Boolean> solid,
+            int floor, int j, double depth) {
+        java.util.SplittableRandom rng = new java.util.SplittableRandom(NetherFloorSpireMath.mix(profile.seed(), 0x611, j, 0, 0));
+        int top = floor + NetherFloorSpireShape.DUNGEON_ROOM_HEIGHT + 1;
+        int shell = 0;
+        for (int y = floor - 1; y <= top; y++) {
+            shell = Math.max(shell, profile.halfWidth(y) + 1);
         }
-        for (int c = start; c <= Math.min(start + BRANCH_MAX_DIG, NetherFloorSpireShape.MAX_REACH); c++) {
-            for (int n = 0; n <= Math.min(BRANCH_MAX_STEPS, c - start); n++) {
-                for (int sign = -1; sign <= 1; sign += 2) {
-                    if (n == 0 && sign > 0) {
-                        continue;
-                    }
-                    int landing = floor + sign * n;
-                    if (landing < profile.rootY() || !landingOpen(terrain, solid, cx, cz, dir, c, landing)) {
-                        continue;
-                    }
-                    NetherFloorSpireShape.Branch branch = new NetherFloorSpireShape.Branch(floor, dir, start, landing, c, true, false);
-                    if (!clearOf(NetherFloorSpireShape.branchBox(cx, cz, branch), taken) || !fluidSafe(profile, terrain, solid, branch)) {
-                        continue;
-                    }
-                    return branch;
+        int cap = Math.min(NetherFloorSpireShape.DUNGEON_MAX_REACH, shell + 6 + (int) Math.round(depth * 22));
+        int rooms = Math.min(MAX_ROOMS, 1 + (int) Math.floor(depth * 4) + rng.nextInt(2));
+        int first = rng.nextInt(4);
+        for (int k = 0; k < 4; k++) {
+            int dir = (first + k) & 3;
+            NetherFloorSpireShape.Rect spur = along(dir, NetherFloorSpireShape.TOWER_CORE_HALF_WIDTH, shell + 1, -1, 1, false);
+            if (!terrainOk(profile, terrain, solid, spur, floor)) {
+                continue;
+            }
+            List<NetherFloorSpireShape.Rect> rects = new ArrayList<>();
+            rects.add(spur);
+            int made = 0;
+            for (int t = 0; t < GROW_TRIES && made < rooms; t++) {
+                int parentIndex;
+                int side;
+                if (made == 0) {
+                    parentIndex = 0;
+                    side = dir;
+                } else {
+                    // Grow from a room, any side but straight back towards the tower's centre.
+                    int pick = rng.nextInt(made);
+                    parentIndex = roomIndex(rects, pick);
+                    side = rng.nextInt(4);
                 }
+                NetherFloorSpireShape.Rect parent = rects.get(parentIndex);
+                int passage = Math.min(MAX_PASSAGE, 2 + (int) Math.floor(depth * 4) + rng.nextInt(3));
+                int length = Math.min(MAX_ROOM_SIDE, 3 + (int) Math.floor(depth * 4) + rng.nextInt(2));
+                int width = Math.min(MAX_ROOM_SIDE, 3 + (int) Math.floor(depth * 4) + rng.nextInt(2));
+                int edge = project(parent, side)[1];
+                int[] across = project(parent, (side + 1) & 3);
+                int axis;
+                if (made == 0) {
+                    axis = 0;
+                    passage = Math.max(0, passage - 2);
+                } else {
+                    if (across[1] - across[0] < 2) {
+                        continue;
+                    }
+                    axis = across[0] + 1 + rng.nextInt(across[1] - across[0] - 1);
+                }
+                int lo = axis - width + 2 + rng.nextInt(Math.max(1, width - 2));
+                NetherFloorSpireShape.Rect hall = passage == 0 ? null
+                        : along(side, edge + 1, edge + passage, axis - 1, axis + 1, false);
+                NetherFloorSpireShape.Rect room = along(side, edge + passage + 1, edge + passage + length, lo, lo + width - 1, true);
+                if (!fits(profile, terrain, solid, rects, parentIndex, hall, room, floor, cap)) {
+                    continue;
+                }
+                if (hall != null) {
+                    rects.add(hall);
+                }
+                rects.add(room);
+                made++;
+            }
+            if (made > 0) {
+                return new NetherFloorSpireShape.Dungeon(floor, dir, rects);
             }
         }
         return null;
     }
 
-    /**
-     * The dead end from storey floor {@code floor} along {@code dir}: as deep into the shell as it goes while the
-     * next column (its door) and the cells beside the corridor are still inside the outline on every row it
-     * clears; {@code null} when that does not reach past the storey into the shell.
-     */
-    static NetherFloorSpireShape.Branch deadEnd(NetherFloorSpireShape profile, int floor, int dir, List<int[]> taken) {
-        int cx = profile.centerX();
-        int cz = profile.centerZ();
-        int side = (dir + 1) & 3;
-        int end = NetherFloorSpireShape.TOWER_CORE_HALF_WIDTH - 1;
-        for (int c = NetherFloorSpireShape.TOWER_CORE_HALF_WIDTH; c <= NetherFloorSpireShape.MAX_REACH; c++) {
-            boolean shellAhead = true;
-            for (int m = -NetherFloorSpireShape.CORRIDOR_HALF_WIDTH - 1; m <= NetherFloorSpireShape.CORRIDOR_HALF_WIDTH + 1 && shellAhead; m++) {
-                for (int y = floor - 1; y <= floor + NetherFloorSpireShape.HEADROOM + 1 && shellAhead; y++) {
-                    int x = cx + NetherFloorSpireShape.DX[dir] * (c + 1) + NetherFloorSpireShape.DX[side] * m;
-                    int z = cz + NetherFloorSpireShape.DZ[dir] * (c + 1) + NetherFloorSpireShape.DZ[side] * m;
-                    int xs = cx + NetherFloorSpireShape.DX[dir] * c + NetherFloorSpireShape.DX[side] * m;
-                    int zs = cz + NetherFloorSpireShape.DZ[dir] * c + NetherFloorSpireShape.DZ[side] * m;
-                    shellAhead = profile.insideOutline(x, y, z) && profile.insideOutline(xs, y, zs);
+    private static int roomIndex(List<NetherFloorSpireShape.Rect> rects, int pick) {
+        int n = 0;
+        for (int i = 0; i < rects.size(); i++) {
+            if (rects.get(i).room()) {
+                if (n == pick) {
+                    return i;
                 }
+                n++;
             }
-            if (!shellAhead) {
-                break;
-            }
-            end = c;
         }
-        double room = profile.minInteriorRadius(floor, floor + NetherFloorSpireShape.STOREY_HEIGHT);
-        if (end < (int) Math.ceil(room)) {
-            return null;
-        }
-        NetherFloorSpireShape.Branch branch = new NetherFloorSpireShape.Branch(floor, dir, end + 1, floor, end, false, false);
-        return clearOf(NetherFloorSpireShape.branchBox(cx, cz, branch), taken) ? branch : null;
+        throw new IllegalStateException("no room " + pick);
     }
 
-    /** Whether {@code box}, grown by one block each way, touches none of {@code taken}. */
-    static boolean clearOf(int[] box, List<int[]> taken) {
-        int[] grown = {box[0] - 1, box[1] - 1, box[2] - 1, box[3] + 1, box[4] + 1, box[5] + 1};
-        for (int[] other : taken) {
-            if (NetherFloorSpireConflicts.intersects(grown, other)) {
+    /** The rect covering columns {@code a..b} along {@code dir} and {@code p..q} across it (offsets from the centre). */
+    static NetherFloorSpireShape.Rect along(int dir, int a, int b, int p, int q, boolean room) {
+        int side = (dir + 1) & 3;
+        int x0 = Integer.MAX_VALUE;
+        int z0 = Integer.MAX_VALUE;
+        int x1 = Integer.MIN_VALUE;
+        int z1 = Integer.MIN_VALUE;
+        for (int major : new int[] {a, b}) {
+            for (int minor : new int[] {p, q}) {
+                int x = NetherFloorSpireShape.DX[dir] * major + NetherFloorSpireShape.DX[side] * minor;
+                int z = NetherFloorSpireShape.DZ[dir] * major + NetherFloorSpireShape.DZ[side] * minor;
+                x0 = Math.min(x0, x);
+                z0 = Math.min(z0, z);
+                x1 = Math.max(x1, x);
+                z1 = Math.max(z1, z);
+            }
+        }
+        return new NetherFloorSpireShape.Rect(x0, z0, x1, z1, room);
+    }
+
+    /** The lowest and highest distance a rect's columns reach along {@code dir}. */
+    static int[] project(NetherFloorSpireShape.Rect r, int dir) {
+        int a = NetherFloorSpireShape.DX[dir] * r.x0() + NetherFloorSpireShape.DZ[dir] * r.z0();
+        int b = NetherFloorSpireShape.DX[dir] * r.x1() + NetherFloorSpireShape.DZ[dir] * r.z1();
+        return new int[] {Math.min(a, b), Math.max(a, b)};
+    }
+
+    /** Whether a new passage (may be {@code null}) and room can join the dungeon. */
+    static boolean fits(NetherFloorSpireShape profile, Terrain terrain, Map<Long, Boolean> solid,
+            List<NetherFloorSpireShape.Rect> rects, int parentIndex, NetherFloorSpireShape.Rect hall,
+            NetherFloorSpireShape.Rect room, int floor, int cap) {
+        for (int i = 0; i < rects.size(); i++) {
+            NetherFloorSpireShape.Rect other = rects.get(i);
+            boolean joins = i == parentIndex;
+            if ((room.overlaps(other, 1) && !(joins && hall == null)) || (hall != null && !joins && hall.overlaps(other, 1))) {
+                return false;
+            }
+        }
+        for (NetherFloorSpireShape.Rect r : hall == null ? List.of(room) : List.of(hall, room)) {
+            if (Math.max(Math.max(Math.abs(r.x0()), Math.abs(r.x1())), Math.max(Math.abs(r.z0()), Math.abs(r.z1()))) > cap
+                    || touchesOutline(profile, r, floor) || !terrainOk(profile, terrain, solid, r, floor)) {
                 return false;
             }
         }
         return true;
     }
 
-    /**
-     * Whether no cell of an open branch outside the shell's outline, its walls (one block either side), its
-     * ceiling, the row under its treads or the column past its end is a band block the carve leaves as lava sea.
-     */
-    static boolean fluidSafe(NetherFloorSpireShape profile, Terrain terrain, Map<Long, Boolean> memo, NetherFloorSpireShape.Branch branch) {
+    /** Whether a rect, with its walls, floor and ceiling, touches the tower's outline. */
+    static boolean touchesOutline(NetherFloorSpireShape profile, NetherFloorSpireShape.Rect r, int floor) {
         int cx = profile.centerX();
         int cz = profile.centerZ();
-        int dir = branch.dir();
-        int side = (dir + 1) & 3;
-        for (int major = NetherFloorSpireShape.TOWER_CORE_HALF_WIDTH; major <= branch.end() + 1; major++) {
-            int[] tread = NetherFloorSpireShape.branchTread(branch, Math.min(major, branch.end()));
-            for (int m = -NetherFloorSpireShape.CORRIDOR_HALF_WIDTH - 1; m <= NetherFloorSpireShape.CORRIDOR_HALF_WIDTH + 1; m++) {
-                for (int y = tread[0] - 1; y <= tread[0] + NetherFloorSpireShape.HEADROOM + 1; y++) {
-                    int x = cx + NetherFloorSpireShape.DX[dir] * major + NetherFloorSpireShape.DX[side] * m;
-                    int z = cz + NetherFloorSpireShape.DZ[dir] * major + NetherFloorSpireShape.DZ[side] * m;
-                    if (!profile.insideOutline(x, y, z) && terrain.bandUsable(x, y, z, false) && !solid(terrain, memo, x, y, z)
-                            && !terrain.bandUsable(x, y, z, true)) {
-                        return false;
+        int top = floor + r.height() + 1;
+        for (int y = floor - 1; y <= top; y++) {
+            int h = profile.halfWidth(y);
+            for (int dx = r.x0() - 1; dx <= r.x1() + 1; dx++) {
+                for (int dz = r.z0() - 1; dz <= r.z1() + 1; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) <= h && profile.insideOutline(cx + dx, y, cz + dz)) {
+                        return true;
                     }
                 }
             }
         }
-        return true;
+        return false;
     }
 
-    /** Whether column {@code c} out along {@code dir}, and the next one, have band floor at {@code y} and air above. */
-    static boolean landingOpen(Terrain terrain, Map<Long, Boolean> memo, int cx, int cz, int dir, int c, int y) {
-        for (int k = 0; k <= 1; k++) {
-            int x = cx + NetherFloorSpireShape.DX[dir] * (c + k);
-            int z = cz + NetherFloorSpireShape.DZ[dir] * (c + k);
-            if (!terrain.bandUsable(x, y, z, false) || !solid(terrain, memo, x, y, z)) {
-                return false;
-            }
-            for (int dy = 1; dy <= NetherFloorSpireShape.HEADROOM; dy++) {
-                if (!terrain.bandUsable(x, y + dy, z, true) || solid(terrain, memo, x, y + dy, z)) {
+    /**
+     * Whether no sampled block of a rect's walls, floor or ceiling (its corners and centre, grown by one, on the
+     * floor row, the middle row and the ceiling row) is in the band's lava sea or right under a sea or lake floor.
+     */
+    static boolean terrainOk(NetherFloorSpireShape profile, Terrain terrain, Map<Long, Boolean> solid,
+            NetherFloorSpireShape.Rect r, int floor) {
+        int cx = profile.centerX();
+        int cz = profile.centerZ();
+        int top = floor + r.height() + 1;
+        int[] xs = {r.x0() - 1, Math.floorDiv(r.x0() + r.x1(), 2), r.x1() + 1};
+        int[] zs = {r.z0() - 1, Math.floorDiv(r.z0() + r.z1(), 2), r.z1() + 1};
+        for (int dx : xs) {
+            for (int dz : zs) {
+                int x = cx + dx;
+                int z = cz + dz;
+                if (profile.insideOutline(x, floor + 1, z)) {
+                    continue;
+                }
+                if (terrain.water(x, z) && top >= terrain.floorY(x, z) - 1) {
                     return false;
+                }
+                for (int y : new int[] {floor, floor + 2, top}) {
+                    if (terrain.lateCarve(x, y, z)) {
+                        return false;
+                    }
+                    if (terrain.bandUsable(x, y, z, false) && !solid(terrain, solid, x, y, z) && !terrain.bandUsable(x, y, z, true)) {
+                        return false;
+                    }
                 }
             }
         }
