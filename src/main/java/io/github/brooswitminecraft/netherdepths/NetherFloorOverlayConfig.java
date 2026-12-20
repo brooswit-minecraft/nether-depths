@@ -57,6 +57,9 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.BooleanValue NATIVE_FEATURES;
     public static final ModConfigSpec.BooleanValue NATIVE_LAVA;
     public static final ModConfigSpec.BooleanValue FORTRESS;
+    public static final ModConfigSpec.BooleanValue BASTION_REMNANT;
+    public static final ModConfigSpec.BooleanValue NETHER_FOSSIL;
+    public static final ModConfigSpec.BooleanValue RUINED_PORTAL;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -105,6 +108,22 @@ public final class NetherFloorOverlayConfig {
                         + "where every piece fits the carved band and stays clear of Deep Dark. Never in the real "
                         + "Nether. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayFortress", true);
+        BASTION_REMNANT = builder
+                .comment("On by default. When true, the overlay band can hold bastion remnants: vanilla bastion pieces, "
+                        + "loot chests and piglins, placed only where every piece fits the carved band and stays clear of "
+                        + "Deep Dark, and never overlapping an overlay fortress's placement. Never in the real Nether. "
+                        + "Only affects chunks generated after the change.")
+                .define("netherFloorOverlayBastionRemnant", true);
+        NETHER_FOSSIL = builder
+                .comment("On by default. When true, the overlay band can hold Nether fossils (vanilla bone block "
+                        + "fossils on the band's floors, in the Nether biomes that have them). Never in the real Nether. "
+                        + "Only affects chunks generated after the change.")
+                .define("netherFloorOverlayNetherFossil", true);
+        RUINED_PORTAL = builder
+                .comment("On by default. When true, the overlay band can hold Nether-style ruined portals (vanilla "
+                        + "ruined portal templates with the Nether setup: blackstone, magma, netherrack spread and a loot "
+                        + "chest). Never in the real Nether. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayRuinedPortal", true);
         SPEC = builder.build();
     }
 
@@ -205,6 +224,33 @@ public final class NetherFloorOverlayConfig {
     public static boolean fortress() {
         try {
             return FORTRESS.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #BASTION_REMNANT}, or its default (on) when the config is not loaded yet. */
+    public static boolean bastionRemnant() {
+        try {
+            return BASTION_REMNANT.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #NETHER_FOSSIL}, or its default (on) when the config is not loaded yet. */
+    public static boolean netherFossil() {
+        try {
+            return NETHER_FOSSIL.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #RUINED_PORTAL}, or its default (on) when the config is not loaded yet. */
+    public static boolean ruinedPortal() {
+        try {
+            return RUINED_PORTAL.get();
         } catch (IllegalStateException notLoaded) {
             return true;
         }

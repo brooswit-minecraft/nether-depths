@@ -242,6 +242,10 @@ public final class NetherFloorOverlayFeatures {
                 return false;
             }
             boolean destinationOutsideGeneratingChunk = new ChunkPos(pos).x != generatingChunk.x || new ChunkPos(pos).z != generatingChunk.z;
+            if (!destinationOutsideGeneratingChunk
+                    && NetherFloorFortressWrites.wrote(level.getChunk(pos.getX() >> 4, pos.getZ() >> 4), pos)) {
+                return true; // never replace a block an overlay structure wrote
+            }
             double seam = NetherFloorOverworldPreset.seamHeight(
                     ((ServerChunkCache) level.getChunkSource()).randomState(),
                     pos.getX(), pos.getZ(), entry.bounds());
