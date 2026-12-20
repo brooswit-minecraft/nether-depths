@@ -41,8 +41,13 @@ class NetherFloorFeatureInventoryTest {
         }
         assertEquals(Handling.EXISTING_QUARTZ_PASS, classify("ore_quartz_nether"));
         assertEquals(Handling.PLACED_HERE, classify("ore_quartz_deltas"), "deltas quartz is not covered by the quartz pass");
-        assertEquals(Handling.EXISTING_GLOWSTONE_PASS, classify("glowstone"));
-        assertEquals(Handling.EXISTING_GLOWSTONE_PASS, classify("glowstone_extra"));
+        assertEquals(Handling.GLOWSTONE, classify("glowstone"));
+        assertEquals(Handling.GLOWSTONE, classify("glowstone_extra"));
+        assertTrue(placedAsGlowstone("minecraft", "glowstone"));
+        assertTrue(placedAsGlowstone("minecraft", "glowstone_extra"));
+        assertFalse(placedAsGlowstone("othermod", "glowstone"));
+        assertFalse(placedAsGlowstone("minecraft", "ore_magma"));
+        assertFalse(placedHere("minecraft", "glowstone", true), "glowstone has its own slots, never the shared ones");
         assertFalse(placedHere("othermod", "crimson_fungi"));
         assertTrue(placedHere("minecraft", "crimson_fungi"));
     }
@@ -59,7 +64,66 @@ class NetherFloorFeatureInventoryTest {
         }
         assertTrue(counts.get(Handling.PLACED_HERE) > counts.get(Handling.LAVA_WORK));
         assertEquals(4, counts.get(Handling.EXISTING_QUARTZ_PASS), "ore_quartz_nether in four biomes");
-        assertEquals(10, counts.get(Handling.EXISTING_GLOWSTONE_PASS), "two glowstone features in five biomes");
+        assertEquals(10, counts.get(Handling.GLOWSTONE), "two glowstone features in five biomes");
+    }
+
+    @Test
+    void onlyCeilingFeaturesSeeTheStoneCeilingAsNetherrack() {
+        Set<String> all = new java.util.HashSet<>();
+        for (Map<Integer, List<String>> steps : VANILLA.values()) {
+            steps.values().forEach(all::addAll);
+        }
+        for (String feature : CEILING_FEATURES) {
+            assertTrue(all.contains(feature), feature + " is a vanilla Nether feature");
+            assertTrue(readsStoneCeilingAsNetherrack("minecraft", feature), feature);
+            assertFalse(readsStoneCeilingAsNetherrack("othermod", feature), feature);
+        }
+        assertFalse(readsStoneCeilingAsNetherrack("minecraft", "twisting_vines"), "grows up from the floor");
+        assertFalse(readsStoneCeilingAsNetherrack("minecraft", "ore_magma"));
+        assertFalse(readsStoneCeilingAsNetherrack("minecraft", "crimson_fungi"));
+    }
+
+    @Test
+    void glowstoneSeedSlotsNeverMeetTheSharedOnes() {
+        // The shared slots of a step run 0, 1, 2, ... over the union of the step's features in the chunk's biomes.
+        for (int step = 0; step < 11; step++) {
+            Set<String> union = new java.util.HashSet<>();
+            for (Map<Integer, List<String>> steps : VANILLA.values()) {
+                union.addAll(steps.getOrDefault(step, List.of()));
+            }
+            assertTrue(union.size() + 10 < GLOWSTONE_SEED_SLOT, "step " + step + " has " + union.size() + " features");
+        }
+    }
+
+    @Test
+    void sectionAccessFindsTheRealSectionOfABandY() {
+        // Band from Y -256 in a world whose lowest section is -16: band Y 0..15 is the real chunk's section 0.
+        assertEquals(0, realSectionIndex(0, -256, -16));
+        assertEquals(0, realSectionIndex(15, -256, -16));
+        assertEquals(1, realSectionIndex(16, -256, -16));
+        assertEquals(3, realSectionIndex(63, -256, -16));
+        // A band that starts above the world's bottom, on a section boundary.
+        assertEquals(4, realSectionIndex(0, -64, -8));
+        assertEquals(7, realSectionIndex(63, -64, -8));
+        // Not on a section boundary: section-local Y would not match, so no section.
+        assertEquals(-1, realSectionIndex(10, -250, -16));
+        // Section-local Y of band and world agree whenever an index is given.
+        for (int y = 0; y < 64; y++) {
+            assertEquals(Math.floorMod(y, 16), Math.floorMod(worldY(y, -256), 16));
+        }
+    }
+
+    @Test
+    void glowstoneHomeChunkIncludesItsOwnColumnsOnly() {
+        assertTrue(NetherFloorFeatureInventory.inChunk(0, 0, 0, 0));
+        assertTrue(NetherFloorFeatureInventory.inChunk(15, 15, 0, 0));
+        assertFalse(NetherFloorFeatureInventory.inChunk(16, 0, 0, 0));
+        assertFalse(NetherFloorFeatureInventory.inChunk(0, -1, 0, 0));
+        // Negative coordinates: chunk -1 is x -16..-1.
+        assertTrue(NetherFloorFeatureInventory.inChunk(-1, -16, -1, -1));
+        assertTrue(NetherFloorFeatureInventory.inChunk(-16, -1, -1, -1));
+        assertFalse(NetherFloorFeatureInventory.inChunk(-17, -1, -1, -1));
+        assertFalse(NetherFloorFeatureInventory.inChunk(0, -1, -1, -1));
     }
 
     @Test

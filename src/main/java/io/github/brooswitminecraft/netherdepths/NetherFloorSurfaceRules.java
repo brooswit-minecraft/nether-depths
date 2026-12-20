@@ -22,6 +22,12 @@ package io.github.brooswitminecraft.netherdepths;
  * floor lava holes below Nether Y 32, which are reported as
  * {@link Material#LAVA_HOLE} so the caller can account for them separately
  * instead of placing lava.
+ *
+ * <p>One deliberate change, only without a lava sea: vanilla puts crimson and warped nylium only on
+ * floors at Nether Y 31 and above, because everything below is its lava sea. The band has no lava sea
+ * unless native lava is on, and its floors sit far below 31, so with {@code lavaSea} false the forests
+ * get nylium (and wart blocks) at any height. The {@code nether_floor_overworld} preset's own surface
+ * rule drops that gate for the same reason.
  */
 public final class NetherFloorSurfaceRules {
 
@@ -65,7 +71,19 @@ public final class NetherFloorSurfaceRules {
         return (int) (surfaceNoise * 2.75 + 3.0 + random * 0.25);
     }
 
+    /** Vanilla's rule, with the lava sea below Nether Y 32 that vanilla assumes. */
     public static Material apply(NetherBiome biome, Sample s) {
+        return apply(biome, s, true);
+    }
+
+    /**
+     * The rule for the band.
+     *
+     * @param lavaSea true when carved air below Nether Y 32 is a lava sea (native lava on); false keeps nylium off
+     *                no floor for being low
+     */
+    public static Material apply(NetherBiome biome, Sample s, boolean lavaSea) {
+        boolean nyliumHeight = !lavaSea || s.netherY() >= 31;
         boolean floorWithDepth = s.stoneAbove() <= 1 + s.surfaceDepth();
         boolean ceilingWithDepth = s.stoneBelow() <= 1 + s.surfaceDepth();
         boolean floorTop = s.stoneAbove() <= 1;
@@ -98,10 +116,10 @@ public final class NetherFloorSurfaceRules {
             if (s.netherY() < 32 && hole) {
                 return Material.LAVA_HOLE;
             }
-            if (biome == NetherBiome.WARPED_FOREST && s.netherrackNoise() < 0.54 && s.netherY() >= 31) {
+            if (biome == NetherBiome.WARPED_FOREST && s.netherrackNoise() < 0.54 && nyliumHeight) {
                 return s.netherWart() >= 1.17 ? Material.WARPED_WART_BLOCK : Material.WARPED_NYLIUM;
             }
-            if (biome == NetherBiome.CRIMSON_FOREST && s.netherrackNoise() < 0.54 && s.netherY() >= 31) {
+            if (biome == NetherBiome.CRIMSON_FOREST && s.netherrackNoise() < 0.54 && nyliumHeight) {
                 return s.netherWart() >= 1.17 ? Material.NETHER_WART_BLOCK : Material.CRIMSON_NYLIUM;
             }
         }

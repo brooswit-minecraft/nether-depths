@@ -15,7 +15,6 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
-import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureType;
@@ -214,7 +213,7 @@ public final class NetherFloorOverlayPortalFrameStructure extends Structure impl
             start = Math.min(start, windowTop + 1);
         }
         int lowest = Math.max(NetherFloorOverlayPortalFrameFit.lowestFloorY(firstCarvedY), windowBottom);
-        DensityFunction density = entry.netherRandomState().router().finalDensity();
+        NetherFloorProfiledDensity density = NetherFloorProfiledDensity.of(entry);
         int floorY = start <= lowest ? Integer.MIN_VALUE
                 : NetherFloorOverlayStructureFit.fossilFloor(probe.floorColumnX(), probe.floorColumnZ(), start, lowest - 1,
                         (bx, by, bz) -> NetherFloorOverlayTerrain.netherDensityAt(density, bx, by, bz, lowerY)

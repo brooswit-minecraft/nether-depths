@@ -22,7 +22,6 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -269,7 +268,7 @@ public final class NetherFloorOverlayFortressStructure extends Structure impleme
         int firstCarvedY = firstCarvedY(minBuildHeight);
         int seaTop = NetherFloorNativeLava.seaTopY(entry);
         double lowerY = entry.bounds().lowerY();
-        DensityFunction density = entry.netherRandomState().router().finalDensity();
+        NetherFloorProfiledDensity density = NetherFloorProfiledDensity.of(entry);
         NetherFloorOverlayFortressFit.CarveTops tops = NetherFloorOverlayFortressFit.CarveTops.over(
                 area.minX(), area.minZ(), area.maxX(), area.maxZ(),
                 (x, z) -> NetherFloorOverworldPreset.seamHeight(randomState, x, z, entry.bounds()));

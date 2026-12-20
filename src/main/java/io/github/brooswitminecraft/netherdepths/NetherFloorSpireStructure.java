@@ -16,7 +16,6 @@ import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureType;
@@ -257,14 +256,14 @@ public final class NetherFloorSpireStructure extends Structure {
 
     /**
      * The terrain the tower's entrance and side dungeons are planned on, from noise only: the generator's own surface heights and
-     * water, and the band as the overlay's carve fills it (the real Nether's final density with the band's Y
+     * water, and the band as the overlay's carve fills it (the real Nether's final density, shaped by each biome's terrain profile, with the band's Y
      * remap, pure Nether only below the blend under the carve top, above the first carved row, and with native
      * lava on, not in the lava sea).
      */
     private static NetherFloorSpireTower.Terrain terrain(NetherFloorOverlayRegistry.Entry entry, ChunkGenerator generator,
             LevelHeightAccessor heightAccessor, RandomState randomState, NetherFloorOverlayFortressFit.CarveTops tops,
             int firstCarvedY) {
-        DensityFunction density = entry.netherRandomState().router().finalDensity();
+        NetherFloorProfiledDensity density = NetherFloorProfiledDensity.of(entry);
         double lowerY = entry.bounds().lowerY();
         boolean lava = NetherFloorOverlayConfig.nativeLava();
         int seaTop = NetherFloorNativeLava.seaTopY(entry);

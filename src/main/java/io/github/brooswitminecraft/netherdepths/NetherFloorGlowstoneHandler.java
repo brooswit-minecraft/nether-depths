@@ -120,6 +120,29 @@ public final class NetherFloorGlowstoneHandler {
         return isNewChunk || currentlyPending;
     }
 
+    /**
+     * Whether this handler places glowstone in newly generated chunks of a level. Not in an overlay world whose band
+     * feature pass is on: there {@link NetherFloorBandFeatures} places vanilla's own {@code glowstone_extra} and
+     * {@code glowstone}, seeded, at generation time. The preset, the generic biome-source route and an overlay world
+     * with the band feature pass switched off keep this handler. Chunks already marked pending before that change
+     * are still finished, so no promised decoration is lost.
+     *
+     * @param presetOrBiomeSource the level is the preset or uses this mod's biome source
+     * @param overlayActive       the Mixin-wired overlay is active for the level
+     * @param bandFeaturesOn      {@code netherFloorOverlayNativeFeatures} is on
+     */
+    public static boolean placesInNewChunks(boolean presetOrBiomeSource, boolean overlayActive, boolean bandFeaturesOn) {
+        return presetOrBiomeSource || !(overlayActive && bandFeaturesOn);
+    }
+
+    private static boolean placesInNewChunks(ServerLevel level) {
+        return placesInNewChunks(
+                NetherFloorOverworldPreset.isNetherFloorOverworld(level)
+                        || NetherFloorOverworldPreset.isGenericNetherFloorBiomeSource(level),
+                NetherFloorOverworldPreset.isGenericOverlayActive(level),
+                NetherFloorOverlayConfig.nativeFeatures());
+    }
+
     @SubscribeEvent
     public static void onChunkLoad(ChunkEvent.Load event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !NetherFloorOverworldPreset.isNetherFloorActive(level)) {
@@ -127,7 +150,9 @@ public final class NetherFloorGlowstoneHandler {
         }
         ChunkAccess chunk = event.getChunk();
         boolean currentlyPending = chunk.getData(ModAttachments.NETHER_FLOOR_GLOWSTONE_PENDING);
-        boolean shouldQueue = shouldMarkPendingAndQueue(event.isNewChunk(), currentlyPending);
+        // A new chunk of an overlay world whose band pass placed vanilla glowstone at generation is not ours.
+        boolean newAndOurs = event.isNewChunk() && placesInNewChunks(level);
+        boolean shouldQueue = shouldMarkPendingAndQueue(newAndOurs, currentlyPending);
         if (!shouldQueue) {
             // Neither a first-time generation event nor an already-pending
             // retry: an old, pre-existing chunk this handler has never
@@ -136,7 +161,7 @@ public final class NetherFloorGlowstoneHandler {
             // 58151 retrofit fix).
             return;
         }
-        if (event.isNewChunk()) {
+        if (newAndOurs) {
             // The only moment a chunk is ever marked pending: never on an
             // ordinary later load of an already-existing (pre-feature or
             // already-decorated) chunk.
