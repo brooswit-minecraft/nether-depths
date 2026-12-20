@@ -94,13 +94,13 @@ class NetherFloorBandOresTest {
 
     @Test
     void depositsReplaceOnlyTheBandsGeneratedNetherStone() {
-        for (String id : List.of("minecraft:netherrack", "minecraft:basalt", "minecraft:blackstone")) {
+        for (String id : List.of("minecraft:netherrack", "minecraft:basalt", "minecraft:blackstone", "minecraft:soul_soil")) {
             assertTrue(NetherFloorBandOres.replaceable(id), id);
         }
         for (String id : List.of("minecraft:bedrock", "minecraft:deepslate", "minecraft:cobbled_deepslate",
                 "minecraft:sculk", "minecraft:sculk_vein", "minecraft:sculk_catalyst", "minecraft:sculk_shrieker",
                 "minecraft:stone", "minecraft:tuff", "minecraft:air", "minecraft:cave_air", "minecraft:lava",
-                "minecraft:water", "minecraft:soul_sand", "minecraft:soul_soil", "minecraft:magma_block",
+                "minecraft:water", "minecraft:soul_sand", "minecraft:magma_block",
                 "minecraft:glowstone", "minecraft:nether_gold_ore", "minecraft:nether_quartz_ore",
                 "minecraft:ancient_debris", "minecraft:polished_blackstone_bricks", "minecraft:gilded_blackstone",
                 "minecraft:chiseled_polished_blackstone", "minecraft:polished_basalt", "minecraft:nether_bricks",

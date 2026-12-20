@@ -152,7 +152,7 @@ public final class NetherFloorOverlayConfig {
                 .comment("On by default. When true, newly generated chunks get deposits of the Overworld's deepslate ores "
                         + "in the overlay's carved band: coal, copper and iron common, gold, redstone and lapis less so, "
                         + "diamond rare and emerald rarest, in all five Nether biomes, with Basalt Deltas the richest. "
-                        + "They replace only the band's generated netherrack, basalt and blackstone, never bedrock, Deep "
+                        + "They replace only the band's generated netherrack, basalt, blackstone and soul soil, never bedrock, Deep "
                         + "Dark, structures or anything outside the band, and leave the Nether's own ores where they were. "
                         + "Set false for a band with only the Nether's own ores. Never in the real Nether. Only affects "
                         + "chunks generated after the change.")

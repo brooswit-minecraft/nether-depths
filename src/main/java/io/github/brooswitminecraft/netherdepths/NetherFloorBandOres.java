@@ -42,12 +42,14 @@ public final class NetherFloorBandOres {
             List.of("nether_wastes", "soul_sand_valley", "basalt_deltas", "crimson_forest", "warped_forest");
 
     /**
-     * The blocks a deposit may replace: the overlay band's generated Nether stone. Not soul sand or soul soil (a
-     * surface skin), not bedrock, deepslate or sculk (the floor rows and Deep Dark), not air or fluids, and not
-     * structure blocks (polished, brick, gilded and chiseled blackstone, bone blocks, obsidian). Plain blackstone
-     * and basalt also appear in overlay structures, which the write guard keeps out separately.
+     * The blocks a deposit may replace: the overlay band's generated Nether stone, and soul soil, which makes up
+     * most of a soul sand valley's solid ground in the band (soul sand, the loose floor, is left alone). Not
+     * bedrock, deepslate or sculk (the floor rows and Deep Dark), not air or fluids, and not structure blocks
+     * (polished, brick, gilded and chiseled blackstone, bone blocks, obsidian). Plain blackstone and basalt also
+     * appear in overlay structures, which the write guard keeps out separately.
      */
-    public static final Set<String> SUBSTRATE = Set.of("minecraft:netherrack", "minecraft:basalt", "minecraft:blackstone");
+    public static final Set<String> SUBSTRATE =
+            Set.of("minecraft:netherrack", "minecraft:basalt", "minecraft:blackstone", "minecraft:soul_soil");
 
     /** Block tag holding {@link #SUBSTRATE}. */
     public static final String SUBSTRATE_TAG = "netherdepths:band_ore_replaceable";
@@ -88,7 +90,7 @@ public final class NetherFloorBandOres {
     /**
      * The deposits, common to rare: per chunk eight veins each of coal, copper and iron, two or three of gold,
      * redstone and lapis, one diamond vein and an emerald vein in one chunk of three; Basalt Deltas add as much
-     * again, three times the diamonds and four times the emeralds. The band is mostly open, so a vein places far
+     * again (a little more redstone and lapis), three times the diamonds and four times the emeralds. The band is mostly open, so a vein places far
      * fewer blocks than its size; diamond and emerald veins are bigger than vanilla's so they still show.
      */
     public static final List<Ore> ORES = List.of(
@@ -97,9 +99,9 @@ public final class NetherFloorBandOres {
             new Ore("iron", "minecraft:deepslate_iron_ore", 9, 8, 1, 8, 1),
             new Ore("gold", "minecraft:deepslate_gold_ore", 9, 3, 1, 3, 1),
             new Ore("redstone", "minecraft:deepslate_redstone_ore", 8, 3, 1, 4, 1),
-            new Ore("lapis", "minecraft:deepslate_lapis_ore", 7, 2, 1, 2, 1),
-            new Ore("diamond", "minecraft:deepslate_diamond_ore", 8, 1, 1, 2, 1),
-            new Ore("emerald", "minecraft:deepslate_emerald_ore", 5, 1, 3, 1, 1));
+            new Ore("lapis", "minecraft:deepslate_lapis_ore", 7, 2, 1, 3, 1),
+            new Ore("diamond", "minecraft:deepslate_diamond_ore", 10, 1, 1, 2, 1),
+            new Ore("emerald", "minecraft:deepslate_emerald_ore", 6, 1, 3, 1, 1));
 
     private NetherFloorBandOres() {
     }
