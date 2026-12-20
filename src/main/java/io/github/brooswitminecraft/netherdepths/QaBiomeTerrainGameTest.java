@@ -37,10 +37,11 @@ public final class QaBiomeTerrainGameTest {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long EXPECTED_SEED = 500500500L;
-    private static final int SEARCH_RADIUS_BLOCKS = 2048;
+    private static final int SEARCH_RADIUS_BLOCKS = 4096;
+    private static final int MIN_ROWS = 14;
     private static final int SEARCH_STEP = 32;
     private static final int INTERIOR_QUARTS = 9;
-    private static final int AREA = 24;
+    private static final int AREA = 32;
 
     private QaBiomeTerrainGameTest() {
     }
@@ -48,7 +49,10 @@ public final class QaBiomeTerrainGameTest {
     private record Example(NetherFloorTerrainProfiles.Profile profile, int x, int z) {
     }
 
-    private record ColumnShape(int floor, int headroom, int open, int rows) {
+    private record ColumnShape(int floor, int headroom, int open, int rows, int runs) {
+        boolean pillar() {
+            return open == 0;
+        }
     }
 
     @GameTest(template = "qa_empty", timeoutTicks = 2400)
@@ -83,7 +87,8 @@ public final class QaBiomeTerrainGameTest {
                     int z = gz * SEARCH_STEP;
                     NetherFloorTerrainProfiles.Profile p = NetherFloorProfiledDensity.profileAt(entry, QuartPos.fromBlock(x), QuartPos.fromBlock(z));
                     tally.merge(p, 1, Integer::sum);
-                    if (!examples.containsKey(p) && interior(entry, p, x, z)) {
+                    if (!examples.containsKey(p) && deepEnough(entry, randomState, x, z, firstCarvedY)
+                            && interior(entry, p, x, z) && noDeepDark(generator, randomState, x, z, firstCarvedY + 8)) {
                         examples.put(p, new Example(p, x, z));
                     }
                 }
@@ -104,6 +109,8 @@ public final class QaBiomeTerrainGameTest {
         for (Example e : examples.values()) {
             List<ColumnShape> now = new ArrayList<>();
             List<ColumnShape> before = new ArrayList<>();
+            ColumnShape[][] gridNow = new ColumnShape[AREA][AREA];
+            ColumnShape[][] gridOld = new ColumnShape[AREA][AREA];
             long rows = 0;
             long differing = 0;
             for (int x = e.x() - AREA / 2; x < e.x() + AREA / 2; x++) {
@@ -125,11 +132,16 @@ public final class QaBiomeTerrainGameTest {
                             differing++;
                         }
                     }
-                    now.add(shape(a, firstCarvedY - minY));
-                    before.add(shape(b, firstCarvedY - minY));
+                    ColumnShape sn = shape(a, firstCarvedY - minY);
+                    ColumnShape so = shape(b, firstCarvedY - minY);
+                    now.add(sn);
+                    before.add(so);
+                    gridNow[x - e.x() + AREA / 2][z - e.z() + AREA / 2] = sn;
+                    gridOld[x - e.x() + AREA / 2][z - e.z() + AREA / 2] = so;
                 }
             }
-            LOGGER.info("NDQA dens {} at {} {}: new {} | old {}", e.profile(), e.x(), e.z(), summary(now), summary(before));
+            LOGGER.info("NDQA dens {} at {} {}: new {} floor step {} | old {} floor step {}", e.profile(), e.x(), e.z(),
+                    summary(now), roughness(gridNow), summary(before), roughness(gridOld));
             LOGGER.info("NDQA bd {}: {} of {} band densities differ from the old shape bit for bit", e.profile(), differing, rows);
         }
 
@@ -201,11 +213,11 @@ public final class QaBiomeTerrainGameTest {
 
         // 4. Lines across biome boundaries: biggest neighbouring floor step, new vs old (density only).
         List<Example> list = new ArrayList<>(examples.values());
-        for (int i = 0; i + 1 < list.size() && i < 3; i++) {
+        for (int i = 0; i + 1 < list.size() && i < 4; i++) {
             Example a = list.get(i);
             Example b = list.get(i + 1);
-            int steps = Math.max(Math.abs(b.x() - a.x()), Math.abs(b.z() - a.z()));
-            steps = Math.min(steps, 1024);
+            int dist = Math.max(1, Math.max(Math.abs(b.x() - a.x()), Math.abs(b.z() - a.z())));
+            int steps = Math.min(dist, 1024);
             int maxNew = 0;
             int maxOld = 0;
             double sumNew = 0;
@@ -213,9 +225,10 @@ public final class QaBiomeTerrainGameTest {
             int prevNew = Integer.MIN_VALUE;
             int prevOld = Integer.MIN_VALUE;
             int counted = 0;
+            int pillarsSkipped = 0;
             for (int s = 0; s <= steps; s++) {
-                int x = a.x() + (int) Math.round((b.x() - a.x()) * (s / (double) steps));
-                int z = a.z() + (int) Math.round((b.z() - a.z()) * (s / (double) steps));
+                int x = a.x() + (int) Math.round((b.x() - a.x()) * (s / (double) dist));
+                int z = a.z() + (int) Math.round((b.z() - a.z()) * (s / (double) dist));
                 int top = (int) Math.floor(NetherFloorOverworldPreset.seamHeight(randomState, x, z, entry.bounds()))
                         - NetherFloorBoundarySmoothing.SEAM_TAPER_BLOCKS;
                 if (top <= firstCarvedY + 4) {
@@ -225,6 +238,13 @@ public final class QaBiomeTerrainGameTest {
                 }
                 int fNew = densityFloor(profiled, x, z, firstCarvedY, top) - minY;
                 int fOld = densityFloor(old, x, z, firstCarvedY, top) - minY;
+                if (fNew == top - minY || fOld == top - minY) {
+                    // A pillar (no open row): its edge is a feature, not a blend step.
+                    pillarsSkipped++;
+                    prevNew = Integer.MIN_VALUE;
+                    prevOld = Integer.MIN_VALUE;
+                    continue;
+                }
                 if (prevNew != Integer.MIN_VALUE) {
                     maxNew = Math.max(maxNew, Math.abs(fNew - prevNew));
                     maxOld = Math.max(maxOld, Math.abs(fOld - prevOld));
@@ -235,8 +255,8 @@ public final class QaBiomeTerrainGameTest {
                 prevNew = fNew;
                 prevOld = fOld;
             }
-            LOGGER.info("NDQA line {} ({} {}) to {} ({} {}), {} steps: floor step new mean {} max {}; old mean {} max {}",
-                    a.profile(), a.x(), a.z(), b.profile(), b.x(), b.z(), counted,
+            LOGGER.info("NDQA line {} ({} {}) to {} ({} {}), {} steps ({} pillar columns skipped): floor step new mean {} max {}; old mean {} max {}",
+                    a.profile(), a.x(), a.z(), b.profile(), b.x(), b.z(), counted, pillarsSkipped,
                     String.format("%.2f", sumNew / Math.max(1, counted)), maxNew,
                     String.format("%.2f", sumOld / Math.max(1, counted)), maxOld);
         }
@@ -260,6 +280,51 @@ public final class QaBiomeTerrainGameTest {
         return true;
     }
 
+    private static boolean deepEnough(NetherFloorOverlayRegistry.Entry entry, RandomState randomState, int x, int z, int firstCarvedY) {
+        int top = (int) Math.floor(NetherFloorOverworldPreset.seamHeight(randomState, x, z, entry.bounds()))
+                - NetherFloorBoundarySmoothing.SEAM_TAPER_BLOCKS;
+        return top - firstCarvedY >= MIN_ROWS;
+    }
+
+    private static boolean noDeepDark(ChunkGenerator generator, RandomState randomState, int x, int z, int y) {
+        int qx = QuartPos.fromBlock(x);
+        int qz = QuartPos.fromBlock(z);
+        int qy = QuartPos.fromBlock(y);
+        for (int dx = -INTERIOR_QUARTS; dx <= INTERIOR_QUARTS; dx += 3) {
+            for (int dz = -INTERIOR_QUARTS; dz <= INTERIOR_QUARTS; dz += 3) {
+                if (NetherFloorOverlayBiomes.isDeepDark(
+                        generator.getBiomeSource().getNoiseBiome(qx + dx, qy, qz + dz, randomState.sampler()))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Mean and max floor step between neighbouring non-pillar columns of a density grid. */
+    private static String roughness(ColumnShape[][] grid) {
+        double sum = 0;
+        int max = 0;
+        int pairs = 0;
+        for (int i = 0; i < grid.length; i++) {
+            for (int j = 0; j < grid.length; j++) {
+                for (int[] d : new int[][] {{1, 0}, {0, 1}}) {
+                    int i2 = i + d[0];
+                    int j2 = j + d[1];
+                    if (i2 >= grid.length || j2 >= grid.length || grid[i][j] == null || grid[i2][j2] == null
+                            || grid[i][j].pillar() || grid[i2][j2].pillar()) {
+                        continue;
+                    }
+                    int step = Math.abs(grid[i][j].floor() - grid[i2][j2].floor());
+                    sum += step;
+                    max = Math.max(max, step);
+                    pairs++;
+                }
+            }
+        }
+        return String.format("mean %.2f max %d", sum / Math.max(1, pairs), max);
+    }
+
     private static int densityFloor(NetherFloorProfiledDensity density, int x, int z, int from, int top) {
         for (int y = from; y < top; y++) {
             if (!density.solid(x, y, z)) {
@@ -281,12 +346,18 @@ public final class QaBiomeTerrainGameTest {
             j++;
         }
         int open = 0;
+        int runs = 0;
+        boolean previousOpen = false;
         for (boolean s : solid) {
             if (!s) {
                 open++;
+                if (!previousOpen) {
+                    runs++;
+                }
             }
+            previousOpen = !s;
         }
-        return new ColumnShape(offset + floor, j - i, open, solid.length);
+        return new ColumnShape(offset + floor, j - i, open, solid.length, runs);
     }
 
     private static String summary(List<ColumnShape> shapes) {
@@ -297,10 +368,12 @@ public final class QaBiomeTerrainGameTest {
         int[] head = shapes.stream().mapToInt(ColumnShape::headroom).sorted().toArray();
         long open = shapes.stream().mapToLong(ColumnShape::open).sum();
         long rows = shapes.stream().mapToLong(ColumnShape::rows).sum();
-        long pillars = shapes.stream().filter(s -> s.open() == 0).count();
-        return String.format("cols %d floor p10/p50/p90 %d/%d/%d headroom p50/p90 %d/%d open %.0f%% solid cols %.1f%%",
+        long pillars = shapes.stream().filter(ColumnShape::pillar).count();
+        long layered = shapes.stream().filter(s -> s.runs() >= 2).count();
+        return String.format("cols %d floor p10/p50/p90 %d/%d/%d headroom p50/p90 %d/%d open %.0f%% pillar cols %.1f%% "
+                        + "2+ open layers %.0f%%",
                 shapes.size(), pct(floors, 10), pct(floors, 50), pct(floors, 90), pct(head, 50), pct(head, 90),
-                100.0 * open / Math.max(1, rows), 100.0 * pillars / shapes.size());
+                100.0 * open / Math.max(1, rows), 100.0 * pillars / shapes.size(), 100.0 * layered / shapes.size());
     }
 
     private static int pct(int[] sorted, int p) {
