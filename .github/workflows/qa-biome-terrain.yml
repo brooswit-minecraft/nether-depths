@@ -122,6 +122,12 @@ jobs:
           LOG=run/logs/latest.log; [ -f "$LOG" ] || exit 0
           grep -E 'NDQA (blocks|border)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
 
+      - name: Report floor profiles
+        if: always()
+        run: |
+          LOG=run/logs/latest.log; [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA prof' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4

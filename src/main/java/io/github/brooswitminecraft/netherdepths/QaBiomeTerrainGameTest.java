@@ -226,6 +226,8 @@ public final class QaBiomeTerrainGameTest {
             int prevOld = Integer.MIN_VALUE;
             int counted = 0;
             int pillarsSkipped = 0;
+            int every = Math.max(4, steps / 48);
+            StringBuilder profileLine = new StringBuilder();
             for (int s = 0; s <= steps; s++) {
                 int x = a.x() + (int) Math.round((b.x() - a.x()) * (s / (double) dist));
                 int z = a.z() + (int) Math.round((b.z() - a.z()) * (s / (double) dist));
@@ -245,6 +247,10 @@ public final class QaBiomeTerrainGameTest {
                     prevOld = Integer.MIN_VALUE;
                     continue;
                 }
+                if (s % every == 0) {
+                    String p = NetherFloorProfiledDensity.profileAt(entry, QuartPos.fromBlock(x), QuartPos.fromBlock(z)).name();
+                    profileLine.append(' ').append(p.charAt(0)).append(p.charAt(p.indexOf('_') + 1)).append(fNew).append('/').append(fOld);
+                }
                 if (prevNew != Integer.MIN_VALUE) {
                     maxNew = Math.max(maxNew, Math.abs(fNew - prevNew));
                     maxOld = Math.max(maxOld, Math.abs(fOld - prevOld));
@@ -259,6 +265,7 @@ public final class QaBiomeTerrainGameTest {
                     a.profile(), a.x(), a.z(), b.profile(), b.x(), b.z(), counted, pillarsSkipped,
                     String.format("%.2f", sumNew / Math.max(1, counted)), maxNew,
                     String.format("%.2f", sumOld / Math.max(1, counted)), maxOld);
+            LOGGER.info("NDQA prof {} to {} every {} blocks, biome+floor new/old:{}", a.profile(), b.profile(), every, profileLine);
         }
         if (examples.size() < NetherFloorTerrainProfiles.Profile.values().length) {
             helper.fail("NDQA stop: found " + examples.size() + " of 5 biome examples");
