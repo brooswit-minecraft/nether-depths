@@ -11,14 +11,16 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureType;
+import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
+import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadType;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilder;
 
 /**
@@ -29,9 +31,11 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilde
  * with no ruin, loot or netherrack spread.
  *
  * <p>Rarity is deterministic: each variant has its own structure set with a fixed salt, the unlit frame one
- * attempt per 32 by 32 chunks and the lit portal one per 64 by 64 chunks, both kept away from overlay
- * fortresses. In the chosen chunk the frame's place and facing come from the structure random. The site must
- * pass, reading noise only and loading no chunk:
+ * attempt per 16 by 16 chunks and the lit portal one per 24 by 24 chunks, both kept away from overlay
+ * fortresses. In the chosen chunk up to {@value NetherFloorOverlayPortalFrameFit#SITE_TRIES} places and facings
+ * are drawn from the structure random, in order, and the first that passes is used. An unlit frame does not
+ * start in the chunk the lit portal's placement picks for its region, so the two never overwrite each other.
+ * A site must pass, reading noise only and loading no chunk:
  * <ul>
  *   <li>a floor: walking down the middle of the frame on the overlay's pure Nether terrain, the first solid
  *       block with air on it, from as high as keeps every write below Y 0 and under the blend taper, down to the
@@ -77,6 +81,8 @@ public final class NetherFloorOverlayPortalFrameStructure extends Structure impl
     /** Why a site was turned down, counted per variant since the server started. */
     public static final class Counts {
         final AtomicLong considered = new AtomicLong();
+        final AtomicLong tries = new AtomicLong();
+        final AtomicLong litPortalChunk = new AtomicLong();
         final AtomicLong noFloor = new AtomicLong();
         final AtomicLong aboveLimit = new AtomicLong();
         final AtomicLong outsideBand = new AtomicLong();
@@ -86,7 +92,9 @@ public final class NetherFloorOverlayPortalFrameStructure extends Structure impl
         @Override
         public String toString() {
             return "considered " + considered.get() + ", started " + started.get()
-                    + ", rejected: no floor in the band below the Y 0 limit and the blend taper " + noFloor.get()
+                    + ", sites tried " + tries.get() + " (up to " + NetherFloorOverlayPortalFrameFit.SITE_TRIES + " per attempt)"
+                    + ", skipped for the lit portal's chunk " + litPortalChunk.get()
+                    + ", sites rejected: no floor in the band below the Y 0 limit and the blend taper " + noFloor.get()
                     + ", writes at or above Y 0 " + aboveLimit.get()
                     + ", writes outside the unblended band " + outsideBand.get()
                     + ", near Deep Dark " + deepDark.get();
@@ -116,13 +124,14 @@ public final class NetherFloorOverlayPortalFrameStructure extends Structure impl
         }
         Counts counts = lit ? LIT_COUNTS : UNLIT_COUNTS;
         counts.considered.incrementAndGet();
-        WorldgenRandom random = context.random();
-        boolean alongX = random.nextBoolean();
-        int along = random.nextInt(NetherFloorOverlayPortalFrameFit.ALONG_SLACK + 1);
-        int across = random.nextInt(NetherFloorOverlayPortalFrameFit.ACROSS_SLACK + 1);
         ChunkPos chunkPos = context.chunkPos();
-        Optional<NetherFloorOverlayPortalFrameFit.Layout> layout = site(entry, context.randomState(), context.biomeSource(),
-                context.heightAccessor().getMinBuildHeight(), chunkPos, along, across, alongX, counts);
+        if (!lit && NetherFloorOverlayConfig.litPortal() && isLitPortalChunk(context.seed(), chunkPos)) {
+            counts.litPortalChunk.incrementAndGet();
+            return Optional.empty();
+        }
+        Optional<NetherFloorOverlayPortalFrameFit.Layout> layout = chooseSite(entry, context.randomState(), context.biomeSource(),
+                context.heightAccessor().getMinBuildHeight(), chunkPos, context.random(), NetherFloorOverlayPortalFrameFit.SITE_TRIES,
+                counts);
         if (layout.isEmpty()) {
             return Optional.empty();
         }
@@ -132,6 +141,38 @@ public final class NetherFloorOverlayPortalFrameStructure extends Structure impl
         counts.started.incrementAndGet();
         BlockPos pos = new BlockPos(found.floorColumnX(), found.y(), found.floorColumnZ());
         return Optional.of(new Structure.GenerationStub(pos, Either.right(builder)));
+    }
+
+    /** The lit portal's placement as shipped, used only to keep the unlit frame out of the lit portal's chunk. */
+    private static final RandomSpreadStructurePlacement LIT_PLACEMENT = new RandomSpreadStructurePlacement(
+            NetherFloorOverlayPortalFrameFit.LIT_SPACING, NetherFloorOverlayPortalFrameFit.LIT_SEPARATION, RandomSpreadType.LINEAR,
+            NetherFloorOverlayPortalFrameFit.LIT_SALT);
+
+    /** Whether {@code chunkPos} is the chunk the lit portal's placement picks for its region on this seed. */
+    public static boolean isLitPortalChunk(long seed, ChunkPos chunkPos) {
+        return LIT_PLACEMENT.getPotentialStructureChunk(seed, chunkPos.x, chunkPos.z).equals(chunkPos);
+    }
+
+    /**
+     * Up to {@code tries} sites in {@code chunkPos}, each drawn from {@code random} in the same order (facing,
+     * place along, place across) and checked with {@link #site}; the first that passes, or empty. With
+     * {@code tries} 1 this is exactly the rule before the rate increase (the same draws, one site).
+     */
+    public static Optional<NetherFloorOverlayPortalFrameFit.Layout> chooseSite(
+            NetherFloorOverlayRegistry.Entry entry, RandomState randomState, BiomeSource biomeSource, int minBuildHeight,
+            ChunkPos chunkPos, RandomSource random, int tries, Counts counts) {
+        for (int i = 0; i < tries; i++) {
+            boolean alongX = random.nextBoolean();
+            int along = random.nextInt(NetherFloorOverlayPortalFrameFit.ALONG_SLACK + 1);
+            int across = random.nextInt(NetherFloorOverlayPortalFrameFit.ACROSS_SLACK + 1);
+            count(counts == null ? null : counts.tries);
+            Optional<NetherFloorOverlayPortalFrameFit.Layout> layout = site(entry, randomState, biomeSource, minBuildHeight,
+                    chunkPos, along, across, alongX, counts);
+            if (layout.isPresent()) {
+                return layout;
+            }
+        }
+        return Optional.empty();
     }
 
     /**

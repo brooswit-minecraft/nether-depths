@@ -127,14 +127,16 @@ public final class NetherFloorOverlayConfig {
                         + "chest). Never in the real Nether. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayRuinedPortal", true);
         PORTAL_FRAME = builder
-                .comment("On by default. When true, the overlay band can hold a rare complete, unlit obsidian Nether "
-                        + "portal frame (not a ruined portal) in a small blackstone-floored landing pocket, always below "
+                .comment("On by default. When true, the overlay band can hold complete, unlit obsidian Nether "
+                        + "portal frames (not ruined portals; about one placement attempt per 256 by 256 blocks), each in "
+                        + "a small blackstone-floored landing pocket, always below "
                         + "Y 0 where Overworld portals work and clear of Deep Dark. "
                         + "Never in the real Nether. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayPortalFrame", true);
         LIT_PORTAL = builder
-                .comment("On by default. When true, the overlay band can hold an even rarer complete Nether portal "
-                        + "that generates already lit, with the same landing pocket and the same rules as "
+                .comment("On by default. When true, the overlay band can hold complete Nether portals "
+                        + "that generate already lit (about one placement attempt per 384 by 384 blocks, less common "
+                        + "than the unlit frame), with the same landing pocket and the same rules as "
                         + "netherFloorOverlayPortalFrame. Never in the real Nether. Only affects chunks generated "
                         + "after the change.")
                 .define("netherFloorOverlayLitPortal", true);

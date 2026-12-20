@@ -51,12 +51,27 @@ public final class NetherFloorOverlayPortalFrameFit {
     /** Overworld portals work only below this Y ({@link NetherPortalRestrictionHandler}); every write stays below. */
     public static final int PORTAL_LIMIT_Y = 0;
 
-    /** Unlit frames: one attempt per 32 by 32 chunk region, at least 8 chunks from the region edge. */
-    public static final int UNLIT_SPACING = 32;
-    public static final int UNLIT_SEPARATION = 8;
-    /** Lit portals: one attempt per 64 by 64 chunk region, a quarter of the unlit frames' attempts. */
-    public static final int LIT_SPACING = 64;
-    public static final int LIT_SEPARATION = 16;
+    /**
+     * Unlit frames: one placement attempt per 16 by 16 chunk region (256 by 256 blocks), at least 4 chunks from
+     * the region edge. Was 32 and 8 (one attempt per 512 by 512 blocks) before the rate increase.
+     */
+    public static final int UNLIT_SPACING = 16;
+    public static final int UNLIT_SEPARATION = 4;
+    /**
+     * Lit portals: one placement attempt per 24 by 24 chunk region (384 by 384 blocks), so 16*16/(24*24), about
+     * 0.44 times as many attempts as the unlit frame: less common, not ultra-rare. Was 64 and 16 (one attempt
+     * per 1024 by 1024 blocks, a quarter of the old unlit attempts).
+     */
+    public static final int LIT_SPACING = 24;
+    public static final int LIT_SEPARATION = 6;
+    /** The placement before the rate increase, kept for the rate comparison and its tests. */
+    public static final int OLD_UNLIT_SPACING = 32;
+    public static final int OLD_UNLIT_SEPARATION = 8;
+    public static final int OLD_LIT_SPACING = 64;
+    public static final int OLD_LIT_SEPARATION = 16;
+    /** Sites tried in an attempt's chunk, in a fixed order from the structure random, before giving up. Was 1. */
+    public static final int SITE_TRIES = 4;
+    public static final int OLD_SITE_TRIES = 1;
     public static final int UNLIT_SALT = 1624013387;
     public static final int LIT_SALT = 906452291;
 
@@ -204,8 +219,25 @@ public final class NetherFloorOverlayPortalFrameFit {
         }
     }
 
-    /** Chunk-region area per placement attempt, in chunks; the lit portal's is four times the unlit frame's. */
+    /** Chunk-region area per placement attempt, in chunks. */
     public static long attemptAreaChunks(int spacing) {
         return (long) spacing * spacing;
+    }
+
+    /** Placement attempts per 1000 by 1000 block square for a random spread with this spacing (in chunks). */
+    public static double attemptsPerSquareKilometre(int spacing) {
+        double chunksPerSide = 1000.0 / 16.0;
+        return chunksPerSide * chunksPerSide / attemptAreaChunks(spacing);
+    }
+
+    /**
+     * Expected frames per 1000 by 1000 blocks: attempts there, times the share of attempts left by the fortress
+     * exclusion zone, times the chance that at least one of {@code tries} sites passes when each passes with
+     * {@code passPerTry} on its own. Sites in one chunk share terrain, so real tries are correlated and this is
+     * an upper bound for {@code tries > 1}; the QA probe measures the real count on fixed seeds.
+     */
+    public static double expectedPerSquareKilometre(int spacing, double keptByExclusion, double passPerTry, int tries) {
+        double anyPasses = 1.0 - Math.pow(1.0 - passPerTry, tries);
+        return attemptsPerSquareKilometre(spacing) * keptByExclusion * anyPasses;
     }
 }
