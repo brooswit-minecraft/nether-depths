@@ -271,8 +271,8 @@ public final class QaSpireTowerGameTest {
             NetherFloorSpireRoute.Pos from, NetherFloorSpireRoute.Pos landing, NetherFloorOverlayRegistry.Entry entry,
             java.util.function.Predicate<NetherFloorSpireRoute.Pos> goal) {
         NetherFloorSpireRoute.Blocks blocks = naturalBlocks(level);
-        int lower = entry.bounds().lowerY();
-        int upper = entry.bounds().upperY();
+        int lower = (int) Math.floor(entry.bounds().lowerY());
+        int upper = (int) Math.ceil(entry.bounds().upperY());
         java.util.Map<NetherFloorSpireRoute.Pos, NetherFloorSpireRoute.Pos> previous = new java.util.HashMap<>();
         java.util.ArrayDeque<NetherFloorSpireRoute.Pos> queue = new java.util.ArrayDeque<>();
         previous.put(from, from);
