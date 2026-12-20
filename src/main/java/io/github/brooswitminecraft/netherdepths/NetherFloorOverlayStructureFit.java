@@ -94,11 +94,14 @@ public final class NetherFloorOverlayStructureFit {
     /**
      * Vanilla {@code RuinedPortalStructure.findSuitableY}'s descent on the overlay's pure Nether terrain: from
      * {@code startY} down to just above {@code lowest}, the first row where at least three of the four box
-     * corner columns ({@code cornersXZ}, pairs of x and z) are solid; {@code lowest} when none is.
+     * corner columns ({@code cornersXZ}, pairs of x and z) are solid. Returns {@link Integer#MIN_VALUE} when no
+     * tested row has three solid corners (for example a tall cavern, or a start at or below {@code lowest}).
+     *
+     * <p>Unlike vanilla, which then falls back to its lowest row (the Nether's lava sea level), the overlay
+     * requires ground contact: the caller rejects the start, so a ruined portal never hangs in the air.
      */
     public static int ruinedPortalY(int[][] cornersXZ, int startY, int lowest, SolidAt terrain) {
-        int y;
-        for (y = startY; y > lowest; y--) {
+        for (int y = startY; y > lowest; y--) {
             int solid = 0;
             for (int[] corner : cornersXZ) {
                 if (terrain.solid(corner[0], y, corner[1]) && ++solid == 3) {
@@ -106,7 +109,7 @@ public final class NetherFloorOverlayStructureFit {
                 }
             }
         }
-        return y;
+        return Integer.MIN_VALUE;
     }
 
     /**

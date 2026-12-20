@@ -93,10 +93,23 @@ class NetherFloorOverlayStructureFitTest {
         // Two solid corners are not enough.
         SolidAt twoCorners = (x, y, z) -> x == 0 ? y <= 30 : y < 12;
         assertEquals(11, NetherFloorOverlayStructureFit.ruinedPortalY(corners, 60, 5, twoCorners));
-        // No ground above the lowest row settles at the lowest row, as vanilla does.
-        assertEquals(20, NetherFloorOverlayStructureFit.ruinedPortalY(corners, 60, 20, (x, y, z) -> false));
-        // A start at or below the lowest row stays at the start.
-        assertEquals(15, NetherFloorOverlayStructureFit.ruinedPortalY(corners, 15, 20, terrain));
+        // A start at or below the lowest row tests no row, so there is no ground contact.
+        assertEquals(Integer.MIN_VALUE, NetherFloorOverlayStructureFit.ruinedPortalY(corners, 15, 20, terrain));
+    }
+
+    @Test
+    void aTallCavernWithNoSupportIsRejectedNotPlacedAtTheLowestRow() {
+        int[][] corners = {{0, 0}, {9, 0}, {0, 9}, {9, 9}};
+        // All air from the start down to the lowest row: vanilla would fall back to the lowest row; the overlay
+        // reports no ground so the caller rejects the start.
+        assertEquals(Integer.MIN_VALUE, NetherFloorOverlayStructureFit.ruinedPortalY(corners, 60, 20, (x, y, z) -> false));
+        // Ground only at the lowest row itself, which is not tested, is still no ground.
+        assertEquals(Integer.MIN_VALUE, NetherFloorOverlayStructureFit.ruinedPortalY(corners, 60, 20, (x, y, z) -> y <= 20));
+        // Ground under only two corners in a tall cavern is not enough either.
+        SolidAt twoPillars = (x, y, z) -> x == 0 && y <= 40;
+        assertEquals(Integer.MIN_VALUE, NetherFloorOverlayStructureFit.ruinedPortalY(corners, 60, 20, twoPillars));
+        // One row of three-corner ground just above the lowest row is found.
+        assertEquals(21, NetherFloorOverlayStructureFit.ruinedPortalY(corners, 60, 20, (x, y, z) -> y <= 21 && !(x == 9 && z == 9)));
     }
 
     @Test
