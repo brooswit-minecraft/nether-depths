@@ -231,7 +231,8 @@ class NetherFloorTerrainProfilesTest {
             }
         }
         assertTrue(maxTop <= 1.5, "band-top sample height jumps " + maxTop + " between neighbouring columns");
-        assertTrue(maxBias <= 0.005, "bias jumps " + maxBias + " between neighbouring columns");
+        // The valley banks are the steepest blend: at most about one block of floor per block.
+        assertTrue(maxBias <= 0.02, "bias jumps " + maxBias + " between neighbouring columns");
         assertTrue(maxRough <= 0.01, "roughness jumps " + maxRough + " between neighbouring columns");
         assertTrue(maxRoof <= 0.04, "roof jumps " + maxRoof + " between neighbouring columns");
     }
@@ -266,6 +267,33 @@ class NetherFloorTerrainProfilesTest {
         assertEquals(0.0, NetherFloorTerrainProfiles.roofTerm(0.7, 24.0, 20.0), 0.0);
         assertEquals(0.7, NetherFloorTerrainProfiles.roofTerm(0.7, 24.0, 40.0), 1e-12);
         assertEquals(0.0, NetherFloorTerrainProfiles.roofTerm(0.0, 24.0, 40.0), 0.0);
+    }
+
+    @Test
+    void soulSandValleyHasBanksAtItsEdgesAndALowFloorInside() {
+        assertEquals(0.0, NetherFloorTerrainProfiles.rimBias(0.0), 0.0);
+        assertEquals(0.0, NetherFloorTerrainProfiles.rimBias(1.0), 0.0);
+        assertEquals(NetherFloorTerrainProfiles.RIM_AMPLITUDE, NetherFloorTerrainProfiles.rimBias(0.5), 1e-12);
+        // A valley next to nether wastes: walk from deep in the wastes into the valley.
+        IntBinaryOperator halves = (qx, qz) -> qx < 0 ? Profile.NETHER_WASTES.ordinal() : Profile.SOUL_SAND_VALLEY.ordinal();
+        Noise2D zero = (x, z) -> 0.0;
+        double maxBank = 0;
+        int bankX = 0;
+        for (int x = -64; x < 64; x++) {
+            Field f = NetherFloorTerrainProfiles.forChunk(x & ~15, 0, halves);
+            double[] params = f.paramsAt(x, 8, new double[P]);
+            double rimPart = NetherFloorTerrainProfiles.rimBias(params[NetherFloorTerrainProfiles.RIM]);
+            if (rimPart > maxBank) {
+                maxBank = rimPart;
+                bankX = x;
+            }
+            if (x >= 40) {
+                Column c = Column.of(params, zero, zero, x, 8);
+                assertEquals(Profile.SOUL_SAND_VALLEY.floorBias, c.bias(), 1e-12, "valley floor inside at x " + x);
+            }
+        }
+        assertTrue(maxBank > 0.9 * NetherFloorTerrainProfiles.RIM_AMPLITUDE, "bank height " + maxBank);
+        assertTrue(Math.abs(bankX) <= 8, "bank at the biome edge, found at x " + bankX);
     }
 
     @Test

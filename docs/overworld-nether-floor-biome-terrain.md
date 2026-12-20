@@ -6,13 +6,13 @@ and called solid above 0.390625. Only the surface blocks, features and mobs told
 apart. Now each of the five Nether biomes has its own height and shape profile, blended
 smoothly where biomes meet. Basalt Deltas keeps the old shape exactly and is the reference.
 
-| Biome | Shape | floorBias | roll | stretch | pillar | rough | roof |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Basalt Deltas | the band's earlier shape, unchanged: a flat floor about 7 blocks up, open above | 0 | 0 | 0 | 0 | 0 | 0 |
-| Nether Wastes | rugged and raised: uneven floors with pockets, ledges and overhangs, floor-to-ceiling pillars, layered where the band is deep | +0.03 | 0.06 | +0.40 | 0.95 | 0.22 | 0 |
-| Crimson Forest | rolling hills: the floor rises and falls by several blocks over tens of blocks | +0.02 | 0.28 | 0 | 0 | 0.03 | 0 |
-| Warped Forest | a forest cavern: a level floor under a lower, domed ceiling (about 23 to 30 blocks up) with room for the fungi | 0 | 0.04 | 0 | 0 | 0.02 | 0.7 |
-| Soul Sand Valley | a wide valley: the flattest floor and the most open space | -0.01 | 0 | -0.45 | 0 | 0 | 0 |
+| Biome | Shape | floorBias | roll | stretch | pillar | rough | roof | rim |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Basalt Deltas | the band's earlier shape, unchanged: a flat floor about 7 blocks up, open above | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Nether Wastes | rugged and raised: uneven floors with pockets, ledges and overhangs, floor-to-ceiling pillars, layered where the band is deep | +0.03 | 0.06 | +0.40 | 0.95 | 0.22 | 0 | 0 |
+| Crimson Forest | rolling hills: the floor rises and falls by several blocks over tens of blocks | +0.04 | 0.28 | 0 | 0 | 0.03 | 0 | 0 |
+| Warped Forest | a forest cavern: a level floor under a lower, domed ceiling (about 23 to 30 blocks up) with room for the fungi | 0 | 0.04 | 0 | 0 | 0.02 | 0.7 | 0 |
+| Soul Sand Valley | a valley: banks up to about 7 blocks high where it meets other biomes, a flat low floor inside, clear space above | -0.01 | 0 | -0.45 | 0 | 0 | -0.3 | 1 |
 
 Any other biome a data pack adds to the Nether parameter list uses the reference shape.
 
@@ -46,10 +46,15 @@ mostly open space above it up to the seam's taper. The parameters work with that
   which makes rugged floors with pockets, ledges and overhangs, and a few blobs above them.
 - **roof**: added above a ceiling line that starts 24 blocks up, raised or lowered by up to 6
   blocks with the roll noise and ramping in over 12 blocks, which closes the space into a
-  domed cavern ceiling. Only shows where the seam is above that line.
+  domed cavern ceiling; a negative roof keeps that space clear instead. Only shows where the
+  seam is above that line.
+- **rim**: the biome's own share of the blend, `r`, from 0 outside it to 1 deep inside. The
+  floor is raised by `0.12 * 4r(1 - r)`: banks about 7 blocks high where the biome meets its
+  neighbours and a low floor inside, which makes a valley. Nothing changes outside the biome or
+  deep inside it.
 
-The floor cannot go below the five preserved bottom rows, so the valley profile keeps its floor
-at the reference height and differs by being flat and open instead of lower.
+The floor cannot go below the five preserved bottom rows, so the valley is made by raising its
+edges rather than lowering its middle.
 
 ## Blending and determinism
 
@@ -95,7 +100,9 @@ density bits as the old formula at every height, that every block of every Basal
 in a mixed five-biome layout is the reference, that neighbouring chunks (and a wider, differently
 aligned field) give identical parameters where they overlap, that no two neighbouring columns in
 a 384 by 384 area (every chunk border included) differ by more than 1.5 blocks of band-top
-sample height, 0.005 of bias, 0.01 of roughness or 0.04 of roof, that the Warped Forest roof
+sample height, 0.02 of bias (about one block of floor per block, on the valley banks), 0.01 of
+roughness or 0.04 of roof, that the Soul Sand Valley banks peak at the biome edge and its inside
+keeps the flat floor, that the Warped Forest roof
 closes between 26 and 36 blocks up on a reference-like floor ramp while the open profiles stay
 open, and that each other biome really changes the density.
 
