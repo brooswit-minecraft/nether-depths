@@ -89,6 +89,13 @@ biome at each position, so a feature only places where its biome is.
 - Runs once per chunk at decoration time, after the carve and the surface blocks.
 - Config: `netherFloorOverlayNativeFeatures` (default `true`), newly generated chunks only.
 
+## Deepslate ore deposits
+
+After every vanilla feature, the band pass also places the overlay's own deepslate ore deposits
+(coal to emerald, richest in Basalt Deltas) through the same guard, kept to the decorated chunk.
+They have their own switch, `netherFloorOverlayBandOres` (default `true`), and do not move any
+feature listed here. See `overworld-nether-floor-band-ores.md`.
+
 ## Proof on a fresh disposable world
 
 Never on an existing save. Run two fresh disposable worlds with the same seed, the overlay on,

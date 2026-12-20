@@ -101,6 +101,24 @@ chunk (`NetherFloorGlowstoneHandler`), an approximation rather than vanilla's tw
 features. That handler still serves the `nether_floor_overworld` preset and overlay worlds with
 `netherFloorOverlayNativeFeatures` off.
 
+### Beyond vanilla: deepslate ore deposits
+
+Not part of any vanilla Nether biome: the overlay adds deposits of the eight Overworld deepslate
+ores to the band (`netherdepths:band_ore_*`, switch `netherFloorOverlayBandOres`, default on),
+after every feature above and in seed slots of their own, so the rows above are unchanged. Per
+chunk in every biome: coal 8, copper 8, iron 8 veins; gold 3, redstone 3, lapis 2; a diamond vein
+in one chunk of 2 and an emerald vein in one chunk of 6. Basalt Deltas add the same again
+(redstone 4, diamond every chunk, emerald one chunk of 3). See
+`overworld-nether-floor-band-ores.md`.
+
+| Biome | Deepslate ore deposits | Status |
+| --- | --- | --- |
+| Nether wastes | base | Present |
+| Soul sand valley | base | Present |
+| Basalt deltas | base + Basalt Deltas extra (richest) | Present |
+| Crimson forest | base | Present |
+| Warped forest | base | Present |
+
 ## Carvers
 
 | Thing | Vanilla | Overlay | Status |
