@@ -1,0 +1,27 @@
+name: QA band ores
+
+# QA-only branch workflow (never on main or pull requests).
+on:
+  push:
+    branches: [qa/band-ores]
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Build with diagnostics
+        run: |
+          set -o pipefail
+          ./gradlew build --no-daemon 2>&1 | tee /tmp/build.log || true
+          grep -E "error:|FAILED|Exception|expected:|AssertionFailed|What went wrong" -A3 /tmp/build.log | head -60 | sed -E 's/^/::warning title=build::/' 
+          grep -q "BUILD SUCCESSFUL" /tmp/build.log
