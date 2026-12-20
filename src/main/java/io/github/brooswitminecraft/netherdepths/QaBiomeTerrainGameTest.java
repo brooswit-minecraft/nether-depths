@@ -150,6 +150,8 @@ public final class QaBiomeTerrainGameTest {
             int cx0 = (e.x() >> 4) - (((e.x() & 15) < 8) ? 1 : 0);
             int cz0 = (e.z() >> 4) - (((e.z() & 15) < 8) ? 1 : 0);
             int[][] floor = new int[32][32];
+            boolean[][][] cols = new boolean[32][32][];
+            String[][] standOn = new String[32][32];
             List<ColumnShape> shapes = new ArrayList<>();
             Map<String, Integer> biomes = new TreeMap<>();
             int glowstone = 0;
@@ -179,6 +181,11 @@ public final class QaBiomeTerrainGameTest {
                             ColumnShape s = shape(solid, firstCarvedY - minY);
                             shapes.add(s);
                             floor[ccx * 16 + dx][ccz * 16 + dz] = s.floor();
+                            cols[ccx * 16 + dx][ccz * 16 + dz] = solid;
+                            int fy = minY + s.floor() - 1;
+                            standOn[ccx * 16 + dx][ccz * 16 + dz] = fy >= firstCarvedY
+                                    ? chunk.getBlockState(new BlockPos(x, fy, z)).getBlock().getDescriptionId().replace("block.minecraft.", "")
+                                    : "floor-rows";
                         }
                     }
                 }
@@ -189,6 +196,10 @@ public final class QaBiomeTerrainGameTest {
             int insideMax = 0;
             int borderPairs = 0;
             int insidePairs = 0;
+            int borderMatchedMax = 0;
+            int insideMatchedMax = 0;
+            String borderWorst = "";
+            String borderMatchedWorst = "";
             for (int i = 0; i < 32; i++) {
                 for (int j = 0; j < 32; j++) {
                     for (int[] d : new int[][] {{1, 0}, {0, 1}}) {
@@ -199,6 +210,25 @@ public final class QaBiomeTerrainGameTest {
                         }
                         int step = Math.abs(floor[i2][j2] - floor[i][j]);
                         boolean border = (d[0] == 1 && i == 15) || (d[1] == 1 && j == 15);
+                        int matched = matchedStep(cols[i][j], floor[i][j], cols[i2][j2], floor[i2][j2], firstCarvedY - minY);
+                        int ax = (cx0 << 4) + i;
+                        int az = (cz0 << 4) + j;
+                        int bx = (cx0 << 4) + i2;
+                        int bz = (cz0 << 4) + j2;
+                        String where = ax + "," + az + " floor " + floor[i][j] + " on " + standOn[i][j] + " -> " + bx + "," + bz
+                                + " floor " + floor[i2][j2] + " on " + standOn[i2][j2];
+                        if (border) {
+                            if (step > borderMax) {
+                                borderWorst = where;
+                            }
+                            if (matched > borderMatchedMax) {
+                                borderMatchedMax = matched;
+                                borderMatchedWorst = where + " (open runs " + runs(cols[i][j], firstCarvedY - minY) + " / "
+                                        + runs(cols[i2][j2], firstCarvedY - minY) + ")";
+                            }
+                        } else {
+                            insideMatchedMax = Math.max(insideMatchedMax, matched);
+                        }
                         if (border) {
                             borderSum += step;
                             borderMax = Math.max(borderMax, step);
@@ -213,9 +243,12 @@ public final class QaBiomeTerrainGameTest {
             }
             LOGGER.info("NDQA blocks {} chunks {},{}..{},{}: {}; glowstone {}; biomes {}", e.profile(), cx0, cz0, cx0 + 1, cz0 + 1,
                     summary(shapes), glowstone, biomes);
-            LOGGER.info("NDQA border {}: floor step across chunk borders mean {} max {} ({} pairs); inside chunks mean {} max {} ({} pairs)",
+            LOGGER.info("NDQA border {}: floor step across chunk borders mean {} max {} ({} pairs); inside chunks mean {} max {} ({} pairs); "
+                            + "worst border first-floor jump {}; nearest walkable layer step max: border {} inside {}{}",
                     e.profile(), String.format("%.2f", borderSum / Math.max(1, borderPairs)), borderMax, borderPairs,
-                    String.format("%.2f", insideSum / Math.max(1, insidePairs)), insideMax, insidePairs);
+                    String.format("%.2f", insideSum / Math.max(1, insidePairs)), insideMax, insidePairs,
+                    borderWorst, borderMatchedMax, insideMatchedMax,
+                    borderMatchedMax > 0 ? "; worst border layer step " + borderMatchedWorst : "");
         }
 
         // 4. Lines across biome boundaries: biggest neighbouring floor step, new vs old (density only).
@@ -235,6 +268,11 @@ public final class QaBiomeTerrainGameTest {
             int pillarsSkipped = 0;
             int every = Math.max(4, steps / 48);
             StringBuilder profileLine = new StringBuilder();
+            int worstStep = -1;
+            int worstS = -1;
+            int tracked = Integer.MIN_VALUE;
+            int maxFollow = 0;
+            int maxFollowS = -1;
             for (int s = 0; s <= steps; s++) {
                 int x = a.x() + (int) Math.round((b.x() - a.x()) * (s / (double) dist));
                 int z = a.z() + (int) Math.round((b.z() - a.z()) * (s / (double) dist));
@@ -247,6 +285,24 @@ public final class QaBiomeTerrainGameTest {
                 }
                 int fNew = densityFloor(profiled, x, z, firstCarvedY, top) - minY;
                 int fOld = densityFloor(old, x, z, firstCarvedY, top) - minY;
+                List<Integer> walk = walkableFloors(densityColumn(profiled, x, z, firstCarvedY, top), firstCarvedY - minY);
+                if (walk.isEmpty()) {
+                    tracked = Integer.MIN_VALUE;
+                } else if (tracked == Integer.MIN_VALUE) {
+                    tracked = walk.get(0);
+                } else {
+                    int best = walk.get(0);
+                    for (int w : walk) {
+                        if (Math.abs(w - tracked) < Math.abs(best - tracked)) {
+                            best = w;
+                        }
+                    }
+                    if (Math.abs(best - tracked) > maxFollow) {
+                        maxFollow = Math.abs(best - tracked);
+                        maxFollowS = s;
+                    }
+                    tracked = best;
+                }
                 if (fNew == top - minY || fOld == top - minY) {
                     // A pillar (no open row): its edge is a feature, not a blend step.
                     pillarsSkipped++;
@@ -259,6 +315,10 @@ public final class QaBiomeTerrainGameTest {
                     profileLine.append(' ').append(p.charAt(0)).append(p.charAt(p.indexOf('_') + 1)).append(fNew).append('/').append(fOld);
                 }
                 if (prevNew != Integer.MIN_VALUE) {
+                    if (Math.abs(fNew - prevNew) > worstStep) {
+                        worstStep = Math.abs(fNew - prevNew);
+                        worstS = s;
+                    }
                     maxNew = Math.max(maxNew, Math.abs(fNew - prevNew));
                     maxOld = Math.max(maxOld, Math.abs(fOld - prevOld));
                     sumNew += Math.abs(fNew - prevNew);
@@ -268,10 +328,25 @@ public final class QaBiomeTerrainGameTest {
                 prevNew = fNew;
                 prevOld = fOld;
             }
-            LOGGER.info("NDQA line {} ({} {}) to {} ({} {}), {} steps ({} pillar columns skipped): floor step new mean {} max {}; old mean {} max {}",
+            StringBuilder around = new StringBuilder();
+            if (worstS >= 0) {
+                for (int s = Math.max(0, worstS - 2); s <= Math.min(steps, worstS + 2); s++) {
+                    int x = a.x() + (int) Math.round((b.x() - a.x()) * (s / (double) dist));
+                    int z = a.z() + (int) Math.round((b.z() - a.z()) * (s / (double) dist));
+                    int top = (int) Math.floor(NetherFloorOverworldPreset.seamHeight(randomState, x, z, entry.bounds()))
+                            - NetherFloorBoundarySmoothing.SEAM_TAPER_BLOCKS;
+                    around.append(" | ").append(x).append(',').append(z).append(" open ")
+                            .append(runs(densityColumn(profiled, x, z, firstCarvedY, top), firstCarvedY - minY))
+                            .append(" seamTop ").append(top - minY);
+                }
+            }
+            int fx = maxFollowS < 0 ? 0 : a.x() + (int) Math.round((b.x() - a.x()) * (maxFollowS / (double) dist));
+            int fz = maxFollowS < 0 ? 0 : a.z() + (int) Math.round((b.z() - a.z()) * (maxFollowS / (double) dist));
+            LOGGER.info("NDQA line {} ({} {}) to {} ({} {}), {} steps ({} pillar columns skipped): floor step new mean {} max {}; old mean {} max {}; "
+                            + "following one walkable layer (2+ rows) max step {} at {},{}; worst first-floor jump {} around (band-relative open runs):{}",
                     a.profile(), a.x(), a.z(), b.profile(), b.x(), b.z(), counted, pillarsSkipped,
                     String.format("%.2f", sumNew / Math.max(1, counted)), maxNew,
-                    String.format("%.2f", sumOld / Math.max(1, counted)), maxOld);
+                    String.format("%.2f", sumOld / Math.max(1, counted)), maxOld, maxFollow, fx, fz, worstStep, around);
             LOGGER.info("NDQA prof {} to {} every {} blocks, biome+floor new/old:{}", a.profile(), b.profile(), every, profileLine);
         }
         Map<String, String> counts = NetherFloorBandFeatures.placementCounts();
@@ -340,6 +415,66 @@ public final class QaBiomeTerrainGameTest {
             }
         }
         return String.format("mean %.2f max %d", sum / Math.max(1, pairs), max);
+    }
+
+    private static boolean[] densityColumn(NetherFloorProfiledDensity density, int x, int z, int from, int top) {
+        boolean[] solid = new boolean[Math.max(0, top - from)];
+        for (int y = from; y < top; y++) {
+            solid[y - from] = density.solid(x, y, z);
+        }
+        return solid;
+    }
+
+    /** Band-relative bottoms of open runs at least two rows tall that stand on a solid row (walkable floors). */
+    private static List<Integer> walkableFloors(boolean[] solid, int offset) {
+        List<Integer> out = new ArrayList<>();
+        int i = 0;
+        while (i < solid.length) {
+            if (solid[i]) {
+                i++;
+                continue;
+            }
+            int j = i;
+            while (j < solid.length && !solid[j]) {
+                j++;
+            }
+            if (j - i >= 2 && (i == 0 || solid[i - 1])) {
+                out.add(offset + i);
+            }
+            i = j;
+        }
+        return out;
+    }
+
+    /** Band-relative open runs as [from,to). */
+    private static String runs(boolean[] solid, int offset) {
+        StringBuilder b = new StringBuilder();
+        int i = 0;
+        while (i < solid.length) {
+            if (solid[i]) {
+                i++;
+                continue;
+            }
+            int j = i;
+            while (j < solid.length && !solid[j]) {
+                j++;
+            }
+            b.append('[').append(offset + i).append(',').append(offset + j).append(')');
+            i = j;
+        }
+        return b.length() == 0 ? "none" : b.toString();
+    }
+
+    /** Smallest floor change from one column's floor to any walkable floor of the other, in either direction. */
+    private static int matchedStep(boolean[] a, int fa, boolean[] b, int fb, int offset) {
+        int best = Math.abs(fa - fb);
+        for (int w : walkableFloors(b, offset)) {
+            best = Math.min(best, Math.abs(w - fa));
+        }
+        for (int w : walkableFloors(a, offset)) {
+            best = Math.min(best, Math.abs(w - fb));
+        }
+        return best;
     }
 
     private static int densityFloor(NetherFloorProfiledDensity density, int x, int z, int from, int top) {
