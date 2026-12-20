@@ -105,7 +105,7 @@ public final class NetherFloorOverlayNetherFossilStructure extends Structure imp
                 rawSeamFloor - NetherFloorBoundarySmoothing.SEAM_TAPER_BLOCKS - 1);
         int lowest = Math.max(NetherFloorOverlayStructureFit.bandY(NetherFloorOverlayStructureFit.NETHER_SEA_LEVEL, lowerY),
                 firstCarvedY - 1);
-        DensityFunction density = entry.netherRandomState().router().finalDensity();
+        NetherFloorProfiledDensity density = NetherFloorProfiledDensity.of(entry);
         int floor = NetherFloorOverlayStructureFit.fossilFloor(x, z, start, lowest, (bx, by, bz) ->
                 NetherFloorOverlayTerrain.netherDensityAt(density, bx, by, bz, lowerY) > NetherFloorOverlayTerrain.SOLID_THRESHOLD);
         if (floor == Integer.MIN_VALUE) {

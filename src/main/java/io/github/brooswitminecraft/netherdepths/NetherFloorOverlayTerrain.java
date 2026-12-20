@@ -391,7 +391,7 @@ public final class NetherFloorOverlayTerrain {
         int minY = chunk.getMinBuildHeight();
         int firstOverlayY = firstOverlayY(minY);
         int firstCarvedY = NetherFloorBoundarySmoothing.firstCarvedY(minY, firstOverlayY);
-        DensityFunction netherFinalDensity = entry.netherRandomState().router().finalDensity();
+        NetherFloorProfiledDensity netherDensity = NetherFloorProfiledDensity.of(entry);
         NetherFloorBoundaryField field = NetherFloorBoundaryField.build(
                 chunkPos, entry, activeRandomState, biomeSource, firstCarvedY, (int) Math.ceil(entry.bounds().upperY()));
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -413,7 +413,11 @@ public final class NetherFloorOverlayTerrain {
                 int to = deep ? Math.min(marginSplit, carveTopFloor) : carveTopFloor;
                 carveTops[dz * 16 + dx] = carveTopFloor;
                 carveTopsExact[dz * 16 + dx] = carveTop;
-                overwriteColumnRange(chunk, entry, netherFinalDensity, field, pos, x, z, from, to, carveTop, deep, carvedAir, fortress);
+                if (from < to) {
+                    // Per-biome terrain shape of this column (NetherFloorTerrainProfiles).
+                    NetherFloorTerrainProfiles.Column column = netherDensity.column(x, z);
+                    overwriteColumnRange(chunk, netherDensity, column, field, pos, x, z, from, to, carveTop, deep, carvedAir, fortress);
+                }
             }
         }
         if (!deep && NetherFloorOverlayConfig.nativeLava()) {
@@ -458,7 +462,7 @@ public final class NetherFloorOverlayTerrain {
      * own Javadoc, and {@link #SEAM_SCAN_MARGIN}'s, for why they differ.
      */
     private static void overwriteColumnRange(
-            ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry, DensityFunction netherFinalDensity,
+            ChunkAccess chunk, NetherFloorProfiledDensity profiledDensity, NetherFloorTerrainProfiles.Column column,
             NetherFloorBoundaryField field, BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive,
             double carveTop, boolean bypassHeightmaps, BitSet carvedAir, BitSet fortress) {
         int minY = chunk.getMinBuildHeight();
@@ -471,7 +475,7 @@ public final class NetherFloorOverlayTerrain {
                 continue;
             }
             pos.set(x, y, z);
-            double netherDensity = netherDensityAt(netherFinalDensity, x, y, z, entry.bounds().lowerY());
+            double netherDensity = profiledDensity.density(column, x, y, z);
             double weight = Math.max(
                     field.deepDarkWeight(x, y, z), NetherFloorBoundarySmoothing.seamBlendWeight(y, carveTop));
             BlockState state;
@@ -583,7 +587,16 @@ public final class NetherFloorOverlayTerrain {
 
     /** Nether {@code final_density} at this position, with Y remapped as in {@link #blockStateAt}. */
     static double netherDensityAt(DensityFunction netherFinalDensity, int x, int y, int z, double bandLowerY) {
-        int netherY = (int) Math.round(y - bandLowerY);
-        return netherFinalDensity.compute(new DensityFunction.SinglePointContext(x, netherY, z));
+        return NetherFloorTerrainProfiles.referenceDensity(
+                NetherFloorProfiledDensity.sampler(netherFinalDensity), x, y, z, bandLowerY);
+    }
+
+    /**
+     * The band's density with per-biome terrain profiles applied ({@link NetherFloorProfiledDensity}), for the
+     * structure fits that predict the carve. {@code bandLowerY} must be the density's own band lower Y; it is kept
+     * so these call sites read like the reference overload above.
+     */
+    static double netherDensityAt(NetherFloorProfiledDensity density, int x, int y, int z, double bandLowerY) {
+        return density.at(x, y, z);
     }
 }

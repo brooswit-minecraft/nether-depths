@@ -166,7 +166,7 @@ public final class NetherFloorOverlayRuinedPortalStructure extends Structure imp
                 rawSeamFloor - NetherFloorBoundarySmoothing.SEAM_TAPER_BLOCKS - templateBox.getYSpan());
         int lowest = Math.max(NetherFloorOverlayStructureFit.bandY(NetherFloorOverlayStructureFit.RUINED_PORTAL_MIN_Y_INDEX, lowerY),
                 firstCarvedY + NetherFloorOverlayStructureFit.RUINED_PORTAL_WRITES_BELOW);
-        DensityFunction density = entry.netherRandomState().router().finalDensity();
+        NetherFloorProfiledDensity density = NetherFloorProfiledDensity.of(entry);
         int y = NetherFloorOverlayStructureFit.ruinedPortalY(corners, start, lowest, (bx, by, bz) ->
                 NetherFloorOverlayTerrain.netherDensityAt(density, bx, by, bz, lowerY) > NetherFloorOverlayTerrain.SOLID_THRESHOLD);
         if (y == Integer.MIN_VALUE) {
