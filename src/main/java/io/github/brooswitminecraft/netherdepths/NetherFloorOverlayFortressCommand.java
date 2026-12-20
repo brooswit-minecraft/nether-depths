@@ -49,7 +49,9 @@ import java.util.TreeMap;
  *       the carved band over their whole footprint, and how many keep clear of Deep Dark;</li>
  *   <li>what is actually in its pieces in the loaded chunks: nether brick blocks, nether wart, soul sand,
  *       fortress loot chests, and spawners with the mob each spawns;</li>
- *   <li>whether the natural monster spawn list inside the start piece is the fortress list with blazes.</li>
+ *   <li>whether the natural monster spawn list inside the start piece is the fortress list with blazes;</li>
+ *   <li>its portal frame: where it is (landing or crossing alcove), lit or not, and the frame, pocket, Y limit and
+ *       portal registration checks of {@code /netherdepths portalframe}.</li>
  * </ul>
  * Then the start attempts since the server started. Reads only chunks that are already loaded
  * ({@code getChunkNow}), loads nothing and writes nothing. Requires permission level 2; radius 0 to 12.
@@ -133,9 +135,18 @@ public final class NetherFloorOverlayFortressCommand {
     }
 
     private static void report(ServerLevel level, NetherFloorOverlayRegistry.Entry entry, StructureStart start, List<String> lines) {
-        List<StructurePiece> pieces = start.getPieces();
+        List<StructurePiece> pieces = new ArrayList<>();
+        List<NetherFloorOverlayPortalFramePiece> frames = new ArrayList<>();
+        for (StructurePiece piece : start.getPieces()) {
+            if (piece instanceof NetherFloorOverlayPortalFramePiece frame) {
+                frames.add(frame);
+            } else {
+                pieces.add(piece);
+            }
+        }
         BoundingBox whole = start.getBoundingBox();
-        lines.add("Fortress at chunk " + start.getChunkPos() + ": " + pieces.size() + " pieces, y "
+        lines.add("Fortress at chunk " + start.getChunkPos() + ": " + pieces.size() + " pieces (plus " + frames.size()
+                + " portal frame), y "
                 + whole.minY() + ".." + whole.maxY() + ", x " + whole.minX() + ".." + whole.maxX()
                 + ", z " + whole.minZ() + ".." + whole.maxZ() + ".");
 
@@ -238,6 +249,11 @@ public final class NetherFloorOverlayFortressCommand {
             }
             lines.add("  Natural monster spawns inside the start piece at " + inStart.toShortString() + ": "
                     + (blazes ? "fortress list, blazes included." : "no blazes in the list."));
+        }
+        lines.add("  Portal frames: " + frames.size() + (frames.isEmpty()
+                ? " (generated before fortress frames, or with netherFloorOverlayFortressPortal off)." : "."));
+        for (NetherFloorOverlayPortalFramePiece frame : frames) {
+            NetherFloorOverlayPortalFrameCommand.report(level, entry, frame, lines);
         }
     }
 

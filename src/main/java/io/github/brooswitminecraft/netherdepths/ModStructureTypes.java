@@ -63,6 +63,18 @@ public final class ModStructureTypes {
     public static final DeferredHolder<StructurePlacementType<?>, StructurePlacementType<NetherFloorSpirePlacement>> NETHER_FLOOR_SPIRE_PLACEMENT =
             PLACEMENT_TYPES.register("nether_floor_spire_region", () -> () -> NetherFloorSpirePlacement.CODEC);
 
+    public static final DeferredHolder<StructureType<?>, StructureType<NetherFloorOverlayBastionRemnantStructure>> NETHER_FLOOR_OVERLAY_BASTION_REMNANT =
+            STRUCTURE_TYPES.register("nether_floor_overlay_bastion_remnant", () -> () -> NetherFloorOverlayBastionRemnantStructure.CODEC);
+
+    public static final DeferredHolder<StructureType<?>, StructureType<NetherFloorOverlayNetherFossilStructure>> NETHER_FLOOR_OVERLAY_NETHER_FOSSIL =
+            STRUCTURE_TYPES.register("nether_floor_overlay_nether_fossil", () -> () -> NetherFloorOverlayNetherFossilStructure.CODEC);
+
+    public static final DeferredHolder<StructureType<?>, StructureType<NetherFloorOverlayRuinedPortalStructure>> NETHER_FLOOR_OVERLAY_RUINED_PORTAL =
+            STRUCTURE_TYPES.register("nether_floor_overlay_ruined_portal", () -> () -> NetherFloorOverlayRuinedPortalStructure.CODEC);
+
+    public static final DeferredHolder<StructureType<?>, StructureType<NetherFloorOverlayPortalFrameStructure>> NETHER_FLOOR_OVERLAY_PORTAL_FRAME =
+            STRUCTURE_TYPES.register("nether_floor_overlay_portal_frame", () -> () -> NetherFloorOverlayPortalFrameStructure.CODEC);
+
     private ModStructureTypes() {
     }
 

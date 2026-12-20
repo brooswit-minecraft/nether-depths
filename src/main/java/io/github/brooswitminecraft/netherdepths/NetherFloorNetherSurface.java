@@ -83,6 +83,9 @@ public final class NetherFloorNetherSurface {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
         long holes = 0;
+        // Blocks an overlay structure wrote here keep exactly what it wrote.
+        java.util.BitSet structureWrites = NetherFloorFortressWrites.of(chunk);
+        int minBuildHeight = chunk.getMinBuildHeight();
         for (int dx = 0; dx < 16; dx++) {
             int x = chunkPos.getMinBlockX() + dx;
             for (int dz = 0; dz < 16; dz++) {
@@ -127,7 +130,8 @@ public final class NetherFloorNetherSurface {
                     }
                     stoneAbove++;
                     int stoneBelow = y - nextCeilingStoneY + 1;
-                    if (!state.is(Blocks.NETHERRACK)) {
+                    if (!state.is(Blocks.NETHERRACK)
+                            || NetherFloorFortressWrites.wrote(structureWrites, minBuildHeight, x, y, z)) {
                         continue;
                     }
                     NetherBiome biome = netherBiome(chunk.getNoiseBiome(

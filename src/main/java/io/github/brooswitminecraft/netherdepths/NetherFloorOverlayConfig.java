@@ -57,6 +57,13 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.BooleanValue NATIVE_FEATURES;
     public static final ModConfigSpec.BooleanValue NATIVE_LAVA;
     public static final ModConfigSpec.BooleanValue FORTRESS;
+    public static final ModConfigSpec.BooleanValue FORTRESS_PORTAL;
+    public static final ModConfigSpec.DoubleValue FORTRESS_PORTAL_LIT_CHANCE;
+    public static final ModConfigSpec.BooleanValue BASTION_REMNANT;
+    public static final ModConfigSpec.BooleanValue NETHER_FOSSIL;
+    public static final ModConfigSpec.BooleanValue RUINED_PORTAL;
+    public static final ModConfigSpec.BooleanValue PORTAL_FRAME;
+    public static final ModConfigSpec.BooleanValue LIT_PORTAL;
     public static final ModConfigSpec.BooleanValue SPIRE;
     public static final ModConfigSpec.IntValue SPIRE_REGION_CHUNKS;
     public static final ModConfigSpec.DoubleValue SPIRE_CHANCE;
@@ -114,6 +121,47 @@ public final class NetherFloorOverlayConfig {
                         + "where every piece fits the carved band and stays clear of Deep Dark. Never in the real "
                         + "Nether. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayFortress", true);
+        FORTRESS_PORTAL = builder
+                .comment("On by default. When true, every overlay fortress that generates gets exactly one complete "
+                        + "obsidian portal frame: on a safe landing just outside the fortress where one fits, otherwise "
+                        + "in an alcove opening off the start bridge crossing's walkway. Always below Y 0 where Overworld "
+                        + "portals work and clear of Deep Dark. Only affects fortresses generated after the change.")
+                .define("netherFloorOverlayFortressPortal", true);
+        FORTRESS_PORTAL_LIT_CHANCE = builder
+                .comment("Share of overlay fortress portal frames that generate already lit (0 to 1; default 0.25, so "
+                        + "unlit frames are preferred). Decided per fortress from its own seed. Lit frames also need "
+                        + "netherFloorOverlayLitPortal on. Only affects fortresses generated after the change.")
+                .defineInRange("netherFloorOverlayFortressPortalLitChance", NetherFloorOverlayFortressPortal.DEFAULT_LIT_CHANCE, 0.0, 1.0);
+        BASTION_REMNANT = builder
+                .comment("On by default. When true, the overlay band can hold bastion remnants: vanilla bastion pieces, "
+                        + "loot chests and piglins, placed only where every piece fits the carved band and stays clear of "
+                        + "Deep Dark, and never overlapping an overlay fortress's placement. Never in the real Nether. "
+                        + "Only affects chunks generated after the change.")
+                .define("netherFloorOverlayBastionRemnant", true);
+        NETHER_FOSSIL = builder
+                .comment("On by default. When true, the overlay band can hold Nether fossils (vanilla bone block "
+                        + "fossils on the band's floors, in the Nether biomes that have them). Never in the real Nether. "
+                        + "Only affects chunks generated after the change.")
+                .define("netherFloorOverlayNetherFossil", true);
+        RUINED_PORTAL = builder
+                .comment("On by default. When true, the overlay band can hold Nether-style ruined portals (vanilla "
+                        + "ruined portal templates with the Nether setup: blackstone, magma, netherrack spread and a loot "
+                        + "chest). Never in the real Nether. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayRuinedPortal", true);
+        PORTAL_FRAME = builder
+                .comment("On by default. When true, the overlay band can hold complete, unlit obsidian Nether "
+                        + "portal frames (not ruined portals; about one placement attempt per 256 by 256 blocks), each in "
+                        + "a small blackstone-floored landing pocket, always below "
+                        + "Y 0 where Overworld portals work and clear of Deep Dark. "
+                        + "Never in the real Nether. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayPortalFrame", true);
+        LIT_PORTAL = builder
+                .comment("On by default. When true, the overlay band can hold complete Nether portals "
+                        + "that generate already lit (about one placement attempt per 384 by 384 blocks, less common "
+                        + "than the unlit frame), with the same landing pocket and the same rules as "
+                        + "netherFloorOverlayPortalFrame. Never in the real Nether. Only affects chunks generated "
+                        + "after the change.")
+                .define("netherFloorOverlayLitPortal", true);
         SPIRE = builder
                 .comment("On by default. When true, the overlay can hold a Nether Spire: a huge tapering blackstone, "
                         + "basalt and magma landmark rooted on the band's floor that rises through the Overworld to "
@@ -237,6 +285,69 @@ public final class NetherFloorOverlayConfig {
     public static boolean fortress() {
         try {
             return FORTRESS.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #FORTRESS_PORTAL}, or its default (on) when the config is not loaded yet. */
+    public static boolean fortressPortal() {
+        try {
+            return FORTRESS_PORTAL.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #FORTRESS_PORTAL_LIT_CHANCE}, or its default when the config is not loaded yet. */
+    public static double fortressPortalLitChance() {
+        try {
+            return FORTRESS_PORTAL_LIT_CHANCE.get();
+        } catch (IllegalStateException notLoaded) {
+            return NetherFloorOverlayFortressPortal.DEFAULT_LIT_CHANCE;
+        }
+    }
+
+    /** {@link #BASTION_REMNANT}, or its default (on) when the config is not loaded yet. */
+    public static boolean bastionRemnant() {
+        try {
+            return BASTION_REMNANT.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #NETHER_FOSSIL}, or its default (on) when the config is not loaded yet. */
+    public static boolean netherFossil() {
+        try {
+            return NETHER_FOSSIL.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #RUINED_PORTAL}, or its default (on) when the config is not loaded yet. */
+    public static boolean ruinedPortal() {
+        try {
+            return RUINED_PORTAL.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #PORTAL_FRAME}, or its default (on) when the config is not loaded yet. */
+    public static boolean portalFrame() {
+        try {
+            return PORTAL_FRAME.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #LIT_PORTAL}, or its default (on) when the config is not loaded yet. */
+    public static boolean litPortal() {
+        try {
+            return LIT_PORTAL.get();
         } catch (IllegalStateException notLoaded) {
             return true;
         }
