@@ -8,8 +8,9 @@ bump: minor
   storeys below the entrance get a seeded side mini-dungeon of connected rooms and passages,
   small and short high up and larger and longer with depth (at most 6 rooms, 40 blocks from the
   centre). Dungeons carve only solid rock and never place a block into natural air, so where one
-  meets a cave, the band or the open Overworld that opening stays a way in; a natural fluid in a
-  dungeon's way is sealed with blackstone, never drained into it. Dead ends are fine. Optional side rooms
+  meets a cave, the band or the open Overworld that opening stays a way in; a dungeon ends before an
+  aquifer's lava or water instead of running through it, and a pocket the planner misses is sealed
+  with blackstone, never drained into it. Dead ends are fine. Optional side rooms
   branch off the wider storeys and never stand on the route. The silhouette keeps its root in
   the band and its tip at `min(surface + 100, build height - 1)`; the cone above the surface is
   a little fuller so the upper storeys have room, and is solid above the last storey at least 3

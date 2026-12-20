@@ -35,8 +35,10 @@ import java.util.Map;
  * </ul>
  * A room or passage is left out if it would touch the tower's outline, come within a wall of another one of the
  * same dungeon, reach past that cap, have any of its sampled blocks in the band's lava sea (with native lava
- * on) or in the slice just under the band's seam that the overlay carves only after structures, or sit right
- * under the floor of a sea or lake. A dungeon with no room is dropped. Caves, the band's open
+ * on) or in the slice just under the band's seam that the overlay carves only after structures, sit right
+ * under the floor of a sea or lake, or have its space (sampled every other column, every row) in a fluid the
+ * Overworld's noise puts there, such as an aquifer's lava. The dungeon ends there instead: a fluid the samples
+ * miss is sealed by the piece, never opened. A dungeon with no room is dropped. Caves, the band's open
  * air and the open surface are not avoided: where a dungeon meets them the piece writes no block into that air,
  * so the opening stays.
  */
@@ -82,6 +84,15 @@ public final class NetherFloorSpireTower {
          * seam), so what is there when a dungeon is written is not yet what will be there.
          */
         default boolean lateCarve(int x, int y, int z) {
+            return false;
+        }
+
+        /**
+         * Whether the terrain's own noise puts a fluid at this block outside the band's carve (an aquifer's water
+         * or lava in the Overworld rock). A dungeon never opens into one: the piece would seal it, cutting off
+         * whatever lies beyond, so the planner keeps rooms and passages out of it instead.
+         */
+        default boolean fluid(int x, int y, int z) {
             return false;
         }
 
@@ -328,6 +339,18 @@ public final class NetherFloorSpireTower {
                         return false;
                     }
                     if (terrain.bandUsable(x, y, z, false) && !solid(terrain, solid, x, y, z) && !terrain.bandUsable(x, y, z, true)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        // The space the dungeon carves: no fluid in it, sampled on every other column (and the far edges).
+        for (int dx = r.x0(); dx <= r.x1(); dx = dx == r.x1() ? dx + 1 : Math.min(dx + 2, r.x1())) {
+            for (int dz = r.z0(); dz <= r.z1(); dz = dz == r.z1() ? dz + 1 : Math.min(dz + 2, r.z1())) {
+                int x = cx + dx;
+                int z = cz + dz;
+                for (int y = floor + 1; y <= floor + r.height(); y++) {
+                    if (!profile.insideOutline(x, y, z) && terrain.fluid(x, y, z)) {
                         return false;
                     }
                 }

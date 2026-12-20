@@ -286,6 +286,18 @@ public final class NetherFloorSpireStructure extends Structure {
                 return generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, heightAccessor, randomState) - 1;
             }
 
+            private final java.util.Map<Long, net.minecraft.world.level.NoiseColumn> columns = new java.util.HashMap<>();
+
+            @Override
+            public boolean fluid(int x, int y, int z) {
+                if (y < tops.carveTopFloor(x, z)) {
+                    return false; // the band's carve decides what is there, not the Overworld noise
+                }
+                net.minecraft.world.level.NoiseColumn column = columns.computeIfAbsent(((long) x << 32) | (z & 0xFFFFFFFFL),
+                        k -> generator.getBaseColumn(x, z, heightAccessor, randomState));
+                return !column.getBlock(y).getFluidState().isEmpty();
+            }
+
             @Override
             public boolean lateCarve(int x, int y, int z) {
                 int seam = tops.carveTopFloor(x, z);
