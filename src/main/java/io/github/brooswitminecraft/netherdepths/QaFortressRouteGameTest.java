@@ -130,7 +130,8 @@ public final class QaFortressRouteGameTest {
             List<NetherFloorOverlayFortressFit.Box> placed = NetherFloorOverlayFortressStructure.boxesOf(fortressPieces);
             NetherFloorOverlayFortressFit.Box startBox = NetherFloorOverlayFortressStructure.boxOf(fortressPieces.get(0).getBoundingBox());
             NetherFloorOverlayFortressRoute.Terrain terrain = NetherFloorOverlayFortressStructure.routeTerrain(entry, randomState,
-                    generator.getBiomeSource(), level.getMinBuildHeight(), NetherFloorOverlayFortressStructure.routeArea(placed));
+                    generator.getBiomeSource(), level.getMinBuildHeight(), NetherFloorOverlayFortressStructure.routeArea(placed),
+                    NetherFloorOverlayConfig.nativeLava());
             Optional<NetherFloorOverlayFortressRoute.Route> route = Optional.empty();
             if (frame != null && frame.fortressKind() == NetherFloorOverlayFortressPortal.Kind.LANDING) {
                 route = NetherFloorOverlayFortressRoute.find(placed, startBox, frame.layout(), frame.lit(), terrain);
