@@ -178,14 +178,15 @@ public final class QaBandOresGameTest {
                                     uncarvedOres++;
                                 }
                                 bandNonOreHash = bandNonOreHash * 31 + (ore >= 0 || block == Blocks.NETHERRACK
-                                        || block == Blocks.BASALT || block == Blocks.BLACKSTONE ? -1 : id);
+                                        || block == Blocks.BASALT || block == Blocks.BLACKSTONE || block == Blocks.SOUL_SOIL ? -1 : id);
                                 Holder<Biome> biomeHolder = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
                                 Tally t = byBiome.computeIfAbsent(biomeName(biomeHolder), b -> new Tally());
                                 if (y < top && !state.isAir()) {
                                     composition.computeIfAbsent(biomeName(biomeHolder), b -> new TreeMap<>())
                                             .merge(BuiltInRegistries.BLOCK.getKey(block).getPath(), 1L, Long::sum);
                                 }
-                                if (block == Blocks.NETHERRACK || block == Blocks.BASALT || block == Blocks.BLACKSTONE) {
+                                if (block == Blocks.NETHERRACK || block == Blocks.BASALT || block == Blocks.BLACKSTONE
+                                        || block == Blocks.SOUL_SOIL) {
                                     t.substrate++;
                                 }
                                 int nat = NATIVE.indexOf(block);

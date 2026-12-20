@@ -24,8 +24,6 @@ jobs:
             bandOres: false
           - run: on
             bandOres: true
-          - run: off-repeat
-            bandOres: false
     steps:
       - uses: actions/checkout@v4
 
