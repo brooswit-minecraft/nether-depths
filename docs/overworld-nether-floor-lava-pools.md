@@ -16,21 +16,26 @@ Per chunk, after every band feature has run (`NetherFloorBandLava`, rules in
 (attempt *i* places only if *i* is below that biome's rate), so a chunk that straddles two biomes
 gets each biome's share.
 
-| Biome | Pool attempts | Largest pool radius | Two-deep middle | Magma rim | Wall springs | Ceiling falls |
-| --- | --- | --- | --- | --- | --- | --- |
-| Basalt deltas | 12 | 4 | 60% | 70% of rim blocks | 6 | 3 |
-| Nether wastes | 4 | 3 | 40% | none | 3 | 1 |
-| Soul sand valley | 2 | 2 | 25% | none | 2 | 1 |
-| Crimson forest | 2 | 2 | 25% | none | 2 | 0 |
-| Warped forest | 2 | 2 | 25% | none | 2 | 0 |
+| Biome | Pool attempts | Largest pool radius | Dip filled up to | Two-deep middle | Magma rim | Wall springs | Ceiling falls |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Basalt deltas | 20 | 4 | 3 blocks | 60% | 70% of rim blocks | 8 | 6 |
+| Nether wastes | 4 | 3 | 2 blocks | 40% | none | 3 | 2 |
+| Soul sand valley | 1 | 2 | 2 blocks | 25% | none | 2 | 1 |
+| Crimson forest | 1 | 2 | 2 blocks | 25% | none | 2 | 1 |
+| Warped forest | 1 | 2 | 2 blocks | 25% | none | 2 | 1 |
 
-These are attempts: many fail because a pool needs a flat floor and a spring needs a wall that
-keeps its lava in, so the real counts are lower (see the QA numbers in the PR).
+These are attempts: many fail because a pool needs a sealed basin and a spring needs a wall whose
+whole flow stays in the chunk, so the real counts are lower (see the QA numbers in the PR). A pool
+attempt tries up to three floors of its column; springs and falls look in the middle 8x8 blocks of
+the chunk, where their flow has room.
 
-- **Pools**: a rounded disc, set one block into a flat floor (two blocks in the middle when rolled).
-  Only cells whose own floor is at the same height take part, every lava block has a solid block
-  or more pool lava on every side and below, and open band air above. In basalt deltas the rim
-  turns partly to magma, like vanilla's delta pools. Pools never flow.
+- **Pools**: a rounded disc with a level lava surface one block below the floor at its centre. Floor
+  substrate at that level becomes lava (two deep in the middle when rolled), and shallow dips below
+  it fill with lava to their solid bottom, so pools also form on the rough floors of basalt deltas.
+  Bumps above the surface stay as they are. Every lava block has a solid block or more pool lava on
+  every side and below and open band air above; columns that would leave lava open are dropped
+  until the basin is sealed. In basalt deltas the rim turns partly to magma, like vanilla's delta
+  pools. Pools never flow.
 - **Wall springs**: one lava source in a wall with exactly one open side. It pours out, falls to the
   floor and spreads, as in the Nether.
 - **Ceiling falls**: one lava source in a ceiling with air below: a lava fall to the floor.

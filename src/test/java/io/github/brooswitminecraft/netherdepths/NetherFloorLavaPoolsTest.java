@@ -156,7 +156,8 @@ class NetherFloorLavaPoolsTest {
         }
         for (int[] p : plan.lava()) {
             assertTrue(grid.inHome(p[0], p[2]) && grid.lavaAllowed(p[0], p[1], p[2]), "lava inside the allowed area");
-            assertEquals(Cell.SUBSTRATE, grid.cell(p[0], p[1], p[2]), "only substrate becomes lava");
+            Cell was = grid.cell(p[0], p[1], p[2]);
+            assertTrue(was == Cell.SUBSTRATE || was == Cell.AIR, "only substrate or a dip's air becomes lava: " + was);
             int[][] around = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}};
             for (int[] d : around) {
                 int x = p[0] + d[0];
@@ -175,7 +176,7 @@ class NetherFloorLavaPoolsTest {
     @Test
     void flatFloorGetsARoundSealedPool() {
         TestGrid grid = new TestGrid(10);
-        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 2, false, 0, () -> 0);
+        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 2, false, 2, 0, () -> 0);
         assertNotNull(plan);
         assertEquals(21, plan.lava().size(), "disc of radius 2");
         for (int[] p : plan.lava()) {
@@ -188,7 +189,7 @@ class NetherFloorLavaPoolsTest {
     @Test
     void deepPoolsGetASecondLayerOnlyUnderFullySurroundedCells() {
         TestGrid grid = new TestGrid(10);
-        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 2, true, 0, () -> 0);
+        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 2, true, 2, 0, () -> 0);
         assertNotNull(plan);
         long deep = plan.lava().stream().filter(p -> p[1] == 8).count();
         assertEquals(9, deep, "the 3x3 middle of a radius-2 disc");
@@ -205,7 +206,7 @@ class NetherFloorLavaPoolsTest {
                 grid.set(x, 8, z, Cell.AIR);
             }
         }
-        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 3, true, 0, () -> 0);
+        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 3, true, 2, 0, () -> 0);
         assertNotNull(plan);
         for (int[] p : plan.lava()) {
             assertTrue(p[0] <= 8, "a cell next to the drop would pour over it: " + p[0]);
@@ -217,8 +218,8 @@ class NetherFloorLavaPoolsTest {
     void poolNeverEntersAProtectedArea() {
         TestGrid grid = new TestGrid(10);
         grid.allowed = p -> p[2] < 8; // e.g. a fortress corridor's clearance from z 8 on
-        assertNull(NetherFloorLavaPools.planPool(grid, 8, 10, 9, 2, false, 0, () -> 0), "centre protected: no pool");
-        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 6, 2, false, 0, () -> 0);
+        assertNull(NetherFloorLavaPools.planPool(grid, 8, 10, 9, 2, false, 2, 0, () -> 0), "centre protected: no pool");
+        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 6, 2, false, 2, 0, () -> 0);
         assertNotNull(plan);
         for (int[] p : plan.lava()) {
             assertTrue(p[2] < 8);
@@ -231,11 +232,43 @@ class NetherFloorLavaPoolsTest {
         TestGrid grid = new TestGrid(10);
         grid.set(10, 9, 8, Cell.FLUID);
         grid.set(6, 9, 8, Cell.OPEN);
-        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 2, false, 0, () -> 0);
+        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 2, false, 2, 0, () -> 0);
         assertNotNull(plan);
         for (int[] p : plan.lava()) {
             assertFalse(p[0] >= 9 && p[2] == 8, "cells next to water lose their lava");
             assertFalse(p[0] <= 7 && p[2] == 8, "cells next to an open block lose their lava");
+        }
+        assertSealed(grid, plan);
+    }
+
+    @Test
+    void poolFillsAShallowDipUpToItsLevelSurface() {
+        TestGrid grid = new TestGrid(10);
+        grid.set(9, 9, 8, Cell.AIR); // a dip one block deep next to the centre
+        grid.set(8, 9, 10, Cell.AIR); // and one two deep
+        grid.set(8, 8, 10, Cell.AIR);
+        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 2, false, 2, 0, () -> 0);
+        assertNotNull(plan);
+        assertTrue(plan.lava().stream().anyMatch(p -> p[0] == 9 && p[1] == 9 && p[2] == 8));
+        assertTrue(plan.lava().stream().anyMatch(p -> p[0] == 8 && p[1] == 8 && p[2] == 10), "filled to its bottom");
+        assertEquals(22, plan.lava().size(), "21 surface blocks and one more in the deeper dip");
+        for (int[] p : plan.lava()) {
+            assertTrue(p[1] <= 9, "never above the level surface");
+        }
+        assertSealed(grid, plan);
+    }
+
+    @Test
+    void aPitDeeperThanTheFillLimitStaysDryAndSoDoItsNeighbours() {
+        TestGrid grid = new TestGrid(10);
+        for (int y = 5; y <= 9; y++) {
+            grid.set(10, y, 8, Cell.AIR); // a pit five deep at the disc's edge
+        }
+        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 2, false, 2, 0, () -> 0);
+        assertNotNull(plan);
+        for (int[] p : plan.lava()) {
+            assertFalse(p[0] == 10 && p[2] == 8, "the pit itself");
+            assertFalse(p[0] == 9 && p[2] == 8, "next to the open pit");
         }
         assertSealed(grid, plan);
     }
@@ -250,13 +283,13 @@ class NetherFloorLavaPoolsTest {
                 }
             }
         }
-        assertNull(NetherFloorLavaPools.planPool(grid, 8, 10, 7, 2, false, 0, () -> 0));
+        assertNull(NetherFloorLavaPools.planPool(grid, 8, 10, 7, 2, false, 2, 0, () -> 0));
     }
 
     @Test
     void basaltDeltaPoolsGetAMagmaRimOnSubstrate() {
         TestGrid grid = new TestGrid(10);
-        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 1, false, 100, () -> 0);
+        PoolPlan plan = NetherFloorLavaPools.planPool(grid, 8, 10, 8, 1, false, 2, 100, () -> 0);
         assertNotNull(plan);
         assertEquals(9, plan.lava().size(), "a radius-1 disc is 3x3");
         assertEquals(12, plan.magma().size(), "every block around it");
