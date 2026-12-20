@@ -116,7 +116,7 @@ class NetherFloorLavaPoolsTest {
     // ---- Pools ----
 
     /** A test world: chunk 0,0 is home; a per-block function says what each block is. */
-    private static final class TestGrid implements Grid {
+    private static class TestGrid implements Grid {
         final Map<List<Integer>, Cell> blocks = new HashMap<>();
         final int floorY;
         Predicate<int[]> allowed = p -> true;
