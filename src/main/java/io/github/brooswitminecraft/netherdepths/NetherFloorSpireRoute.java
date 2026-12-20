@@ -228,11 +228,15 @@ public final class NetherFloorSpireRoute {
                 shape.centerZ() + NetherFloorSpireShape.DZ[t.entranceDir()] * t.entranceEnd());
     }
 
-    /** The standing place on the lower exit's landing (needs a layout). */
-    public static Pos exit(NetherFloorSpireShape shape) {
-        NetherFloorSpireShape.Tower t = shape.tower();
-        return new Pos(shape.centerX() + NetherFloorSpireShape.DX[t.exitDir()] * t.exitEnd(), t.exitLandingY(),
-                shape.centerZ() + NetherFloorSpireShape.DZ[t.exitDir()] * t.exitEnd());
+    /** The standing place at the end of a branch: its landing for an open branch (needs a layout). */
+    public static Pos branchEnd(NetherFloorSpireShape shape, NetherFloorSpireShape.Branch branch) {
+        return new Pos(shape.centerX() + NetherFloorSpireShape.DX[branch.dir()] * branch.end(), branch.landingY(),
+                shape.centerZ() + NetherFloorSpireShape.DZ[branch.dir()] * branch.end());
+    }
+
+    /** A walkway place on the lowest storey's floor (needs a layout). */
+    public static Pos bottom(NetherFloorSpireShape shape) {
+        return storeyFloor(shape, shape.lowestStorey());
     }
 
     /** A walkway place on storey {@code j}'s floor, two blocks east of the newel. */
@@ -240,16 +244,22 @@ public final class NetherFloorSpireRoute {
         return new Pos(shape.centerX() + 2, shape.storeyFloor(j), shape.centerZ());
     }
 
-    /** The protected boxes as a region: the core and both corridors. */
+    /** The protected boxes as a region: the core and the entrance corridor. */
     public static Region protectedRegion(NetherFloorSpireShape shape) {
         return shape::isProtected;
     }
 
+    /** The core plus every corridor: the entrance and all the side branches. */
+    public static Region corridorRegion(NetherFloorSpireShape shape) {
+        return (x, y, z) -> shape.isProtected(x, y, z) || shape.inCorridor(x, y, z);
+    }
+
     /** What a check of the whole route found. */
     public record Report(List<Pos> down, List<Pos> up, int minHeadroom, int storeysChecked, int storeysWithoutUp,
-            int storeysWithoutDown, int firstStoreyFailing, List<Pos> top) {
+            int storeysWithoutDown, int firstStoreyFailing, List<Pos> top, int branchesChecked, int branchesBlocked,
+            Pos firstBranchBlocked) {
 
-        /** Whether the route is walkable end to end both ways and every storey connects up and down. */
+        /** Whether the main route is walkable end to end both ways and every storey connects up and down. */
         public boolean ok() {
             return down != null && up != null && top != null && minHeadroom >= HEADROOM && storeysWithoutUp == 0
                     && storeysWithoutDown == 0;
@@ -257,17 +267,19 @@ public final class NetherFloorSpireRoute {
     }
 
     /**
-     * Checks a tower on {@code blocks}, inside {@code region}: the walk from the entrance apron down to the lower
-     * exit's landing and back, the walk from the entrance up to the top storey's floor, the clear rows over
-     * every place on those walks, and for every storey whether its floor reaches the next floor up and the next
-     * floor down within one storey's rows.
+     * Checks a tower on {@code blocks}, inside {@code region}: the walk from the entrance apron down the stair to
+     * the lowest storey's floor and back, the walk from the entrance up to the top storey's floor, the clear rows
+     * over every place on those walks, and for every storey whether its floor reaches the next floor up and the
+     * next floor down within one storey's rows. Then, inside {@code region} plus the branches' boxes, whether
+     * each branch's end (an open branch's landing, a dead end's last column) is walkable from its storey's
+     * walkway and back.
      */
     public static Report check(NetherFloorSpireShape shape, Blocks blocks, Region region) {
         int limit = 2_000_000;
         Pos entrance = entrance(shape);
-        Pos exit = exit(shape);
-        List<Pos> down = walk(blocks, entrance, exit, region, limit);
-        List<Pos> up = down == null ? null : walk(blocks, exit, entrance, region, limit);
+        Pos bottom = bottom(shape);
+        List<Pos> down = walk(blocks, entrance, bottom, region, limit);
+        List<Pos> up = down == null ? null : walk(blocks, bottom, entrance, region, limit);
         int topFloor = shape.storeyFloor(shape.highestStorey());
         List<Pos> top = walk(blocks, entrance, region, p -> p.y() == topFloor
                 && Math.max(Math.abs(p.x() - shape.centerX()), Math.abs(p.z() - shape.centerZ())) >= 2, limit);
@@ -301,6 +313,22 @@ public final class NetherFloorSpireRoute {
                 firstFailing = floor;
             }
         }
-        return new Report(down, up, minHeadroom == Integer.MAX_VALUE ? 0 : minHeadroom, checked, noUp, noDown, firstFailing, top);
+        int branchesBlocked = 0;
+        Pos firstBlocked = null;
+        Region withBranches = (x, y, z) -> region.contains(x, y, z) || shape.inCorridor(x, y, z);
+        for (NetherFloorSpireShape.Branch branch : shape.tower().branches()) {
+            Pos start = storeyFloor(shape, shape.storeyOf(branch));
+            Pos end = branchEnd(shape, branch);
+            int floor = start.y();
+            Region near = (x, y, z) -> y >= floor - h && y <= floor + h && withBranches.contains(x, y, z);
+            if (walk(blocks, start, end, near, limit) == null || walk(blocks, end, start, near, limit) == null) {
+                branchesBlocked++;
+                if (firstBlocked == null) {
+                    firstBlocked = end;
+                }
+            }
+        }
+        return new Report(down, up, minHeadroom == Integer.MAX_VALUE ? 0 : minHeadroom, checked, noUp, noDown, firstFailing, top,
+                shape.tower().branches().size(), branchesBlocked, firstBlocked);
     }
 }

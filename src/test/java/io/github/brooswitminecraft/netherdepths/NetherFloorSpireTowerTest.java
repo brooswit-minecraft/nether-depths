@@ -20,10 +20,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * No-boot checks for the Nether Spire as a walkable dungeon tower: the route model walks the shape's own blocks
- * from the surface entrance down to the lower exit in the carved band and back, every storey connects up and
+ * from the surface entrance down to the lowest storey in the carved band and back, every storey connects up and
  * down, every place on the route has three clear rows above it (the narrow tapered storeys too), the optional
- * side rooms never stand on the route, the per-chunk write plan gives the same blocks whichever chunk
- * generates first, and the silhouette still runs from its root in the band to its cap.
+ * side rooms never stand on the route, side branches open only onto natural band floor (and are otherwise dead
+ * ends inside the shell or left out), a tower with no outside opening below still generates, the per-chunk
+ * write plan gives the same blocks whichever chunk generates first, and the silhouette still runs from its
+ * root in the band to its cap.
  *
  * <p>Dimensions follow the FreeTerraForged deep preset the QA probe uses (seed 500500500): band from y -256,
  * root at -251, natural surface at 68, top at 168.
@@ -100,7 +102,7 @@ class NetherFloorSpireTowerTest {
     }
 
     @Test
-    void theRouteWalksFromTheSurfaceEntranceDownToTheBandExitAndBackOnTheShapesOwnBlocks() {
+    void theRouteWalksFromTheSurfaceEntranceDownToTheLowestStoreyAndBackOnTheShapesOwnBlocks() {
         for (int i = 0; i < 12; i++) {
             NetherFloorSpireShape shape = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR));
             NetherFloorSpireRoute.Blocks blocks = NetherFloorSpireRoute.ofShape(shape);
@@ -108,9 +110,10 @@ class NetherFloorSpireTowerTest {
             assertTrue(report.ok(), "seed " + i + ": " + report);
             List<Pos> down = report.down();
             assertEquals(NetherFloorSpireRoute.entrance(shape), down.get(0));
-            assertEquals(NetherFloorSpireRoute.exit(shape), down.get(down.size() - 1));
+            assertEquals(NetherFloorSpireRoute.bottom(shape), down.get(down.size() - 1));
             assertEquals(SURFACE, down.get(0).y(), "the entrance floor is the natural surface next to the shell");
-            assertTrue(down.get(down.size() - 1).y() < BAND_USABLE_TOP, "the exit lands in the carved band");
+            assertTrue(down.get(down.size() - 1).y() < BAND_USABLE_TOP, "the stair reaches the carved band");
+            assertEquals(0, report.branchesBlocked(), "seed " + i + ": every side branch is reachable from its storey");
             assertTrue(report.up().size() == down.size(), "the walk back up is as long as the walk down");
             assertTrue(report.minHeadroom() >= NetherFloorSpireShape.HEADROOM, "seed " + i + ": " + report.minHeadroom());
             // Every step: solid tread or bottom stair under the player, three clear rows above, no step over half a block.
@@ -218,9 +221,9 @@ class NetherFloorSpireTowerTest {
             assertTrue(walls > 0, "seed " + i + ": the wide lower storeys do have side rooms");
             // The route found inside the protected boxes is as short as the best route with the whole tower open.
             NetherFloorSpireRoute.Blocks blocks = NetherFloorSpireRoute.ofShape(shape);
-            List<Pos> guarded = NetherFloorSpireRoute.walk(blocks, NetherFloorSpireRoute.entrance(shape), NetherFloorSpireRoute.exit(shape),
+            List<Pos> guarded = NetherFloorSpireRoute.walk(blocks, NetherFloorSpireRoute.entrance(shape), NetherFloorSpireRoute.bottom(shape),
                     NetherFloorSpireRoute.protectedRegion(shape), 2_000_000);
-            List<Pos> open = NetherFloorSpireRoute.walk(blocks, NetherFloorSpireRoute.entrance(shape), NetherFloorSpireRoute.exit(shape),
+            List<Pos> open = NetherFloorSpireRoute.walk(blocks, NetherFloorSpireRoute.entrance(shape), NetherFloorSpireRoute.bottom(shape),
                     (x, y, z) -> shape.insideOutline(x, y, z) || shape.isProtected(x, y, z), 2_000_000);
             assertNotNull(guarded);
             assertNotNull(open);
@@ -245,7 +248,12 @@ class NetherFloorSpireTowerTest {
 
     @Test
     void theWritePlanIsTheSameWhicheverChunkGeneratesFirstAndWritesEveryBlockOnceAcrossSeams() {
-        NetherFloorSpireShape shape = plannedTower(seed(1), new FlatTerrain(SURFACE, BAND_FLOOR));
+        for (int i = 0; i < 4; i++) {
+            writePlanIsChunkOrderIndependent(plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR)));
+        }
+    }
+
+    private static void writePlanIsChunkOrderIndependent(NetherFloorSpireShape shape) {
         List<int[]> boxes = shape.pieceBoxes();
         Map<Long, Material> whole = new HashMap<>();
         int[] span = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
@@ -374,57 +382,137 @@ class NetherFloorSpireTowerTest {
     }
 
     @Test
-    void theExitClimbsOrDescendsByStairsToWhereverTheBandFloorIs() {
+    void openBranchesClimbOrDescendByStairsOntoTheBandFloorAndAreWalkableBothWays() {
         for (int floor : new int[] {-249, -247, -246, -244, -242}) {
-            NetherFloorSpireShape shape = plannedTower(seed(7), new FlatTerrain(SURFACE, floor));
-            NetherFloorSpireShape.Tower t = shape.tower();
-            assertEquals(floor, t.exitLandingY());
-            NetherFloorSpireRoute.Report report = NetherFloorSpireRoute.check(shape, NetherFloorSpireRoute.ofShape(shape),
-                    NetherFloorSpireRoute.protectedRegion(shape));
-            assertTrue(report.ok(), "band floor " + floor + ": " + report);
-            assertTrue(t.exitEnd() <= NetherFloorSpireShape.MAX_REACH);
+            int open = 0;
+            for (int i = 0; i < 30; i++) {
+                NetherFloorSpireShape shape = plannedTower(seed(i), new FlatTerrain(SURFACE, floor));
+                NetherFloorSpireRoute.Blocks blocks = NetherFloorSpireRoute.ofShape(shape);
+                NetherFloorSpireRoute.Report report = NetherFloorSpireRoute.check(shape, blocks, NetherFloorSpireRoute.protectedRegion(shape));
+                assertTrue(report.ok(), "band floor " + floor + " seed " + i + ": " + report);
+                assertEquals(0, report.branchesBlocked(), "band floor " + floor + " seed " + i + ": " + report.firstBranchBlocked());
+                for (NetherFloorSpireShape.Branch b : shape.tower().branches()) {
+                    assertTrue(b.end() <= NetherFloorSpireShape.MAX_REACH);
+                    assertFalse(b.guarded(), "new branches never reject the tower");
+                    if (!b.open()) {
+                        continue;
+                    }
+                    open++;
+                    assertEquals(floor, b.landingY(), "an open branch lands on the natural band floor");
+                    assertTrue(Math.abs(b.landingY() - b.floorY()) <= NetherFloorSpireTower.BRANCH_MAX_STEPS, "a few stairs at most");
+                    // Past the shell the landing stands on natural floor: no block of the tower there.
+                    Pos end = NetherFloorSpireRoute.branchEnd(shape, b);
+                    assertFalse(shape.insideOutline(end.x(), end.y() + 1, end.z()), "the landing is outside the shell");
+                }
+            }
+            assertTrue(open > 0, "band floor " + floor + ": some towers get an open branch");
         }
     }
 
     @Test
-    void noOpenBandFloorOrOnlyLavaSeaMeansNoTower() {
-        FlatTerrain closed = new FlatTerrain(SURFACE, BAND_FLOOR);
-        closed.bandOpen = false;
-        NetherFloorSpireTower.Plan plan = NetherFloorSpireTower.plan(profile(seed(1)), closed);
-        assertNull(plan.tower());
-        assertFalse(plan.entranceFailed());
-        FlatTerrain lava = new FlatTerrain(SURFACE, BAND_FLOOR);
-        lava.lavaSeaTop = BAND_USABLE_TOP; // native lava on: the sea fills every usable air row
-        assertNull(NetherFloorSpireTower.plan(profile(seed(1)), lava).tower());
-        FlatTerrain lowSea = new FlatTerrain(SURFACE, BAND_FLOOR);
-        lowSea.lavaSeaTop = BAND_FLOOR + 1; // sea below the floor's air: the exit still opens
-        assertNotNull(NetherFloorSpireTower.plan(profile(seed(1)), lowSea).tower());
+    void deadEndBranchesStayInsideTheShellAndEndAtADoorBlock() {
+        int deadEnds = 0;
+        for (int i = 0; i < 60; i++) {
+            NetherFloorSpireShape shape = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR));
+            for (NetherFloorSpireShape.Branch b : shape.tower().branches()) {
+                if (b.open()) {
+                    continue;
+                }
+                deadEnds++;
+                assertEquals(b.floorY(), b.landingY(), "a dead end is level");
+                int d = b.dir();
+                for (int c = NetherFloorSpireShape.TOWER_CORE_HALF_WIDTH + 1; c <= b.end() + 1; c++) {
+                    for (int m = -1; m <= 1; m++) {
+                        int x = CX + NetherFloorSpireShape.DX[d] * c + NetherFloorSpireShape.DX[(d + 1) & 3] * m;
+                        int z = CZ + NetherFloorSpireShape.DZ[d] * c + NetherFloorSpireShape.DZ[(d + 1) & 3] * m;
+                        for (int y = b.floorY(); y <= b.floorY() + NetherFloorSpireShape.HEADROOM; y++) {
+                            assertTrue(shape.insideOutline(x, y, z), "seed " + i + ": dead end leaves the shell at " + x + "," + y + "," + z);
+                        }
+                    }
+                }
+                int x = CX + NetherFloorSpireShape.DX[d] * (b.end() + 1);
+                int z = CZ + NetherFloorSpireShape.DZ[d] * (b.end() + 1);
+                assertEquals(Material.GILDED_BLACKSTONE, shape.materialAt(x, b.floorY() + 1, z));
+                assertEquals(Material.GILDED_BLACKSTONE, shape.materialAt(x, b.floorY() + 2, z));
+            }
+        }
+        assertTrue(deadEnds > 0, "some storeys with no open branch get a dead end");
     }
 
     @Test
-    void anotherStructureAcrossACorridorRejectsTheTowerButOneOnTheFlankDoesNot() {
-        NetherFloorSpireShape shape = plannedTower(seed(1), new FlatTerrain(SURFACE, BAND_FLOOR));
+    void noOpenBandFloorOrOnlyLavaSeaStillGivesATowerJustWithNoOpenBranch() {
+        FlatTerrain closed = new FlatTerrain(SURFACE, BAND_FLOOR);
+        closed.bandOpen = false;
+        FlatTerrain lava = new FlatTerrain(SURFACE, BAND_FLOOR);
+        lava.lavaSeaTop = BAND_USABLE_TOP; // native lava on: the sea fills every usable air row
+        FlatTerrain flooded = new FlatTerrain(SURFACE, BAND_FLOOR);
+        flooded.lavaSeaTop = BAND_FLOOR + 3; // the sea covers the floor's feet and head rows
+        for (FlatTerrain terrain : List.of(closed, lava, flooded)) {
+            for (int i = 0; i < 20; i++) {
+                NetherFloorSpireTower.Plan plan = NetherFloorSpireTower.plan(profile(seed(i)), terrain);
+                assertNotNull(plan.tower(), "seed " + i + ": " + plan.detail());
+                assertFalse(plan.entranceFailed());
+                assertTrue(plan.tower().branches().stream().noneMatch(NetherFloorSpireShape.Branch::open), "seed " + i);
+                NetherFloorSpireShape shape = profile(seed(i)).withTower(plan.tower());
+                assertTrue(NetherFloorSpireRoute.check(shape, NetherFloorSpireRoute.ofShape(shape),
+                        NetherFloorSpireRoute.protectedRegion(shape)).ok(), "seed " + i + ": the stairs still work both ways");
+            }
+        }
+        FlatTerrain lowSea = new FlatTerrain(SURFACE, BAND_FLOOR);
+        lowSea.lavaSeaTop = BAND_FLOOR + 1; // sea below the floor's air: branches still open
+        boolean anyOpen = false;
+        for (int i = 0; i < 20; i++) {
+            anyOpen |= plannedTower(seed(i), lowSea).tower().branches().stream().anyMatch(NetherFloorSpireShape.Branch::open);
+        }
+        assertTrue(anyOpen);
+    }
+
+    @Test
+    void anotherStructureAcrossTheEntranceRejectsTheTowerButOneAcrossABranchOrTheFlankDoesNot() {
+        NetherFloorSpireShape shape = null;
+        NetherFloorSpireShape.Branch branch = null;
+        for (int i = 0; i < 40 && branch == null; i++) {
+            shape = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR));
+            branch = shape.tower().branches().stream().filter(NetherFloorSpireShape.Branch::open).findFirst().orElse(null);
+        }
+        assertNotNull(branch);
         assertNull(NetherFloorSpireConflicts.conflict(shape, List.of()));
         for (int[] chunk : NetherFloorSpireConflicts.referenceChunks(shape)) {
             assertTrue(Math.abs(chunk[0] - START_CHUNK_X) <= 1 && Math.abs(chunk[1] - START_CHUNK_Z) <= 1);
         }
-        int[] exitBox = shape.corridorBoxes().get(1);
-        int[] across = {exitBox[3] - 1, exitBox[1], exitBox[5] - 1, exitBox[3] + 6, exitBox[1] + 2, exitBox[5] + 6};
-        NetherFloorSpireConflicts.Reference cutting = new NetherFloorSpireConflicts.Reference("minecraft:mineshaft",
-                Math.floorDiv(exitBox[3], 16), Math.floorDiv(exitBox[5], 16), List.of(across));
-        assertNotNull(NetherFloorSpireConflicts.conflict(shape, List.of(cutting)));
-        // A box on the shell's flank, clear of the core and both corridors, only notches the shell.
-        int[] flank = null;
-        for (int d = 0; d < 4 && flank == null; d++) {
-            if (d != shape.tower().entranceDir() && d != shape.tower().exitDir()) {
-                int x = CX + NetherFloorSpireShape.DX[d] * 9;
-                int z = CZ + NetherFloorSpireShape.DZ[d] * 9;
-                flank = new int[] {x - 1, 0, z - 1, x + 1, 10, z + 1};
-            }
+        int[] in = shape.corridorBoxes().get(0);
+        int[] acrossEntrance = {in[3] - 1, in[1], in[5] - 1, in[3] + 6, in[1] + 2, in[5] + 6};
+        assertNotNull(NetherFloorSpireConflicts.conflict(shape, List.of(new NetherFloorSpireConflicts.Reference("minecraft:mineshaft",
+                Math.floorDiv(in[3], 16), Math.floorDiv(in[5], 16), List.of(acrossEntrance)))));
+        Pos end = NetherFloorSpireRoute.branchEnd(shape, branch);
+        int[] acrossBranch = {end.x() - 2, end.y(), end.z() - 2, end.x() + 2, end.y() + 2, end.z() + 2};
+        assertNull(NetherFloorSpireConflicts.conflict(shape, List.of(new NetherFloorSpireConflicts.Reference("minecraft:mineshaft",
+                Math.floorDiv(end.x(), 16), Math.floorDiv(end.z(), 16), List.of(acrossBranch)))),
+                "a branch is not protected: the other structure's box only notches it");
+        int d = (shape.tower().entranceDir() + 1) & 3;
+        int x = CX + NetherFloorSpireShape.DX[d] * 9;
+        int z = CZ + NetherFloorSpireShape.DZ[d] * 9;
+        int[] flank = {x - 1, 0, z - 1, x + 1, 10, z + 1};
+        assertNull(NetherFloorSpireConflicts.conflict(shape, List.of(new NetherFloorSpireConflicts.Reference("minecraft:mineshaft",
+                START_CHUNK_X, START_CHUNK_Z, List.of(flank)))));
+    }
+
+    @Test
+    void theSavedLayoutRoundTripsAndATowerSavedWithALowerExitStillLoads() {
+        for (int i = 0; i < 20; i++) {
+            NetherFloorSpireShape.Tower t = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR)).tower();
+            assertEquals(t, NetherFloorSpireShape.Tower.fromArray(t.toArray()));
         }
-        NetherFloorSpireConflicts.Reference notch = new NetherFloorSpireConflicts.Reference("minecraft:mineshaft",
-                START_CHUNK_X, START_CHUNK_Z, List.of(flank));
-        assertNull(NetherFloorSpireConflicts.conflict(shape, List.of(notch)));
+        int[] old = {SURFACE, NetherFloorSpireShape.WEST, 9, -244, NetherFloorSpireShape.EAST, 6, -246, 11};
+        NetherFloorSpireShape.Tower legacy = NetherFloorSpireShape.Tower.fromArray(old);
+        assertNotNull(legacy);
+        assertEquals(1, legacy.branches().size());
+        NetherFloorSpireShape.Branch exit = legacy.branches().get(0);
+        assertTrue(exit.open() && exit.guarded(), "the saved lower exit stays open and protected as it was built");
+        assertEquals(-246, exit.landingY());
+        assertEquals(11, exit.end());
+        assertEquals(legacy, NetherFloorSpireShape.Tower.fromArray(legacy.toArray()));
+        assertNull(NetherFloorSpireShape.Tower.fromArray(new int[] {1, 2, 3}));
     }
 
     @Test

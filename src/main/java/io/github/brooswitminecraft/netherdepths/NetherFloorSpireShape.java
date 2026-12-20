@@ -31,9 +31,12 @@ import java.util.List;
  * one-block walkway round it); the top storey is the last climbable one, and everything above its ceiling
  * stays solid. Storeys wide enough get optional side rooms: a wall ring three blocks out with a doorway on
  * each axis, walls along the diagonals, and on wide storeys a second ring with an off-axis doorway. None of
- * them ever stands on the walkway round the stair or on the entrance or exit corridors. A doorway at the
- * entrance floor crosses the shell to an apron outside, and a corridor from a band storey crosses the shell
- * to the lower exit's landing in the carved band (with stairs where it has to change height).
+ * them ever stands on the walkway round the stair or on a corridor. A doorway at the entrance floor crosses
+ * the shell to an apron outside. Some storeys below the entrance get one side branch ({@link Branch}): a
+ * corridor out from the walkway that either opens onto natural cave floor just outside the shell (with at most
+ * {@link NetherFloorSpireTower#BRANCH_MAX_STEPS} stairs), or stops inside the shell as a closed dead end in
+ * front of a gilded blackstone door block. A tower needs no branch at all; the stair runs unbroken from the
+ * entrance down to the lowest storey either way.
  *
  * <p>Without a layout ({@code tower == null} and not a tower profile, only for pieces saved before the tower
  * existed) the shape is the original solid spire, unchanged.
@@ -107,7 +110,7 @@ public final class NetherFloorSpireShape {
     public static final double MIN_STOREY_RADIUS = 3.0;
     /** The least shell thickness kept round the interior. */
     public static final double WALL = 2.0;
-    /** Half the width of the entrance and exit corridors (they are three blocks wide). */
+    /** Half the width of the entrance corridor and the side branches (they are three blocks wide). */
     public static final int CORRIDOR_HALF_WIDTH = 1;
     /** Furthest any corridor block is from the centre column along its axis, so it stays next to the start chunk. */
     public static final int MAX_REACH = 23;
@@ -139,21 +142,77 @@ public final class NetherFloorSpireShape {
     public static final int[][] RING = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
 
     /**
-     * Where the tower's two openings are, from {@link NetherFloorSpireTower#plan}. Corridor cells are named by
-     * their distance {@code major} from the centre column along the corridor's direction and their offset
-     * {@code minor} across it ({@code |minor| <= 1}).
+     * One side branch off a storey below the entrance. Corridor cells are named by their distance {@code major}
+     * from the centre column along the branch's direction and their offset {@code minor} across it
+     * ({@code |minor| <= 1}). A level branch has {@code landingY == floorY}.
+     *
+     * @param floorY the floor of the storey the branch leaves from
+     * @param dir the direction it runs
+     * @param stairStart the first column where any stairs start (outside the shell)
+     * @param landingY the row it ends on: for an open branch, a full block with open cave above it
+     * @param end the last corridor column
+     * @param open whether it opens onto natural floor (else it is a dead end that stays inside the shell)
+     * @param guarded whether another structure across it rejects the whole spire (only the lower exit of towers
+     *     saved by the first tower build, which needed it; new branches are never guarded)
+     */
+    public record Branch(int floorY, int dir, int stairStart, int landingY, int end, boolean open, boolean guarded) {
+    }
+
+    /**
+     * The tower's layout, from {@link NetherFloorSpireTower#plan}: the surface entrance and the side branches.
      *
      * @param entranceY the entrance floor's row; storeys are anchored on it
      * @param entranceDir the direction the entrance faces
      * @param entranceEnd the last apron column (its natural ground is at {@code entranceY})
-     * @param exitFloorY the floor of the band storey the exit corridor leaves from
-     * @param exitDir the direction the exit faces
-     * @param exitStairStart the first corridor column outside the shell, where any stairs start
-     * @param exitLandingY the landing's row: a full block with open band above it
-     * @param exitEnd the landing column
+     * @param branches the side branches, lowest storey first; may be empty
      */
-    public record Tower(int entranceY, int entranceDir, int entranceEnd, int exitFloorY, int exitDir, int exitStairStart,
-            int exitLandingY, int exitEnd) {
+    public record Tower(int entranceY, int entranceDir, int entranceEnd, List<Branch> branches) {
+        public Tower {
+            branches = List.copyOf(branches);
+        }
+
+        /** The layout saved by the first tower build: its one lower exit becomes a guarded open branch. */
+        public static Tower legacy(int entranceY, int entranceDir, int entranceEnd, int exitFloorY, int exitDir,
+                int exitStairStart, int exitLandingY, int exitEnd) {
+            return new Tower(entranceY, entranceDir, entranceEnd,
+                    List.of(new Branch(exitFloorY, exitDir, exitStairStart, exitLandingY, exitEnd, true, true)));
+        }
+
+        /** As saved in a piece: entrance, then six numbers per branch (open and guarded as 0/1 flags). */
+        public int[] toArray() {
+            int[] a = new int[4 + 6 * branches.size()];
+            a[0] = entranceY;
+            a[1] = entranceDir;
+            a[2] = entranceEnd;
+            a[3] = branches.size();
+            for (int i = 0; i < branches.size(); i++) {
+                Branch b = branches.get(i);
+                int o = 4 + 6 * i;
+                a[o] = b.floorY();
+                a[o + 1] = b.dir() | (b.open() ? 4 : 0) | (b.guarded() ? 8 : 0);
+                a[o + 2] = b.stairStart();
+                a[o + 3] = b.landingY();
+                a[o + 4] = b.end();
+                a[o + 5] = 0;
+            }
+            return a;
+        }
+
+        /** Reads {@link #toArray()}, or the first tower build's eight numbers; {@code null} for anything else. */
+        public static Tower fromArray(int[] a) {
+            if (a.length == 8) {
+                return legacy(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+            }
+            if (a.length < 4 || a.length != 4 + 6 * a[3]) {
+                return null;
+            }
+            List<Branch> branches = new ArrayList<>();
+            for (int i = 0; i < a[3]; i++) {
+                int o = 4 + 6 * i;
+                branches.add(new Branch(a[o], a[o + 1] & 3, a[o + 2], a[o + 3], a[o + 4], (a[o + 1] & 4) != 0, (a[o + 1] & 8) != 0));
+            }
+            return new Tower(a[0], a[1], a[2], branches);
+        }
     }
 
     private final int centerX;
@@ -223,15 +282,24 @@ public final class NetherFloorSpireShape {
                 int floor = tower.entranceY() + j * STOREY_HEIGHT;
                 storeyRadius[j - lowestStorey] = minInteriorRadius(floor, floor + STOREY_HEIGHT);
             }
-            int exitStorey = Math.floorDiv(tower.exitFloorY() - tower.entranceY(), STOREY_HEIGHT);
-            if (tower.entranceY() + exitStorey * STOREY_HEIGHT != tower.exitFloorY() || exitStorey < lowestStorey || exitStorey >= 0) {
-                throw new IllegalArgumentException("exit floor y " + tower.exitFloorY() + " is not a storey below the entrance");
+            for (Branch branch : tower.branches()) {
+                int j = Math.floorDiv(branch.floorY() - tower.entranceY(), STOREY_HEIGHT);
+                if (tower.entranceY() + j * STOREY_HEIGHT != branch.floorY() || j < lowestStorey || j >= 0) {
+                    throw new IllegalArgumentException("branch floor y " + branch.floorY() + " is not a storey below the entrance");
+                }
             }
         }
         List<int[]> boxes = new ArrayList<>();
         int h = tower == null ? NetherFloorSpireConflicts.CORE_HALF_WIDTH : TOWER_CORE_HALF_WIDTH;
         boxes.add(new int[] {centerX - h, rootY, centerZ - h, centerX + h, topY, centerZ + h});
-        boxes.addAll(corridorBoxes());
+        if (tower != null) {
+            boxes.add(entranceBox());
+            for (Branch branch : tower.branches()) {
+                if (branch.guarded()) {
+                    boxes.add(branchBox(branch));
+                }
+            }
+        }
         this.protectedBoxes = List.copyOf(boxes);
     }
 
@@ -392,9 +460,9 @@ public final class NetherFloorSpireShape {
         return storeyRadius[j - lowestStorey];
     }
 
-    /** The exit storey's index (needs a layout). */
-    public int exitStorey() {
-        return Math.floorDiv(tower.exitFloorY() - tower.entranceY(), STOREY_HEIGHT);
+    /** The storey index a branch leaves from (needs a layout). */
+    public int storeyOf(Branch branch) {
+        return Math.floorDiv(branch.floorY() - tower.entranceY(), STOREY_HEIGHT);
     }
 
     /** The lowest floor row (needs a layout). */
@@ -479,30 +547,43 @@ public final class NetherFloorSpireShape {
     }
 
     private boolean isRouteRoom(int j, int room) {
-        return (j == 0 && room == tower.entranceDir()) || (j == exitStorey() && room == tower.exitDir());
+        if (j == 0 && room == tower.entranceDir()) {
+            return true;
+        }
+        for (Branch branch : tower.branches()) {
+            if (branch.dir() == room && storeyOf(branch) == j) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------- corridors
 
     /**
-     * The entrance or exit corridor's tread at distance {@code major} along it: {@code {treadY, materialOrdinal}},
-     * or {@code null} outside the corridor's length (needs a layout).
+     * The entrance's tread at distance {@code major} along it: {@code {treadY, materialOrdinal}}, or {@code null}
+     * outside its length (needs a layout).
      */
-    public int[] corridorTread(boolean exit, int major) {
-        if (major < TOWER_CORE_HALF_WIDTH) {
+    public int[] entranceTread(int major) {
+        if (major < TOWER_CORE_HALF_WIDTH || major > tower.entranceEnd()) {
             return null;
         }
-        if (!exit) {
-            return major <= tower.entranceEnd()
-                    ? new int[] {tower.entranceY(), Material.POLISHED_BLACKSTONE_BRICKS.ordinal()} : null;
-        }
-        if (major > tower.exitEnd()) {
+        return new int[] {tower.entranceY(), Material.POLISHED_BLACKSTONE_BRICKS.ordinal()};
+    }
+
+    /**
+     * A branch's tread at distance {@code major} along it: {@code {treadY, materialOrdinal}}, or {@code null}
+     * outside its length. Level from the walkway to {@code stairStart}, then one stair per column to the landing
+     * row, then level to the end.
+     */
+    public static int[] branchTread(Branch branch, int major) {
+        if (major < TOWER_CORE_HALF_WIDTH || major > branch.end()) {
             return null;
         }
-        int x = tower.exitFloorY();
-        int landing = tower.exitLandingY();
+        int x = branch.floorY();
+        int landing = branch.landingY();
         int steps = Math.abs(landing - x);
-        int k = major - tower.exitStairStart();
+        int k = major - branch.stairStart();
         if (k < 0) {
             return new int[] {x, Material.POLISHED_BLACKSTONE_BRICKS.ordinal()};
         }
@@ -511,10 +592,10 @@ public final class NetherFloorSpireShape {
         }
         if (landing > x) {
             // Climbing outwards: stair blocks at x+1..landing, walked up away from the tower.
-            return new int[] {x + 1 + k, stairFacing(tower.exitDir()).ordinal()};
+            return new int[] {x + 1 + k, stairFacing(branch.dir()).ordinal()};
         }
         // Going down outwards: stair blocks at x..landing+1, walked up back towards the tower.
-        return new int[] {x - k, stairFacing(tower.exitDir() + 2).ordinal()};
+        return new int[] {x - k, stairFacing(branch.dir() + 2).ordinal()};
     }
 
     /** The stair block walked up towards direction {@code dir}. */
@@ -527,14 +608,7 @@ public final class NetherFloorSpireShape {
         };
     }
 
-    private Material corridorAt(boolean exit, int dx, int dz, int y) {
-        int dir = exit ? tower.exitDir() : tower.entranceDir();
-        int major = dx * DX[dir] + dz * DZ[dir];
-        int minor = dx * DX[(dir + 1) & 3] + dz * DZ[(dir + 1) & 3];
-        if (Math.abs(minor) > CORRIDOR_HALF_WIDTH) {
-            return null;
-        }
-        int[] tread = corridorTread(exit, major);
+    private static Material corridorCell(int[] tread, int y) {
         if (tread == null) {
             return null;
         }
@@ -547,37 +621,96 @@ public final class NetherFloorSpireShape {
         return null;
     }
 
+    private Material corridorAt(int dx, int dz, int y) {
+        int dir = tower.entranceDir();
+        if (Math.abs(dx * DX[(dir + 1) & 3] + dz * DZ[(dir + 1) & 3]) <= CORRIDOR_HALF_WIDTH) {
+            Material m = corridorCell(entranceTread(dx * DX[dir] + dz * DZ[dir]), y);
+            if (m != null) {
+                return m;
+            }
+        }
+        for (Branch branch : tower.branches()) {
+            dir = branch.dir();
+            if (Math.abs(dx * DX[(dir + 1) & 3] + dz * DZ[(dir + 1) & 3]) <= CORRIDOR_HALF_WIDTH) {
+                Material m = corridorCell(branchTread(branch, dx * DX[dir] + dz * DZ[dir]), y);
+                if (m != null) {
+                    return m;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Whether a block is the door block closing a dead-end branch: one column past its end, on its axis. */
+    private boolean deadEndDoor(int dx, int dz, int y) {
+        for (Branch branch : tower.branches()) {
+            if (branch.open() || y < branch.floorY() + 1 || y > branch.floorY() + 2) {
+                continue;
+            }
+            int dir = branch.dir();
+            if (dx * DX[(dir + 1) & 3] + dz * DZ[(dir + 1) & 3] == 0 && dx * DX[dir] + dz * DZ[dir] == branch.end() + 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * The corridor boxes, {@code {minX, minY, minZ, maxX, maxY, maxZ}} inclusive: the entrance's (its floor row
-     * and the clear rows above, from the walkway out to the apron's end) and the exit's (from the walkway out to
-     * the landing, over every tread row and the clear rows above). Empty without a layout.
+     * and the clear rows above, from the walkway out to the apron's end), then each branch's (from the walkway
+     * out to its end, over every tread row and the clear rows above). Empty without a layout.
      */
     public List<int[]> corridorBoxes() {
         List<int[]> boxes = new ArrayList<>();
         if (tower == null) {
             return boxes;
         }
-        boxes.add(corridorBox(tower.entranceDir(), tower.entranceEnd(), tower.entranceY(), tower.entranceY() + HEADROOM));
-        int low = Math.min(tower.exitFloorY(), tower.exitLandingY());
-        int high = Math.max(tower.exitFloorY(), tower.exitLandingY());
-        boxes.add(corridorBox(tower.exitDir(), tower.exitEnd(), low, high + HEADROOM));
+        boxes.add(entranceBox());
+        for (Branch branch : tower.branches()) {
+            boxes.add(branchBox(branch));
+        }
         return boxes;
     }
 
-    private int[] corridorBox(int dir, int end, int y0, int y1) {
-        int ax = centerX + DX[dir] * TOWER_CORE_HALF_WIDTH;
-        int az = centerZ + DZ[dir] * TOWER_CORE_HALF_WIDTH;
-        int bx = centerX + DX[dir] * end;
-        int bz = centerZ + DZ[dir] * end;
+    /** The entrance corridor's box (needs a layout). */
+    public int[] entranceBox() {
+        return corridorBox(centerX, centerZ, tower.entranceDir(), tower.entranceEnd(), tower.entranceY(),
+                tower.entranceY() + HEADROOM);
+    }
+
+    /** A branch's box. */
+    public int[] branchBox(Branch branch) {
+        return branchBox(centerX, centerZ, branch);
+    }
+
+    /** A branch's box round centre column ({@code cx}, {@code cz}). */
+    public static int[] branchBox(int cx, int cz, Branch branch) {
+        int low = Math.min(branch.floorY(), branch.landingY());
+        int high = Math.max(branch.floorY(), branch.landingY());
+        return corridorBox(cx, cz, branch.dir(), branch.end(), low, high + HEADROOM);
+    }
+
+    private static int[] corridorBox(int cx, int cz, int dir, int end, int y0, int y1) {
+        int ax = cx + DX[dir] * TOWER_CORE_HALF_WIDTH;
+        int az = cz + DZ[dir] * TOWER_CORE_HALF_WIDTH;
+        int bx = cx + DX[dir] * end;
+        int bz = cz + DZ[dir] * end;
         int px = Math.abs(DX[(dir + 1) & 3]) * CORRIDOR_HALF_WIDTH;
         int pz = Math.abs(DZ[(dir + 1) & 3]) * CORRIDOR_HALF_WIDTH;
         return new int[] {Math.min(ax, bx) - px, y0, Math.min(az, bz) - pz, Math.max(ax, bx) + px, y1, Math.max(az, bz) + pz};
     }
 
+    /** Whether a block is inside any corridor box. */
+    public boolean inCorridor(int x, int y, int z) {
+        return NetherFloorSpireConflicts.insideAny(corridorBoxes(), x, y, z);
+    }
+
     /**
      * The boxes another structure must not touch, or the spire is not built at all: the core (newel, stair and
-     * walkway, {@link #TOWER_CORE_HALF_WIDTH} each side of the centre, root to top) and both corridors. For the
-     * original solid spire, the 3x3 core.
+     * walkway, {@link #TOWER_CORE_HALF_WIDTH} each side of the centre, root to top) and the entrance corridor
+     * (plus the lower exit of a tower saved by the first tower build). Side branches are not among them: another
+     * structure across a branch only stops the branch's writes inside its boxes. For the original solid spire,
+     * the 3x3 core.
      */
     public List<int[]> protectedBoxes() {
         return protectedBoxes;
@@ -665,10 +798,7 @@ public final class NetherFloorSpireShape {
         int dx = x - centerX;
         int dz = z - centerZ;
         if (tower != null) {
-            Material corridor = corridorAt(false, dx, dz, y);
-            if (corridor == null) {
-                corridor = corridorAt(true, dx, dz, y);
-            }
+            Material corridor = corridorAt(dx, dz, y);
             if (corridor != null) {
                 return corridor;
             }
@@ -677,6 +807,9 @@ public final class NetherFloorSpireShape {
             return null;
         }
         if (tower != null) {
+            if (deadEndDoor(dx, dz, y)) {
+                return Material.GILDED_BLACKSTONE;
+            }
             Material inside = towerInterior(x, y, z, dx, dz);
             if (inside != null) {
                 return inside;

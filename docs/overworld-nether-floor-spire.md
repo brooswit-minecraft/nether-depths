@@ -4,9 +4,10 @@
 overlay: a huge, tapering spire of blackstone, basalt and magma that is rooted on the carved
 band's floor, runs as one body up through the rest of the band and the Overworld rock, and
 stands up to 100 blocks above the natural surface. Inside it is a hollow dungeon tower: a
-doorway at the natural surface, a spiral stair round a central newel through every storey, and
-a lower exit that opens onto the carved band's floor, all walkable both ways with no jumping,
-mining or flying. It is the one overlay feature that is
+doorway at the natural surface and a spiral stair round a central newel through every storey
+down into the carved band, walkable both ways with no jumping, mining or flying. Some storeys
+below the entrance get a side branch, which opens onto the band's own floor where it meets open
+cave air, and otherwise is a short dead end inside the shell. It is the one overlay feature that is
 allowed to cross the surface; every other overlay feature stays in the band. The real Nether,
 the `nether_floor_overworld` preset and worlds without the overlay never get one.
 
@@ -52,7 +53,7 @@ Every spire generated now is a hollow tower (`NetherFloorSpireShape` with a
 - **Side rooms (optional).** Storeys at least 5 blocks wide get four rooms: diagonal walls
   out from 3 blocks, a wall ring 3 blocks out with a 3-wide doorway on each axis, and on
   storeys at least 8.5 wide a second ring 6 blocks out with a 2-wide gap at a seeded place.
-  They never stand on the stair, the walkway round it or the entrance and exit corridors, so
+  They never stand on the stair, the walkway round it or the entrance and branch corridors, so
   they are always branches off the route, never in its way. Floors have shroomlights 4 blocks
   out on the axes; storeys above the surface have a 1x2 window on one axis, turning each storey.
 - **Surface entrance.** For each side, the natural ground 2 blocks past the shell's widest
@@ -60,14 +61,23 @@ Every spire generated now is a hollow tower (`NetherFloorSpireShape` with a
   whose ground is nearest the centre's surface wins (over water only when every side is
   water). A 3-wide corridor with 3 clear rows runs level from the walkway through the shell to
   that apron column, so the doorway opens straight onto the ground outside.
-- **Lower exit.** From a storey in the band, a 3-wide corridor runs level out through the
-  shell, then climbs or descends one row per column on stair blocks, then runs level to a
-  landing where the carved band has solid floor with 3 rows of air above it, in that column
-  and the next. The band is read from the real Nether's density exactly as the overlay's carve
-  works it out, and only rows of pure Nether terrain count (not the blend under the band's top,
-  not below the first carved row, and with native lava on, not the lava sea). The nearest
-  landing wins (fewest columns, then fewest stairs, then the lowest storey, then east, south,
-  west, north, then the lower landing). The landing is at most 23 blocks from the centre.
+- **Side branches (optional).** Each storey below the entrance gets a seeded try at one
+  branch, starting from a seeded side and going round the four sides.
+  - *Open branch.* About 60% of storeys look for a landing where the carved band has solid floor
+    with 3 rows of air above it, in that column and the next. A 3-wide corridor runs level out
+    through the shell, then climbs or descends one row per column on stair blocks (at most 3),
+    onto that landing, at most 4 columns past the shell's widest extent and 23 blocks from the
+    centre. The band is read from the real Nether's density exactly as the overlay's carve works
+    it out, and only rows of pure Nether terrain count (not the blend under the band's top, not
+    below the first carved row, and with native lava on, not the lava sea). A branch that would
+    pass next to the lava sea is not opened. The nearest landing wins (fewest columns, then fewest
+    stairs). Nothing is dug past the landing.
+  - *Dead end.* A storey with no open branch sometimes gets a closed one instead: a level
+    3-wide corridor that stays wholly inside the shell and ends at a gilded blackstone door
+    block.
+  - Most storeys get neither. A tower with no branch at all is still built: walking out at the
+    bottom is not required. Branches never overlap each other or the entrance, and a branch
+    near Deep Dark is left out.
 
 No spawners, chests or loot are added.
 
@@ -103,10 +113,9 @@ every check reads noise only, so no chunk is loaded:
    cells) of the spire's underground part, from the band's first carved row up to the surface.
 6. A surface entrance fits: some side has ground just outside the shell on which a climbable
    storey can be anchored (rejection `NO_ENTRANCE`).
-7. A lower exit fits: open band floor within 23 blocks of a band storey (rejection
-   `NO_EXIT`). With native lava on, the exit needs band air above the lava sea's top, which a
-   shallow band may not have.
-8. No Deep Dark cell is under, in or next to the underground part of either corridor.
+7. No Deep Dark cell is under, in or next to the underground part of the entrance corridor.
+
+Side branches are never a reason to reject a site: one that does not fit is left out.
 
 Starts considered, accepted and rejected (by each reason) are counted since the server
 started.
@@ -120,14 +129,14 @@ twice. Vanilla places each piece in each
 chunk it overlaps, as that chunk decorates. The piece works out the blocks for that chunk's
 columns from the site and seed alone (`StrictMath` trigonometry, so the result is identical
 whichever chunk or thread computes it), and writes nothing outside that chunk, air included
-for the hollow. The layout (`Tower`, 8 numbers) is planned once when the structure starts and
+for the hollow. The layout (`Tower`: the entrance and a list of branches) is planned once when the structure starts and
 saved with each piece, so every chunk builds from the same numbers. The centre column is part
 of the spire on every row from the root to the top, so the body is continuous by construction.
 
 Before the first write, the spire checks its protected boxes: the 5x5 columns around the
-centre (newel, stair and walkway) from the root to the top, and both corridors. If any piece
-box of another structure touches them (for example a mineshaft corridor crossing the centre or
-the overlay fortress across the exit), the spire is rejected whole and no chunk writes a
+centre (newel, stair and walkway) from the root to the top, and the entrance corridor. If any
+piece box of another structure touches them (for example a mineshaft corridor crossing the
+centre), the spire is rejected whole and no chunk writes a
 single block of it, so the route is never cut. Every chunk reaches the same answer whichever
 generates first, because it reads only the structure references of the chunks the protected
 boxes overlap and the starts they point to:
@@ -160,7 +169,10 @@ Otherwise writes are skipped:
 
 Every block the spire writes is recorded per chunk in memory, the same way as the overlay
 fortress, so the overlay's later near-seam carve, native lava sea and rims and band features
-leave its band rows alone, including the air of the hollow, the stairs and the exit corridor.
+leave its band rows alone, including the air of the hollow, the stairs and the branch corridors. Side branches are not
+protected boxes: another structure across a branch only notches it, the way it notches the
+shell's flank, and the tower is still built. (A tower saved by the first tower build, with its
+one lower exit, keeps that exit protected.)
 Surface rules and quartz only change netherrack, so they need no
 guard. The spire's step is `surface_structures`; Overworld springs and ores do not replace its
 blocks.
@@ -186,7 +198,8 @@ Both need permission level 2 and write nothing.
 - `/netherdepths spire candidates [regions]` (0 to 3, default 1) lists the regions around you:
   each region's candidate site, its roll and whether it passes, and for passing rolls the site
   checks worked out from noise, with either the spire's root, surface and top Y, a teleport
-  target at the entrance and the lower exit's landing, or the reason there is none. Nothing is
+  target at the entrance and the number of side branches (and how many are open), or the
+  reason there is none. Nothing is
   loaded.
 - `/netherdepths spire [radius]` (0 to 12 chunks, default 8) first says whether a spire can
   start in this dimension, then for each spire whose start chunk is loaded: the site; root Y
@@ -195,10 +208,11 @@ Both need permission level 2 and write nothing.
   at the centre with the rows spent in the band, in Overworld rock and above the surface; spire
   blocks found against expected in loaded chunks, split into the band, Overworld rock and above
   the surface (air of the hollow included); the protected-box check; for the tower its layout
-  (entrance side, floor and apron end; exit side, storey, landing and stairs; storeys and the
-  top storey's radius) and a walk of the route on the world's actual blocks
-  (`NetherFloorSpireRoute`): entrance down to the exit and back, entrance up to the top floor,
-  the fewest clear rows over a step, and every storey's way up and down; and whether the centre
+  (entrance side, floor and apron end; for each branch its side, storey, whether it is open or a
+  dead end, and its landing or end; storeys and the top storey's radius) and a walk of the
+  route on the world's actual blocks (`NetherFloorSpireRoute`): entrance down to the lowest
+  storey and back, entrance up to the top floor, the fewest clear rows over a step, every
+  storey's way up and down, and whether each branch's end is reachable from its storey; and whether the centre
   column is unbroken from root to top, with its highest block and the block above the top. A
   spire saved before the tower existed has no layout and is reported as the original solid
   spire. Then the start counts.
@@ -241,9 +255,9 @@ Procedure:
      the spire and look at the basalt and magma footing on the band floor.
    - **Walkable tower:** the "Route on the world's blocks" line says walkable, with no storey
      missing a way up or down and at least 3 clear rows over every step. Then walk it: from the
-     entrance's teleport target in through the doorway, down the spiral stair to the band
-     storey, out the lower exit's corridor onto the band floor, and back up the same way; then
-     up to the top storey. No jump, no block broken or placed.
+     entrance's teleport target in through the doorway, down the spiral stair to the lowest
+     storey, and back up the same way; then up to the top storey. Where the layout lists an
+     open branch, walk out of it onto the band floor and back. No jump, no block broken or placed.
    - **Continuous body:** "Core check ... clear", "unbroken from root to top", and found equal
      to expected in all three zones (any shortfall should match another structure's box, which
      the spire skips on its flanks).
@@ -272,11 +286,11 @@ Procedure:
 
 - The tower is climbable only while a storey is at least 3 blocks wide inside; the cone above
   the top storey (roughly its upper 40 to 60 rows on a 100-row spire) is solid.
-- With native lava on, the exit must open above the lava sea's top; where the band is too
-  shallow for that, the region gets no spire (`NO_EXIT`).
-- The exit landing is planned from the Nether density, which ignores Overworld carvers and band
+- With native lava on, a branch opens only above the lava sea's top; where the band is too
+  shallow for that, the tower has no open branch (it is still built).
+- Branch landings are planned from the Nether density, which ignores Overworld carvers and band
   features that run later. Band features skip the corridor's blocks, but a cave or a feature
-  can change the ground just beyond the landing.
+  can change the ground just beyond a landing, and another structure can notch a branch.
 - Vanilla vegetation (trees, leaves) and snow can grow onto the entrance apron outside the
   doorway after the spire is placed.
 - The hollow is dark away from the newel and floor shroomlights, so Overworld mobs can spawn in

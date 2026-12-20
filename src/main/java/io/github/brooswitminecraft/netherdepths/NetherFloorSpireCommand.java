@@ -41,8 +41,8 @@ import org.slf4j.Logger;
  * loaded chunks, split into the band (below each column's carve top), the Overworld rock above it, and above
  * the natural surface; whether the centre column is unbroken from root to top; and for the dungeon tower its
  * layout and a walk of its route on the world's actual blocks ({@link NetherFloorSpireRoute}): entrance down to
- * the lower exit and back, entrance up to the top floor, the clear rows over every step, and every storey's
- * way up and down. Reads only chunks that are already loaded.
+ * the lowest floor and back, entrance up to the top floor, the clear rows over every step, every storey's
+ * way up and down, and whether each side branch's end is reachable from its storey. Reads only chunks that are already loaded.
  *
  * <p>{@code /netherdepths spire candidates [regions]} lists, for the regions around the player, each region's
  * one candidate site, its roll against the chance, and for rolls that pass the result of the site checks,
@@ -234,7 +234,7 @@ public final class NetherFloorSpireCommand {
         String conflict = NetherFloorSpirePiece.coreConflict(level, shape);
         int core = 2 * (shape.tower() == null ? NetherFloorSpireConflicts.CORE_HALF_WIDTH : NetherFloorSpireShape.TOWER_CORE_HALF_WIDTH) + 1;
         lines.add("  Core check (other structures' pieces across the centre " + core + "x" + core + " columns"
-                + (shape.tower() == null ? "" : " or the entrance and exit corridors") + ", read from loaded chunks only): "
+                + (shape.tower() == null ? "" : " or the entrance corridor") + ", read from loaded chunks only): "
                 + (conflict == null ? "clear, so the spire is built" : conflict + ", so generation writes no spire here") + ".");
         if (shape.tower() == null) {
             lines.add("  Saved before the dungeon tower existed: this is the original solid spire.");
@@ -270,11 +270,10 @@ public final class NetherFloorSpireCommand {
 
     private static final String[] SIDES = {"east", "south", "west", "north"};
 
-    /** The tower's layout in one line each for the openings and the storeys. */
+    /** The tower's layout in one line each for the entrance and branches, and the storeys. */
     static void layout(NetherFloorSpireShape shape, List<String> lines) {
         NetherFloorSpireShape.Tower t = shape.tower();
         NetherFloorSpireRoute.Pos in = NetherFloorSpireRoute.entrance(shape);
-        NetherFloorSpireRoute.Pos out = NetherFloorSpireRoute.exit(shape);
         int aboveGround = 0;
         for (int j = 0; j <= shape.highestStorey(); j++) {
             if (shape.storeyFloor(j) > shape.surfaceY()) {
@@ -282,9 +281,13 @@ public final class NetherFloorSpireCommand {
             }
         }
         lines.add("  Tower: entrance faces " + SIDES[t.entranceDir()] + ", floor y " + t.entranceY() + ", apron end "
-                + in.x() + " " + (in.y() + 1) + " " + in.z() + "; lower exit faces " + SIDES[t.exitDir()] + " from the storey at y "
-                + t.exitFloorY() + ", landing " + out.x() + " " + (out.y() + 1) + " " + out.z() + " (" + Math.abs(t.exitLandingY() - t.exitFloorY())
-                + " stairs).");
+                + in.x() + " " + (in.y() + 1) + " " + in.z() + "; " + t.branches().size() + " side branches.");
+        for (NetherFloorSpireShape.Branch b : t.branches()) {
+            NetherFloorSpireRoute.Pos end = NetherFloorSpireRoute.branchEnd(shape, b);
+            lines.add("    " + (b.open() ? "open" : "dead end") + " branch facing " + SIDES[b.dir()] + " from the storey at y "
+                    + b.floorY() + ", " + (b.open() ? "landing " : "end ") + end.x() + " " + (end.y() + 1) + " " + end.z()
+                    + (b.open() ? " (" + Math.abs(b.landingY() - b.floorY()) + " stairs)" : "") + (b.guarded() ? ", saved lower exit" : "") + ".");
+        }
         lines.add("  Storeys: " + (shape.highestStorey() - shape.lowestStorey() + 1) + " from floor y " + shape.lowestFloorY()
                 + " to the top floor y " + shape.storeyFloor(shape.highestStorey()) + " (ceiling y " + shape.ceilingY() + "), "
                 + aboveGround + " above the surface; top storey radius "
@@ -325,13 +328,16 @@ public final class NetherFloorSpireCommand {
     static void route(ServerLevel level, NetherFloorSpireShape shape, List<String> lines) {
         NetherFloorSpireRoute.Report report = routeReport(level, shape);
         lines.add("  Route on the world's blocks (no jump, no mining, at least " + NetherFloorSpireRoute.HEADROOM
-                + " clear rows over every step): entrance to lower exit "
+                + " clear rows over every step): entrance to the lowest floor "
                 + (report.down() == null ? "BLOCKED" : report.down().size() + " steps") + ", back up "
                 + (report.up() == null ? "BLOCKED" : report.up().size() + " steps") + ", entrance to the top floor "
                 + (report.top() == null ? "BLOCKED" : report.top().size() + " steps") + "; least clear rows over a step "
                 + report.minHeadroom() + "; storeys " + report.storeysChecked() + ", without a way up "
                 + report.storeysWithoutUp() + ", without a way down " + report.storeysWithoutDown()
                 + (report.firstStoreyFailing() == Integer.MIN_VALUE ? "" : " (first at floor y " + report.firstStoreyFailing() + ")")
+                + "; side branches " + report.branchesChecked() + ", unreachable " + report.branchesBlocked()
+                + (report.firstBranchBlocked() == null ? "" : " (first ending at " + report.firstBranchBlocked().x() + " "
+                        + report.firstBranchBlocked().y() + " " + report.firstBranchBlocked().z() + ")")
                 + (report.ok() ? "; walkable." : "; NOT walkable."));
     }
 
@@ -371,11 +377,13 @@ public final class NetherFloorSpireCommand {
                         sites++;
                         NetherFloorSpireShape shape = evaluation.site().shape();
                         NetherFloorSpireRoute.Pos in = NetherFloorSpireRoute.entrance(shape);
-                        NetherFloorSpireRoute.Pos out = NetherFloorSpireRoute.exit(shape);
+                        long open = shape.tower() == null ? 0
+                                : shape.tower().branches().stream().filter(NetherFloorSpireShape.Branch::open).count();
+                        int branches = shape.tower() == null ? 0 : shape.tower().branches().size();
                         line.append("; SPIRE: root y ").append(shape.rootY()).append(", surface y ").append(shape.surfaceY())
                                 .append(", top y ").append(shape.topY()).append(", entrance (tp ").append(in.x()).append(' ')
-                                .append(in.y() + 1).append(' ').append(in.z()).append("), lower exit landing ").append(out.x())
-                                .append(' ').append(out.y() + 1).append(' ').append(out.z());
+                                .append(in.y() + 1).append(' ').append(in.z()).append("), side branches ").append(branches)
+                                .append(" (").append(open).append(" open)");
                     } else {
                         line.append("; no spire: ").append(evaluation.rejection().description()).append(" (")
                                 .append(evaluation.detail()).append(')');

@@ -44,14 +44,14 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilde
  *       from the dimension's own min Y);</li>
  *   <li>no quart cell from the band's first carved row up to the surface, under or within the Deep Dark blend
  *       radius of the spire's underground part, is Deep Dark;</li>
- *   <li>the dungeon tower's two openings fit ({@link NetherFloorSpireTower}): a side with ground just outside
- *       the shell for the surface entrance, and open band floor within reach of a band storey for the lower
- *       exit, neither corridor near Deep Dark.</li>
+ *   <li>the dungeon tower's surface entrance fits ({@link NetherFloorSpireTower}): a side with ground just
+ *       outside the shell, its corridor not near Deep Dark. The side branches are optional: a branch near Deep
+ *       Dark is dropped, and a tower with no branch at all is still built.</li>
  * </ul>
  * A site that fails any check gives no spire in that region; the region is never tried again elsewhere. The
  * body is continuous from the root to the top by construction ({@link NetherFloorSpireShape}). Other
  * structures are not known yet when the start is made, so the one check that needs them, whether any of
- * their piece boxes touches the spire's protected boxes (the stair core and both corridors), runs before the first write ({@link NetherFloorSpirePiece#coreConflict});
+ * their piece boxes touches the spire's protected boxes (the stair core and the entrance corridor), runs before the first write ({@link NetherFloorSpirePiece#coreConflict});
  * a spire that fails it writes nothing in any chunk, though its start still exists for {@code /locate}.
  */
 public final class NetherFloorSpireStructure extends Structure {
@@ -74,8 +74,7 @@ public final class NetherFloorSpireStructure extends Structure {
         NO_ROOM_ABOVE_SURFACE("too little room above the surface under the build-height cap"),
         BAND_NOT_CARVED("the band is not carved deep enough under the root"),
         DEEP_DARK("Deep Dark under or beside the underground part"),
-        NO_ENTRANCE("no side has ground just outside the shell for a climbable surface entrance"),
-        NO_EXIT("no open band floor within reach of a band storey for the lower exit");
+        NO_ENTRANCE("no side has ground just outside the shell for a climbable surface entrance");
 
         private final String description;
 
@@ -226,13 +225,23 @@ public final class NetherFloorSpireStructure extends Structure {
         NetherFloorSpireTower.Plan plan = NetherFloorSpireTower.plan(profile,
                 terrain(entry, generator, heightAccessor, randomState, tops, firstCarvedY));
         if (plan.tower() == null) {
-            return Evaluation.rejected(plan.entranceFailed() ? Rejection.NO_ENTRANCE : Rejection.NO_EXIT, plan.detail());
+            return Evaluation.rejected(Rejection.NO_ENTRANCE, plan.detail());
         }
-        NetherFloorSpireShape shape = profile.withTower(plan.tower());
-        if (!NetherFloorOverlayFortressFit.avoidsDeepDark(underground(shape.corridorBoxes(), surfaceY), firstCarvedY,
+        NetherFloorSpireShape planned = profile.withTower(plan.tower());
+        if (!NetherFloorOverlayFortressFit.avoidsDeepDark(underground(List.of(planned.entranceBox()), surfaceY), firstCarvedY,
                 NetherFloorBoundarySmoothing.DEEP_DARK_BLUR_CELLS, deepDark)) {
-            return Evaluation.rejected(Rejection.DEEP_DARK, "beside the entrance or exit corridor");
+            return Evaluation.rejected(Rejection.DEEP_DARK, "beside the entrance corridor");
         }
+        List<NetherFloorSpireShape.Branch> branches = new ArrayList<>();
+        for (NetherFloorSpireShape.Branch branch : plan.tower().branches()) {
+            if (NetherFloorOverlayFortressFit.avoidsDeepDark(underground(List.of(planned.branchBox(branch)), surfaceY), firstCarvedY,
+                    NetherFloorBoundarySmoothing.DEEP_DARK_BLUR_CELLS, deepDark)) {
+                branches.add(branch);
+            }
+        }
+        NetherFloorSpireShape.Tower t = plan.tower();
+        NetherFloorSpireShape shape = branches.size() == t.branches().size() ? planned
+                : profile.withTower(new NetherFloorSpireShape.Tower(t.entranceY(), t.entranceDir(), t.entranceEnd(), branches));
         return new Evaluation(new Site(shape, firstCarvedY, minCarveTop, maxSurface, maxBuildHeight), null, "");
     }
 
@@ -248,7 +257,7 @@ public final class NetherFloorSpireStructure extends Structure {
     }
 
     /**
-     * The terrain the tower's openings are planned on, from noise only: the generator's own surface heights and
+     * The terrain the tower's entrance and branches are planned on, from noise only: the generator's own surface heights and
      * water, and the band as the overlay's carve fills it (the real Nether's final density with the band's Y
      * remap, pure Nether only below the blend under the carve top, above the first carved row, and with native
      * lava on, not in the lava sea).
