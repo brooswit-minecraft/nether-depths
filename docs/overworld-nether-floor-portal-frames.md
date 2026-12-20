@@ -107,7 +107,8 @@ no in-game result is claimed. Use fresh disposable worlds and never an existing 
    the unlit frame, interior air 6/6; pocket clear and floor solid equal to their totals; fluid
    0; highest write below 0; inside the band's unblended rows; clear of Deep Dark. Record the
    coordinates. The lit portal is rare, so `/locate` may search far or report none within its
-   radius; the fixture below covers it either way.
+   radius. The fixture below shows both variants' blocks either way, but it does not stand in
+   for a generated lit portal in the round trip (step 4).
 3. **Fixture (no hunting):** in the same world, stand anywhere in the band away from Deep Dark
    and run `/netherdepths portalframe place unlit`, then move a few chunks and run
    `/netherdepths portalframe place lit`. Each prints the frame's coordinates and where to stand.
@@ -119,13 +120,21 @@ no in-game result is claimed. Use fresh disposable worlds and never an existing 
    return can also carve a new portal near Y -3. Record every landing as XYZ (F3 "XYZ", or
    `/data get entity @s Pos`). Use a fresh disposable world for this step, with no portal built
    by hand yet.
-   - **a. Clean world.** Stand in front of the known lit portal, located or placed. Record the
+   - **Use a naturally generated lit portal, found with `/locate` in step 2, for a and b.** The
+     `place lit` fixture registers its portal blocks when the command runs, not through the
+     chunk-load path a generated portal relies on, so a fixture round trip does not count here.
+     If `/locate` finds no lit portal on this seed, try the next seeds (`500500501`, `500500502`,
+     and so on) in new disposable worlds and record which seed and coordinates were used.
+   - **Do a and b in one session, before any save, quit or reload.** The reopen comes only in c.
+   - **a. Clean world.** Stand in front of the located lit portal. Record the
      frame's coordinates and `/netherdepths portalframe` output for it. Walk in, then record
      the Nether arrival XYZ. Before walking back, run `/netherdepths portalframe returnpick`
      while standing in the Nether portal and record its output. Walk back and record the
-     Overworld landing XYZ. Expected: `returnpick` names the generated lit portal; the landing
-     is in front of that frame (inside its x/z range, at its interior's lowest Y); no new
-     obsidian appears near the target Y -3; no portal is built above ground.
+     Overworld landing XYZ. Expected, and the pass condition: `returnpick` names the generated
+     lit portal, and the landing is in that frame's own portal blocks (landing X and Z inside the
+     frame's interior x/z range, landing Y at its interior's lowest Y). Reaching the Overworld
+     somewhere else fails this step, even if both dimension changes worked. No new obsidian
+     appears near the target Y -3, and no portal is built above ground.
    - **b. Competing near-zero portal.** In the same world, build an obsidian frame with its
      interior at Y -3 to -1 (obsidian from Y -4 to 0 is allowed; the portal blocks stay below 0),
      8 blocks sideways from the target that `returnpick` printed, and light it. Go to the Nether
@@ -170,3 +179,5 @@ no in-game result is claimed. Use fresh disposable worlds and never an existing 
 - Sites need at least about 16 rows between the band's first carved row and the seam (8 for the
   pocket and shell, 8 for the blend taper); where the seam is very low, near coasts, none start.
 - The fixture only checks the chunks around the player and only places into loaded chunks.
+- The fixture registers its portal blocks as points of interest itself, so it does not exercise
+  the chunk-load registration of a generated lit portal. Round-trip acceptance uses a located one.
