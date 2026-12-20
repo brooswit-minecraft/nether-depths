@@ -20,7 +20,8 @@ import org.slf4j.Logger;
 /**
  * QA branch qa/deep-landmark only, never merged or shipped. Both hooks act only when the QA workflow asks:
  * <ul>
- *   <li>the system property {@code netherdepths.qaSeed} sets the game test world's seed;</li>
+ *   <li>the system property {@code netherdepths.qaSeed} sets the game test world's seed and turns structure
+ *   generation on, as in a normal new world (vanilla's game test world has it off);</li>
  *   <li>when the workflow has copied FreeTerraForged's generated deep preset (from Smooth Slopes f3be082's own
  *   {@code runFtfPresetData}) into this mod's {@code qa_ftf_deep/} folder, that folder is added as an
  *   always-on data pack above all others, so its registry patch and its {@code minecraft:flat} world
@@ -43,8 +44,9 @@ public final class QaDeepLandmarkSetup {
             return;
         }
         event.enqueueWork(() -> {
-            QaGameTestServerAccessor.netherdepths$setWorldOptions(new WorldOptions(Long.parseLong(seed.trim()), false, false));
-            LOGGER.info("NDQA setup game test world seed set to {}", QaGameTestServerAccessor.netherdepths$worldOptions().seed());
+            QaGameTestServerAccessor.netherdepths$setWorldOptions(new WorldOptions(Long.parseLong(seed.trim()), true, false));
+            WorldOptions set = QaGameTestServerAccessor.netherdepths$worldOptions();
+            LOGGER.info("NDQA setup game test world seed set to {}, generate structures {}", set.seed(), set.generateStructures());
         });
     }
 
