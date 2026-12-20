@@ -1,6 +1,10 @@
 name: QA band ores
 
-# QA-only branch workflow (never on main or pull requests).
+# QA-only branch workflow (never on main or pull requests). Boots the NeoForge game test server for the band ore
+# deposits build (PR #24 plus the qa/biome-terrain harness) twice, each in its own throwaway world from
+# FreeTerraForged 1.0.0's deep preset (floor y -256), seed 500500500, overlay depth 64, native lava off: once with
+# netherFloorOverlayBandOres = false (before) and once with true (after), and runs QaBandOresGameTest. The preset
+# is generated exactly as Smooth Slopes f3be082 generates it. Writes only the throwaway game test worlds.
 on:
   push:
     branches: [qa/band-ores]
@@ -9,19 +13,100 @@ permissions:
   contents: read
 
 jobs:
-  compile:
+  band-ores:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        bandOres: [false, true]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v5
+
+      - name: Check out Smooth Slopes at f3be082 (read only, for its preset generator)
+        uses: actions/checkout@v4
+        with:
+          repository: brooswit-minecraft/layered-slopes-smooth-terrain
+          ref: f3be082997c1c4ddaa5c7f76abc3bf5f766d54b2
+          path: smooth
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
           cache: gradle
-      - name: Build with diagnostics
+
+      - name: Generate FreeTerraForged's deep preset (Smooth Slopes' own data run)
         run: |
           set -o pipefail
-          ./gradlew build --no-daemon 2>&1 | tee /tmp/build.log || true
-          grep -E "error:|FAILED|Exception|expected:|AssertionFailed|What went wrong" -A3 /tmp/build.log | head -60 | sed -E 's/^/::warning title=build::/' 
-          grep -q "BUILD SUCCESSFUL" /tmp/build.log
+          (cd smooth && ./gradlew jar downloadFreeTerraForged runFtfPresetData --no-daemon 2>&1 | tail -40)
+          test -f smooth/build/ftf-preset-data/freeterraforged_deep_preset/pack.mcmeta
+
+      - name: Turn the preset into the game test world's data pack
+        run: |
+          set -euo pipefail
+          PACK=smooth/build/ftf-preset-data/freeterraforged_deep_preset
+          OUT=src/main/resources/qa_ftf_deep
+          STEM=/tmp/overworld-stem.json
+          PRESET=$(ls "$PACK"/data/minecraft/worldgen/world_preset/normal.json "$PACK"/data/*/worldgen/world_preset/*.json 2>/dev/null | head -1 || true)
+          if [ -f "$PACK/data/minecraft/dimension/overworld.json" ]; then
+            cp "$PACK/data/minecraft/dimension/overworld.json" "$STEM"
+          elif [ -n "$PRESET" ] && jq -e '.dimensions["minecraft:overworld"]' "$PRESET" >/dev/null; then
+            jq '.dimensions["minecraft:overworld"]' "$PRESET" > "$STEM"
+          else
+            printf '%s' '{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:multi_noise","preset":"minecraft:overworld"},"settings":"minecraft:overworld"}}' > "$STEM"
+          fi
+          mkdir -p "$OUT"
+          cp -r "$PACK"/. "$OUT"/
+          rm -rf "$OUT/data/minecraft/dimension"
+          mkdir -p "$OUT/data/minecraft/worldgen/world_preset"
+          jq '{dimensions: {"minecraft:overworld": .,
+                "minecraft:the_nether": {type: "minecraft:the_nether", generator: {type: "minecraft:noise",
+                  biome_source: {type: "minecraft:multi_noise", preset: "minecraft:nether"}, settings: "minecraft:nether"}},
+                "minecraft:the_end": {type: "minecraft:the_end", generator: {type: "minecraft:noise",
+                  biome_source: {type: "minecraft:the_end"}, settings: "minecraft:end"}}}}' "$STEM" \
+            > "$OUT/data/minecraft/worldgen/world_preset/flat.json"
+
+      - name: Overlay settings for the throwaway world
+        run: |
+          mkdir -p run/defaultconfigs
+          printf '%s\n' 'netherFloorOverlayDimensions = ["minecraft:overworld"]' 'netherFloorOverlayDepth = 64.0' \
+            'netherFloorOverlayNativeLava = false' 'netherFloorOverlayBiomeTerrain = true' \
+            'netherFloorOverlayBandOres = ${{ matrix.bandOres }}' > run/defaultconfigs/netherdepths-overlay-server.toml
+          cat run/defaultconfigs/netherdepths-overlay-server.toml
+
+      - name: Run the game test server
+        run: |
+          JAR=$(ls "$PWD"/smooth/build/freeterraforged/freeterraforged-*.jar)
+          ./gradlew runGameTestServer --no-daemon -PqaFtfJar="$JAR" -PqaSeed=500500500
+
+      - name: Report setup and guard
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          if [ ! -f "$LOG" ]; then echo "::error::no latest.log"; exit 0; fi
+          { echo "## QA band ores, bandOres=${{ matrix.bandOres }}"; echo; echo "commit: $GITHUB_SHA"; echo; echo '```';
+            grep -E 'NDQA|Exception|Caused by|tests? (passed|failed)|GameTest' "$LOG" | sed -E 's/^\[[^]]*\] //' | head -200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -E 'Exception|Caused by|failed' "$LOG" | sed -E 's/^\[[^]]*\] //' | head -4 | sed -E 's/^/::warning title=log::/'
+          grep -E 'NDQA (setup|ex|guard|hash|stop)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -6 | sed -E "s/^/::notice title=NDQA ${{ matrix.bandOres }}::/"
+
+      - name: Report ores by biome
+        if: always()
+        run: |
+          LOG=run/logs/latest.log; [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA ores' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA ${{ matrix.bandOres }}::/"
+
+      - name: Report native ores and counters
+        if: always()
+        run: |
+          LOG=run/logs/latest.log; [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA (native|counters|route)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA ${{ matrix.bandOres }}::/"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-band-ores-logs-${{ matrix.bandOres }}
+          path: run/logs/
+          if-no-files-found: warn
