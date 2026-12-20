@@ -78,6 +78,8 @@ public final class NetherFloorNetherSurface {
         NormalNoise gravelLayer = nether.getOrCreateNoise(Noises.GRAVEL_LAYER);
         PositionalRandomFactory random = nether.getOrCreateRandomFactory(SURFACE_RANDOM);
         double bandLowerY = entry.bounds().lowerY();
+        // Without native lava the band has no lava sea below Nether Y 32, so low forest floors get nylium too.
+        boolean lavaSea = NetherFloorOverlayConfig.nativeLava();
 
         ChunkPos chunkPos = chunk.getPos();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -141,7 +143,8 @@ public final class NetherFloorNetherSurface {
                     }
                     Material material = NetherFloorSurfaceRules.apply(biome, new NetherFloorSurfaceRules.Sample(
                             (int) Math.round(y - bandLowerY), stoneAbove, stoneBelow, surfaceDepth,
-                            patchValue, selectorValue, netherrackValue, wartValue, soulSandValue, gravelValue));
+                            patchValue, selectorValue, netherrackValue, wartValue, soulSandValue, gravelValue),
+                            lavaSea);
                     if (material == Material.LAVA_HOLE) {
                         if (NetherFloorOverlayConfig.nativeLava() && NetherFloorNativeLava.holeIsSealed(chunk, pos)) {
                             chunk.setBlockState(pos, Blocks.LAVA.defaultBlockState(), false);

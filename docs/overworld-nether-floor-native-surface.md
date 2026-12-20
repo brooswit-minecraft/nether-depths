@@ -14,6 +14,14 @@ copy of the vanilla 1.21.1 Nether surface rule (`worldgen/noise_settings/nether.
 | Warped forest | warped nylium on floor tops, warped wart block where the wart noise is high | netherrack |
 | Nether wastes | soul sand and gravel strips near Nether Y 30–34, netherrack elsewhere | netherrack |
 
+Crimson and warped nylium: vanilla puts it only on floors at Nether Y 31 and above, because
+everything lower in the Nether is its lava sea. The band has no lava sea unless native lava is
+on, and its floors sit far below Nether Y 31, so with native lava off (the default) the forests
+get nylium and wart blocks on floor tops at any height, with vanilla's noise conditions (the
+netherrack patches stay). With native lava on, vanilla's height limit applies as before. The
+`nether_floor_overworld` preset's own surface rule drops that limit for the same reason. Without
+nylium, crimson and warped fungi, roots and sprouts have nothing to grow on.
+
 "Nether Y" is the height inside the overlay band (`y - bandLowerY`, rounded), the same
 coordinate the carve already samples the Nether density at. So the 30–34 strips sit where
 they sit in the real Nether: just above its lava sea level.
