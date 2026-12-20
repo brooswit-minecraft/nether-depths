@@ -1,0 +1,316 @@
+package io.github.brooswitminecraft.netherdepths;
+
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import org.slf4j.Logger;
+
+/**
+ * Read-only proof commands for the Nether Spire ({@link NetherFloorSpireStructure}). Permission level 2.
+ *
+ * <p>{@code /netherdepths spire [radius]} first says whether a spire can start in this dimension at all (the
+ * control: never where the overlay is off, in the real Nether or in the preset's world), then for every spire
+ * whose start chunk is loaded within the radius: its site; root Y against the band's first carved row and the
+ * band's carve top at the centre; the natural surface and top Y against the cap
+ * {@code min(surface + 100, max build height - 1)}; the blocks found against the blocks the shape expects in
+ * loaded chunks, split into the band (below each column's carve top), the Overworld rock above it, and above
+ * the natural surface; and whether the centre column is unbroken from root to top. Reads only chunks that
+ * are already loaded.
+ *
+ * <p>{@code /netherdepths spire candidates [regions]} lists, for the regions around the player, each region's
+ * one candidate site, its roll against the chance, and for rolls that pass the result of the site checks,
+ * worked out from noise alone (nothing is loaded or written), so the reviewer can teleport straight to a
+ * spire on a fresh world.
+ */
+public final class NetherFloorSpireCommand {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+    static final int DEFAULT_RADIUS = 8;
+    static final int MAX_RADIUS = 12;
+    static final int DEFAULT_REGIONS = 1;
+    static final int MAX_REGIONS = 3;
+    static final ResourceKey<StructureSet> SET = ResourceKey.create(Registries.STRUCTURE_SET,
+            ResourceLocation.fromNamespaceAndPath(NetherDepthsMod.MODID, "nether_floor_overlay_spire"));
+
+    private NetherFloorSpireCommand() {
+    }
+
+    @SubscribeEvent
+    public static void onRegisterCommands(RegisterCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal("netherdepths")
+                .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("spire")
+                        .executes(context -> run(context.getSource(), DEFAULT_RADIUS))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(0, MAX_RADIUS))
+                                .executes(context -> run(context.getSource(), IntegerArgumentType.getInteger(context, "radius"))))
+                        .then(Commands.literal("candidates")
+                                .executes(context -> candidates(context.getSource(), DEFAULT_REGIONS))
+                                .then(Commands.argument("regions", IntegerArgumentType.integer(0, MAX_REGIONS))
+                                        .executes(context -> candidates(context.getSource(),
+                                                IntegerArgumentType.getInteger(context, "regions")))))));
+    }
+
+    private static String control(ServerLevel level, NetherFloorOverlayRegistry.Entry entry) {
+        return "Nether Spire in " + level.dimension().location() + ": "
+                + (entry == null
+                        ? "cannot start here (the overlay is not active in this dimension)."
+                        : NetherFloorOverlayConfig.spire()
+                                ? "can start here."
+                                : "turned off by netherFloorOverlaySpire.");
+    }
+
+    private static String settings(ServerLevel level) {
+        int salt = salt(level);
+        return "Settings: region " + NetherFloorOverlayConfig.spireRegionChunks() + " chunks, chance "
+                + NetherFloorOverlayConfig.spireChance()
+                + (NetherFloorOverlayConfig.spireTestEveryRegion() ? " (test override on: every region rolls)" : "")
+                + ", salt " + (salt < 0 ? "unknown (structure set missing)" : Integer.toString(salt))
+                + ", build height y " + level.getMinBuildHeight() + " to " + (level.getMaxBuildHeight() - 1) + ".";
+    }
+
+    /** The structure set's salt, or -1 when the set is not loaded with the spire placement. */
+    private static int salt(ServerLevel level) {
+        StructureSet set = level.registryAccess().registryOrThrow(Registries.STRUCTURE_SET).get(SET);
+        if (set == null) {
+            return -1;
+        }
+        StructurePlacement placement = set.placement();
+        return placement instanceof NetherFloorSpirePlacement spire ? spire.spireSalt() : -1;
+    }
+
+    static int run(CommandSourceStack source, int radius) {
+        ServerLevel level = source.getLevel();
+        ChunkGenerator generator = level.getChunkSource().getGenerator();
+        NetherFloorOverlayRegistry.Entry entry = NetherFloorOverlayFortressStructure.activeEntry(generator);
+        Structure structure = level.registryAccess().registryOrThrow(Registries.STRUCTURE).get(NetherFloorSpireStructure.KEY);
+        List<String> lines = new ArrayList<>();
+        lines.add(control(level, entry));
+        lines.add(settings(level));
+        if (structure == null) {
+            lines.add("The structure netherdepths:nether_floor_overlay_spire is not registered.");
+            return send(source, lines, 0);
+        }
+        BlockPos origin = BlockPos.containing(source.getPosition());
+        int centerX = origin.getX() >> 4;
+        int centerZ = origin.getZ() >> 4;
+        LongSet startChunks = new LongOpenHashSet();
+        int scanned = 0;
+        for (int cx = centerX - radius; cx <= centerX + radius; cx++) {
+            for (int cz = centerZ - radius; cz <= centerZ + radius; cz++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) {
+                    continue;
+                }
+                scanned++;
+                LongSet references = chunk.getAllReferences().get(structure);
+                if (references != null) {
+                    startChunks.addAll(references);
+                }
+            }
+        }
+        lines.add("Loaded chunks scanned within " + radius + " chunks: " + scanned + "; spires referenced: " + startChunks.size() + ".");
+        int reported = 0;
+        int notLoaded = 0;
+        for (long packed : startChunks) {
+            ChunkPos startPos = new ChunkPos(packed);
+            LevelChunk startChunk = level.getChunkSource().getChunkNow(startPos.x, startPos.z);
+            StructureStart start = startChunk == null ? null : startChunk.getStartForStructure(structure);
+            if (start == null || !start.isValid() || !(start.getPieces().get(0) instanceof NetherFloorSpirePiece first)) {
+                notLoaded++;
+                continue;
+            }
+            reported++;
+            report(level, entry, start, first.shape(), lines);
+        }
+        if (notLoaded > 0) {
+            lines.add(notLoaded + " referenced spire start chunk(s) not loaded; stand nearer to check them.");
+        }
+        lines.add("Start attempts since the server started: " + NetherFloorSpireStructure.startCounts() + ".");
+        return send(source, lines, reported);
+    }
+
+    private static void report(ServerLevel level, NetherFloorOverlayRegistry.Entry entry, StructureStart start,
+            NetherFloorSpireShape shape, List<String> lines) {
+        int x = shape.centerX();
+        int z = shape.centerZ();
+        int firstCarvedY = NetherFloorOverlayFortressStructure.firstCarvedY(level.getMinBuildHeight());
+        int cap = Math.min(shape.surfaceY() + NetherFloorSpireMath.TOP_ABOVE_SURFACE, level.getMaxBuildHeight() - 1);
+        BoundingBox whole = start.getBoundingBox();
+        lines.add("Spire at " + x + " " + z + " (start chunk " + start.getChunkPos() + "), " + start.getPieces().size()
+                + " segments, box x " + whole.minX() + ".." + whole.maxX() + ", y " + whole.minY() + ".." + whole.maxY()
+                + ", z " + whole.minZ() + ".." + whole.maxZ() + ".");
+        lines.add("  Root y " + shape.rootY() + " (band's first carved row y " + firstCarvedY + "); natural surface y "
+                + shape.surfaceY() + "; top y " + shape.topY() + " (cap min(surface + 100, max build height - 1) = " + cap
+                + (shape.topY() == cap ? ", equal" : ", NOT equal") + ").");
+
+        int[] rootBox = start.getPieces().get(0) instanceof NetherFloorSpirePiece p
+                ? new int[] {p.getBoundingBox().minX(), p.getBoundingBox().minZ(), p.getBoundingBox().maxX(), p.getBoundingBox().maxZ()}
+                : new int[] {x, z, x, z};
+        NetherFloorOverlayFortressFit.CarveTops tops = null;
+        if (entry != null) {
+            RandomState randomState = level.getChunkSource().randomState();
+            tops = NetherFloorOverlayFortressFit.CarveTops.over(rootBox[0], rootBox[1], rootBox[2], rootBox[3],
+                    (sx, sz) -> NetherFloorOverworldPreset.seamHeight(randomState, sx, sz, entry.bounds()));
+            int liveSurface = NetherFloorSpireStructure.surfaceY(level.getChunkSource().getGenerator(), level, randomState, x, z);
+            lines.add("  Live re-check at the centre: band carve top y " + tops.carveTopFloor(x, z) + " (raw seam y "
+                    + String.format("%.1f", NetherFloorOverworldPreset.seamHeight(randomState, x, z, entry.bounds()))
+                    + "), natural surface y " + liveSurface + ", so the spire runs "
+                    + (tops.carveTopFloor(x, z) - shape.rootY()) + " rows in the band, "
+                    + (shape.surfaceY() - tops.carveTopFloor(x, z) + 1) + " through the Overworld and "
+                    + (shape.topY() - shape.surfaceY()) + " above the surface.");
+        }
+
+        long[] expected = new long[3];
+        long[] found = new long[3];
+        long missingChunks = 0;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (StructurePiece piece : start.getPieces()) {
+            BoundingBox box = piece.getBoundingBox();
+            for (int cx = box.minX() >> 4; cx <= box.maxX() >> 4; cx++) {
+                for (int cz = box.minZ() >> 4; cz <= box.maxZ() >> 4; cz++) {
+                    LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                    if (chunk == null) {
+                        missingChunks++;
+                        continue;
+                    }
+                    int x0 = Math.max(box.minX(), cx << 4);
+                    int x1 = Math.min(box.maxX(), (cx << 4) + 15);
+                    int z0 = Math.max(box.minZ(), cz << 4);
+                    int z1 = Math.min(box.maxZ(), (cz << 4) + 15);
+                    for (int bx = x0; bx <= x1; bx++) {
+                        for (int bz = z0; bz <= z1; bz++) {
+                            int carveTop = tops != null && bx >= rootBox[0] && bx <= rootBox[2] && bz >= rootBox[1] && bz <= rootBox[3]
+                                    ? tops.carveTopFloor(bx, bz) : firstCarvedY;
+                            for (int by = box.minY(); by <= box.maxY(); by++) {
+                                NetherFloorSpireShape.Material material = shape.materialAt(bx, by, bz);
+                                if (material == null) {
+                                    continue;
+                                }
+                                int zone = by < carveTop ? 0 : by <= shape.surfaceY() ? 1 : 2;
+                                expected[zone]++;
+                                if (chunk.getBlockState(pos.set(bx, by, bz)) == NetherFloorSpirePiece.stateFor(material)) {
+                                    found[zone]++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        lines.add("  Spire blocks found / expected in loaded chunks: in the band " + found[0] + "/" + expected[0]
+                + ", Overworld rock up to the surface " + found[1] + "/" + expected[1]
+                + ", above the natural surface " + found[2] + "/" + expected[2]
+                + (missingChunks > 0 ? "; " + missingChunks + " segment/chunk overlaps not loaded" : "") + ".");
+
+        String conflict = NetherFloorSpirePiece.coreConflict(level, shape);
+        lines.add("  Core check (other structures' pieces across the centre " + (2 * NetherFloorSpireConflicts.CORE_HALF_WIDTH + 1)
+                + "x" + (2 * NetherFloorSpireConflicts.CORE_HALF_WIDTH + 1) + " columns, read from loaded chunks only): "
+                + (conflict == null ? "clear, so the spire is built" : conflict + ", so generation writes no spire here") + ".");
+
+        LevelChunk centerChunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+        if (centerChunk == null) {
+            lines.add("  Centre column not loaded.");
+            return;
+        }
+        int matching = 0;
+        int firstGap = Integer.MIN_VALUE;
+        int highest = Integer.MIN_VALUE;
+        for (int y = shape.rootY(); y <= shape.topY(); y++) {
+            NetherFloorSpireShape.Material material = shape.materialAt(x, y, z);
+            BlockState state = centerChunk.getBlockState(pos.set(x, y, z));
+            if (material != null && state == NetherFloorSpirePiece.stateFor(material)) {
+                matching++;
+                highest = y;
+            } else if (firstGap == Integer.MIN_VALUE) {
+                firstGap = y;
+            }
+        }
+        int rows = shape.topY() - shape.rootY() + 1;
+        lines.add("  Centre column: " + matching + "/" + rows + " rows are spire blocks"
+                + (firstGap == Integer.MIN_VALUE ? ", unbroken from root to top" : ", first gap at y " + firstGap)
+                + "; highest spire block y " + (highest == Integer.MIN_VALUE ? "none" : Integer.toString(highest))
+                + "; block above the top: " + centerChunk.getBlockState(pos.set(x, shape.topY() + 1, z)).getBlock().getName().getString() + ".");
+    }
+
+    static int candidates(CommandSourceStack source, int regions) {
+        ServerLevel level = source.getLevel();
+        ChunkGenerator generator = level.getChunkSource().getGenerator();
+        NetherFloorOverlayRegistry.Entry entry = NetherFloorOverlayFortressStructure.activeEntry(generator);
+        List<String> lines = new ArrayList<>();
+        lines.add(control(level, entry));
+        lines.add(settings(level));
+        int salt = salt(level);
+        if (salt < 0) {
+            lines.add("The structure set netherdepths:nether_floor_overlay_spire is not loaded with its placement.");
+            return send(source, lines, 0);
+        }
+        int regionChunks = NetherFloorOverlayConfig.spireRegionChunks();
+        double chance = NetherFloorOverlayConfig.spireChance();
+        long seed = level.getSeed();
+        BlockPos origin = BlockPos.containing(source.getPosition());
+        int prx = NetherFloorSpireMath.region(origin.getX() >> 4, regionChunks);
+        int prz = NetherFloorSpireMath.region(origin.getZ() >> 4, regionChunks);
+        RandomState randomState = level.getChunkSource().randomState();
+        int sites = 0;
+        for (int rx = prx - regions; rx <= prx + regions; rx++) {
+            for (int rz = prz - regions; rz <= prz + regions; rz++) {
+                ChunkPos chunk = new ChunkPos(NetherFloorSpireMath.candidateChunkX(seed, salt, rx, rz, regionChunks),
+                        NetherFloorSpireMath.candidateChunkZ(seed, salt, rx, rz, regionChunks));
+                double roll = NetherFloorSpireMath.roll(seed, salt, rx, rz);
+                boolean passes = NetherFloorSpireMath.rollPasses(seed, salt, rx, rz, chance);
+                StringBuilder line = new StringBuilder("Region " + rx + "," + rz + ": site x " + chunk.getBlockX(8)
+                        + " z " + chunk.getBlockZ(8) + " (chunk " + chunk.x + "," + chunk.z + "), roll "
+                        + String.format("%.3f", roll) + (passes ? " passes" : " fails"));
+                if (passes && entry != null && NetherFloorOverlayConfig.spire()) {
+                    NetherFloorSpireStructure.Evaluation evaluation = NetherFloorSpireStructure.evaluate(entry, generator,
+                            generator.getBiomeSource(), randomState, level, seed, chunk);
+                    if (evaluation.site() != null) {
+                        sites++;
+                        NetherFloorSpireShape shape = evaluation.site().shape();
+                        line.append("; SPIRE: root y ").append(shape.rootY()).append(", surface y ").append(shape.surfaceY())
+                                .append(", top y ").append(shape.topY()).append(" (tp ").append(shape.centerX()).append(' ')
+                                .append(shape.topY() + 2).append(' ').append(shape.centerZ()).append(')');
+                    } else {
+                        line.append("; no spire: ").append(evaluation.rejection().description()).append(" (")
+                                .append(evaluation.detail()).append(')');
+                    }
+                }
+                lines.add(line.append('.').toString());
+            }
+        }
+        lines.add("Valid sites listed: " + sites + ". Generated chunks keep what they were generated with.");
+        return send(source, lines, sites);
+    }
+
+    private static int send(CommandSourceStack source, List<String> lines, int result) {
+        for (String line : lines) {
+            LOGGER.info("netherdepths spire: {}", line);
+            source.sendSuccess(() -> Component.literal(line), false);
+        }
+        return result;
+    }
+}
