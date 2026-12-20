@@ -224,7 +224,8 @@ public final class NetherFloorOverlayFortressStructure extends Structure impleme
                         .orElse(OptionalInt.empty()),
                 (landing, lit) -> {
                     if (terrain[0] == null) {
-                        terrain[0] = routeTerrain(entry, randomState, biomeSource, minBuildHeight, routeArea(placed));
+                        terrain[0] = routeTerrain(entry, randomState, biomeSource, minBuildHeight, routeArea(placed),
+                                NetherFloorOverlayConfig.nativeLava());
                     }
                     return NetherFloorOverlayFortressRoute.find(placed, start, landing, lit, terrain[0])
                             .map(route -> OptionalInt.of(route.steps()))
@@ -253,15 +254,18 @@ public final class NetherFloorOverlayFortressStructure extends Structure impleme
      *   <li>within reach of the Deep Dark blend (any Deep Dark quart cell within
      *       {@link NetherFloorBoundarySmoothing#DEEP_DARK_BLUR_CELLS} plus one cells on every axis): {@code BLOCKED};</li>
      *   <li>where the pure Nether terrain is solid: {@code SOLID};</li>
-     *   <li>open below the band's lava sea level ({@link NetherFloorNativeLava#seaTopY}): {@code BLOCKED}, as the sea
-     *       may fill it (it does when native lava is on), so a route never relies on it whatever the lava setting;</li>
-     *   <li>otherwise {@code AIR}.</li>
+     *   <li>open below the band's lava sea level ({@link NetherFloorNativeLava#seaTopY}) while {@code lavaSea} (native
+     *       lava on, so the sea fills it): {@code BLOCKED};</li>
+     *   <li>otherwise {@code AIR}. With native lava off nothing fills the band's open blocks when it is carved.</li>
      * </ul>
+     * The setting is read when the fortress starts, like every other overlay setting the start depends on; a world
+     * that turns native lava on later fills the sea only in chunks generated afterwards.
      * Blocks that later passes add (native band features such as basalt columns or lava pools from features, surface
      * blocks) are not known here; surface blocks stay solid floors.
      */
     public static NetherFloorOverlayFortressRoute.Terrain routeTerrain(NetherFloorOverlayRegistry.Entry entry,
-            RandomState randomState, BiomeSource biomeSource, int minBuildHeight, NetherFloorOverlayFortressFit.Box area) {
+            RandomState randomState, BiomeSource biomeSource, int minBuildHeight, NetherFloorOverlayFortressFit.Box area,
+            boolean lavaSea) {
         int firstCarvedY = firstCarvedY(minBuildHeight);
         int seaTop = NetherFloorNativeLava.seaTopY(entry);
         double lowerY = entry.bounds().lowerY();
@@ -305,7 +309,7 @@ public final class NetherFloorOverlayFortressStructure extends Structure impleme
                 if (NetherFloorOverlayTerrain.netherDensityAt(density, x, y, z, lowerY) > NetherFloorOverlayTerrain.SOLID_THRESHOLD) {
                     return NetherFloorOverlayFortressRoute.Cell.SOLID;
                 }
-                return y < seaTop ? NetherFloorOverlayFortressRoute.Cell.BLOCKED : NetherFloorOverlayFortressRoute.Cell.AIR;
+                return lavaSea && y < seaTop ? NetherFloorOverlayFortressRoute.Cell.BLOCKED : NetherFloorOverlayFortressRoute.Cell.AIR;
             });
         };
     }
