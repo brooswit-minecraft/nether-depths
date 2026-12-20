@@ -33,6 +33,13 @@ runs for the `nether_floor_overworld` preset, for worlds using this mod's biome 
 overlay worlds with `netherFloorOverlayNativeFeatures` off. Chunks it had already marked as
 owed glowstone are still finished.
 
+Ceiling features (`glowstone_extra`, `glowstone`, `weeping_vines`) only start under a Nether
+block: netherrack, basalt or blackstone for glowstone, netherrack or nether wart block for the
+vines. Where the band is open up to the seam, its ceiling is the original Overworld stone that
+the boundary blend keeps, so these three features see `#minecraft:base_stone_overworld` blocks
+(stone, deepslate, tuff and the like) as netherrack when they look up. Only that read changes:
+they still write only into carved blocks, never Deep Dark, never above the carve top.
+
 Lava is kept apart on purpose: lava springs (`spring_open`, `spring_closed`,
 `spring_closed_double`, `spring_delta`, `spring_lava`) and the basalt deltas' lava pools
 (`delta`) are not decorations, so they are not placed here. They belong to the separate

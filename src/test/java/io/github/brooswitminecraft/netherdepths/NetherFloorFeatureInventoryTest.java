@@ -68,6 +68,22 @@ class NetherFloorFeatureInventoryTest {
     }
 
     @Test
+    void onlyCeilingFeaturesSeeTheStoneCeilingAsNetherrack() {
+        Set<String> all = new java.util.HashSet<>();
+        for (Map<Integer, List<String>> steps : VANILLA.values()) {
+            steps.values().forEach(all::addAll);
+        }
+        for (String feature : CEILING_FEATURES) {
+            assertTrue(all.contains(feature), feature + " is a vanilla Nether feature");
+            assertTrue(readsStoneCeilingAsNetherrack("minecraft", feature), feature);
+            assertFalse(readsStoneCeilingAsNetherrack("othermod", feature), feature);
+        }
+        assertFalse(readsStoneCeilingAsNetherrack("minecraft", "twisting_vines"), "grows up from the floor");
+        assertFalse(readsStoneCeilingAsNetherrack("minecraft", "ore_magma"));
+        assertFalse(readsStoneCeilingAsNetherrack("minecraft", "crimson_fungi"));
+    }
+
+    @Test
     void glowstoneSeedSlotsNeverMeetTheSharedOnes() {
         // The shared slots of a step run 0, 1, 2, ... over the union of the step's features in the chunk's biomes.
         for (int step = 0; step < 11; step++) {

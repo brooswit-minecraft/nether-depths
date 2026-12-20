@@ -5,6 +5,8 @@ bump: patch
   and `glowstone`) from the band feature pass, seeded and placed at generation time like the
   other Nether features, instead of a few unseeded attempts when a chunk first loads. Glowstone
   is now about as common on band ceilings as in the Nether and the same seed gives the same
-  glowstone. Every other feature lands exactly where it did. The `nether_floor_overworld` preset,
+  glowstone. Glowstone and weeping vines can now hang from the band's ceiling where it is the
+  original Overworld stone, not only from netherrack. Every other feature lands exactly where it
+  did. The `nether_floor_overworld` preset,
   overlay worlds with `netherFloorOverlayNativeFeatures` off and the real Nether are unchanged;
   only newly generated chunks are affected.
