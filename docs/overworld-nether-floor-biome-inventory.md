@@ -73,6 +73,16 @@ The lists are copied in `NetherFloorFeatureInventory.VANILLA` and checked by
 Counts: Nether wastes 18, soul sand valley 17, basalt deltas 18, crimson forest 18, warped
 forest 20, 91 in all; 15 are lava (opt-in), 76 are placed by default.
 
+Runtime check (QA GameTest, seed 500500500, before the fixes on this branch): the band pass
+called every listed feature, but vanilla's `ore` feature type (`ore_magma`,
+`ore_gravel_nether`, `ore_blackstone`, `ore_gold_nether`, `ore_gold_deltas`,
+`ore_quartz_deltas`, `ore_soul_sand`) placed nothing (for example `ore_magma` 0 of 266 chunk
+calls), because it reads and writes through section access with the band's Y. That is fixed
+on this branch. `brown_mushroom_normal` and `red_mushroom_normal` also place nothing; in the
+Nether they grow on top of the bedrock roof (their placement uses the surface heightmap), which
+the band does not have, so that matches vanilla's underground. Placed counts per feature are in
+the pull request.
+
 Before this branch glowstone came from a load-time handler with a few unseeded attempts per
 chunk (`NetherFloorGlowstoneHandler`), an approximation rather than vanilla's two placed
 features. That handler still serves the `nether_floor_overworld` preset and overlay worlds with

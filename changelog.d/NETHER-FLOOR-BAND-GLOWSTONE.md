@@ -10,3 +10,9 @@ bump: patch
   did. The `nether_floor_overworld` preset,
   overlay worlds with `netherFloorOverlayNativeFeatures` off and the real Nether are unchanged;
   only newly generated chunks are affected.
+
+### Fixed
+- Magma, Nether gravel, blackstone, Nether gold ore, the basalt deltas' gold and quartz ore and
+  soul sand blobs now actually generate in the overlay band. Vanilla's ore feature writes
+  through section access, and the band pass handed it band heights as world heights, so it
+  looked far above the band and placed nothing. Newly generated chunks only.

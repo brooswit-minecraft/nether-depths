@@ -96,6 +96,24 @@ class NetherFloorFeatureInventoryTest {
     }
 
     @Test
+    void sectionAccessFindsTheRealSectionOfABandY() {
+        // Band from Y -256 in a world whose lowest section is -16: band Y 0..15 is the real chunk's section 0.
+        assertEquals(0, realSectionIndex(0, -256, -16));
+        assertEquals(0, realSectionIndex(15, -256, -16));
+        assertEquals(1, realSectionIndex(16, -256, -16));
+        assertEquals(3, realSectionIndex(63, -256, -16));
+        // A band that starts above the world's bottom, on a section boundary.
+        assertEquals(4, realSectionIndex(0, -64, -8));
+        assertEquals(7, realSectionIndex(63, -64, -8));
+        // Not on a section boundary: section-local Y would not match, so no section.
+        assertEquals(-1, realSectionIndex(10, -250, -16));
+        // Section-local Y of band and world agree whenever an index is given.
+        for (int y = 0; y < 64; y++) {
+            assertEquals(Math.floorMod(y, 16), Math.floorMod(worldY(y, -256), 16));
+        }
+    }
+
+    @Test
     void bandCoordinatesRoundTrip() {
         assertEquals(-64, worldY(0, -64));
         assertEquals(31, netherY(-33, -64));
