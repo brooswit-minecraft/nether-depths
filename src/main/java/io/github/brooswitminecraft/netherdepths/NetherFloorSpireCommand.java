@@ -193,6 +193,7 @@ public final class NetherFloorSpireCommand {
         long dungeonExpected = 0;
         long dungeonFound = 0;
         long dungeonOpenings = 0;
+        long dungeonSealed = 0;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         List<int[]> boxes = shape.pieceBoxes();
         for (int index = 0; index < boxes.size(); index++) {
@@ -228,6 +229,9 @@ public final class NetherFloorSpireCommand {
                                         dungeonFound++;
                                     } else if (material != NetherFloorSpireShape.Material.AIR && actual.isAir()) {
                                         dungeonOpenings++;
+                                    } else if (material == NetherFloorSpireShape.Material.AIR
+                                            && actual == NetherFloorSpirePiece.stateFor(NetherFloorSpireShape.Material.BLACKSTONE)) {
+                                        dungeonSealed++;
                                     }
                                     continue;
                                 }
@@ -248,7 +252,8 @@ public final class NetherFloorSpireCommand {
                 + (missingChunks > 0 ? "; " + missingChunks + " segment/chunk overlaps not loaded" : "") + ".");
         if (dungeonExpected > 0) {
             lines.add("  Side dungeon blocks outside the tower found / expected: " + dungeonFound + "/" + dungeonExpected
-                    + ", natural openings left as air " + dungeonOpenings + ".");
+                    + ", natural openings left as air " + dungeonOpenings + ", fluid sealed with blackstone (or blackstone already there) "
+                    + dungeonSealed + ".");
         }
 
         String conflict = NetherFloorSpirePiece.coreConflict(level, shape);

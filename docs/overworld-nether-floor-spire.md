@@ -82,8 +82,9 @@ Every spire generated now is a hollow tower (`NetherFloorSpireShape` with a
     Outside it, the piece only replaces solid terrain: it carves air where the room needs space
     and lays polished blackstone floors, blackstone and brick walls and a blackstone ceiling
     with a shroomlight in each room, but it never writes a block where the world already has
-    air (or a plant or other replaceable block), and never drains a fluid: fluid in a room's
-    space stays, and a wall block can seal a fluid in where the wall goes. So
+    air (or a plant or other replaceable block). A natural fluid is never drained into the
+    dungeon: where the dungeon wants air, the fluid is sealed with blackstone, and floors, walls
+    and ceilings replace it, so no fluid stands in or next to the dungeon's carved air. So
     where a room or passage meets a natural cave, the band's open air or the open Overworld,
     that gap stays open as a way in and out. Dead ends are fine; no bottom exit is needed.
   - The storey's side-room walls open along the spur, so every room is reachable from the
@@ -220,7 +221,7 @@ Both need permission level 2 and write nothing.
   at the centre with the rows spent in the band, in Overworld rock and above the surface; spire
   blocks found against expected in loaded chunks, split into the band, Overworld rock and above
   the surface (air of the hollow included), with dungeon blocks outside the tower counted on
-  their own line together with the natural openings left as air; the protected-box check; for the tower its layout
+  their own line together with the natural openings left as air and the fluid sealed; the protected-box check; for the tower its layout
   (entrance side, floor and apron end; for each dungeon its side, storey, rooms and passages,
   floor area, reach and first room; storeys and the top storey's radius) and a walk of the
   route on the world's actual blocks (`NetherFloorSpireRoute`): entrance down to the lowest
