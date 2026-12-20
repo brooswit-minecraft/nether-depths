@@ -9,6 +9,10 @@ license="${mod_license}"
 [[mixins]]
     config="netherdepths.mixins.json"
 
+# QA branch qa/rc-john only (never merged): sets the game test world seed.
+[[mixins]]
+    config="netherdepths.qa.mixins.json"
+
 [[mods]] #mandatory
 modId="${mod_id}" #mandatory
 version="${mod_version}" #mandatory

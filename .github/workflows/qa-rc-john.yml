@@ -1,0 +1,180 @@
+name: QA release candidate for John
+
+# QA-only branch workflow (never on main or pull requests). One integrated generated-world check of the release
+# candidate rc/nether-depths-john (PR #26) exactly as it stands, plus only the existing QA probes, copied unchanged:
+# QaSpireTowerGameTest (Spire route and side dungeons), QaBandOresGameTest (band deepslate ores, Basalt Deltas
+# included), QaPortalRatesGameTest (scattered intact, lit and ruined portals) and QaFortressRouteGameTest (the
+# reachable portal frame at each overlay fortress). One fresh throwaway world made from FreeTerraForged 1.0.0's deep
+# preset (floor y -256), seed 500500500, overlay depth 64, every other setting at the candidate's own default
+# (native lava off, band ores, biome terrain and lava pools on). The preset is generated exactly as Smooth Slopes
+# f3be082 generates it (its own runFtfPresetData); nothing from that repo's dedicated-server or EULA steps is used.
+# Writes only the throwaway game test world.
+on:
+  push:
+    branches: [qa/rc-john]
+
+permissions:
+  contents: read
+
+jobs:
+  rc-john:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out Smooth Slopes at f3be082 (read only, for its preset generator)
+        uses: actions/checkout@v4
+        with:
+          repository: brooswit-minecraft/layered-slopes-smooth-terrain
+          ref: f3be082997c1c4ddaa5c7f76abc3bf5f766d54b2
+          path: smooth
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Generate FreeTerraForged's deep preset (Smooth Slopes' own data run)
+        run: |
+          set -o pipefail
+          (cd smooth && ./gradlew jar downloadFreeTerraForged runFtfPresetData --no-daemon 2>&1 | tail -40)
+          test -f smooth/build/ftf-preset-data/freeterraforged_deep_preset/pack.mcmeta
+          ls smooth/build/freeterraforged/
+
+      - name: Turn the preset into the game test world's data pack
+        run: |
+          set -euo pipefail
+          PACK=smooth/build/ftf-preset-data/freeterraforged_deep_preset
+          OUT=src/main/resources/qa_ftf_deep
+          files=$(cd "$PACK" && find . -type f | sort)
+          echo "::notice title=NDQA preset::$(echo "$files" | wc -l) files in the generated deep preset"
+          { echo '## Generated deep preset files'; echo '```'; echo "$files" | head -200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          dirs=$(echo "$files" | sed -E 's|/[^/]*$||' | sort | uniq -c | sort -k2)
+          echo "$dirs" | head -6 | while read -r n d; do echo "::notice title=NDQA preset dir::$d ($n files)"; done
+          for f in data/minecraft/dimension_type/overworld.json data/minecraft/worldgen/noise_settings/overworld.json \
+                   data/minecraft/worldgen/multi_noise_biome_source_parameter_list/overworld.json; do
+            if [ -f "$PACK/$f" ]; then
+              echo "::notice title=NDQA preset file::$f top keys $(jq -c 'keys' "$PACK/$f" | cut -c1-300)"
+            fi
+          done
+          miny=$(jq -r '.min_y' "$PACK/data/minecraft/dimension_type/overworld.json" 2>/dev/null || echo missing)
+          STEM=/tmp/overworld-stem.json
+          PRESET=$(ls "$PACK"/data/minecraft/worldgen/world_preset/normal.json "$PACK"/data/*/worldgen/world_preset/*.json 2>/dev/null | head -1 || true)
+          if [ -f "$PACK/data/minecraft/dimension/overworld.json" ]; then
+            cp "$PACK/data/minecraft/dimension/overworld.json" "$STEM"; source=dimension
+          elif [ -n "$PRESET" ] && jq -e '.dimensions["minecraft:overworld"]' "$PRESET" >/dev/null; then
+            jq '.dimensions["minecraft:overworld"]' "$PRESET" > "$STEM"
+            source="world preset ${PRESET#$PACK/}"
+          else
+            # No level stem in the patch: the patch overrides the vanilla Overworld's own registry entries, so the
+            # vanilla Overworld stem picks them up.
+            printf '%s' '{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:multi_noise","preset":"minecraft:overworld"},"settings":"minecraft:overworld"}}' > "$STEM"
+            source="vanilla Overworld stem over the patched registry entries"
+          fi
+          echo "::notice title=NDQA preset::dimension_type overworld min_y=$miny; Overworld stem from $source: $(jq -c '{type:.type,gen:.generator.type,settings:.generator.settings,biomes:.generator.biome_source}' "$STEM" | cut -c1-300)"
+          mkdir -p "$OUT"
+          cp -r "$PACK"/. "$OUT"/
+          rm -rf "$OUT/data/minecraft/dimension"
+          mkdir -p "$OUT/data/minecraft/worldgen/world_preset"
+          jq '{dimensions: {"minecraft:overworld": .,
+                "minecraft:the_nether": {type: "minecraft:the_nether", generator: {type: "minecraft:noise",
+                  biome_source: {type: "minecraft:multi_noise", preset: "minecraft:nether"}, settings: "minecraft:nether"}},
+                "minecraft:the_end": {type: "minecraft:the_end", generator: {type: "minecraft:noise",
+                  biome_source: {type: "minecraft:the_end"}, settings: "minecraft:end"}}}}' "$STEM" \
+            > "$OUT/data/minecraft/worldgen/world_preset/flat.json"
+
+      - name: Overlay settings for the throwaway world
+        run: |
+          mkdir -p run/defaultconfigs
+          printf '%s\n' 'netherFloorOverlayDimensions = ["minecraft:overworld"]' 'netherFloorOverlayDepth = 64.0' \
+            > run/defaultconfigs/netherdepths-overlay-server.toml
+          cat run/defaultconfigs/netherdepths-overlay-server.toml
+
+      - name: Run the game test server
+        run: |
+          JAR=$(ls "$PWD"/smooth/build/freeterraforged/freeterraforged-*.jar)
+          ./gradlew runGameTestServer --no-daemon -PqaFtfJar="$JAR" -PqaSeed=500500500
+
+      - name: Report QA lines
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          if [ ! -f "$LOG" ]; then echo "::error::no latest.log"; exit 0; fi
+          {
+            echo '## QA release candidate for John (PR #26)'
+            echo
+            echo "commit: $GITHUB_SHA"
+            echo
+            echo '```'
+            grep -E 'NDQA|netherdepths spire:|freeterraforged|Started game test server|GameTest|game test|tests? (passed|failed)|Exception|Caused by' "$LOG" | sed -E 's/^\[[^]]*\] //' | head -400
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E 'Exception|Caused by|failed' "$LOG" | sed -E 's/^\[[^]]*\] //' | head -8 | sed -E 's/^/::warning title=log::/'
+          grep -E 'NDQA (setup|boot|candidate|start )' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
+
+      - name: Report the Spire tower
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA (diag|tower|rooms|interior|summary)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Spire::/"
+
+      - name: Report the Spire walk and side dungeons
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA (SHALLOWEST|DEEPEST|openings:|wide openings|retained rooms|side room best|waypoints|mods)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Spire walk::/"
+
+      - name: Report the band ores
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA (ores|native|counters|chunkhash|comp)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Band ores::/"
+
+      - name: Report the portal rates and frames
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA (rate|frame|lit|travel|report)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Portals::/"
+
+      - name: Report the fortress portal
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA (fortress|counts|walk)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Fortress portal::/"
+
+      - name: Report the route lines
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA route' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Routes::/"
+
+      - name: Report results
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA (result|stop|guard|hash|ex )' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Result::/"
+
+      - name: Report the mod's own spire report
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'netherdepths spire: ' "$LOG" | sed -E 's/^.*netherdepths spire: (.*)$/\1/' | head -10 | sed -E "s/^/::notice title=spire report::/"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-rc-john-logs
+          path: run/logs/
+          if-no-files-found: warn
