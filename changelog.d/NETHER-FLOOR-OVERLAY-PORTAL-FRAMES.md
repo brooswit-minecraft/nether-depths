@@ -17,3 +17,5 @@ bump: minor
   start here, each start's frame, portal blocks, pocket, Y limit, band fit and portal
   registration, and start counters. `/netherdepths portalframe place <unlit|lit>` places either
   variant near the player on a disposable test world, using the same site rule.
+  `/netherdepths portalframe returnpick`, run in the Nether, says where the return trip would
+  land and whether that is a generated lit portal or another portal (normal linking).

@@ -14,7 +14,10 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
@@ -42,6 +45,10 @@ import org.slf4j.Logger;
  * as portals (what the return trip searches), and where to stand. Then the start attempts since the server
  * started. Reads only loaded chunks; loads and writes nothing. Radius 0 to 12.
  *
+ * <p>{@code /netherdepths portalframe returnpick}, run in the Nether at the portal the player will walk back
+ * through, is read-only too: it says where the return trip would land and whether that is a generated lit
+ * portal ({@link #returnPick}).
+ *
  * <p>{@code /netherdepths portalframe place <unlit|lit>} is for a disposable test world: it finds the first
  * site near the player, in a fixed order, that passes the very same site rule world generation uses
  * ({@link NetherFloorOverlayPortalFrameStructure#site}), and places the very same piece there, overwriting the
@@ -68,6 +75,7 @@ public final class NetherFloorOverlayPortalFrameCommand {
                         .executes(context -> check(context.getSource(), DEFAULT_RADIUS))
                         .then(Commands.argument("radius", IntegerArgumentType.integer(0, MAX_RADIUS))
                                 .executes(context -> check(context.getSource(), IntegerArgumentType.getInteger(context, "radius"))))
+                        .then(Commands.literal("returnpick").executes(context -> returnPick(context.getSource())))
                         .then(Commands.literal("place")
                                 .then(Commands.literal("unlit").executes(context -> place(context.getSource(), false)))
                                 .then(Commands.literal("lit").executes(context -> place(context.getSource(), true))))));
@@ -146,6 +154,84 @@ public final class NetherFloorOverlayPortalFrameCommand {
         LOGGER.info("[Nether Depths] {}", message);
         source.sendSuccess(() -> Component.literal(message), true);
         return 1;
+    }
+
+    /**
+     * Read-only, run in the Nether where the player is about to walk into the return portal: says where the
+     * return trip would land, using the same target and the same choice as {@link NetherToOverworldReturnResolver}
+     * ({@link NetherReturnPortalPick}), and whether that is a generated lit portal or another portal (normal
+     * linking). Reads the Overworld's registered portal points of interest and only loaded chunks' blocks; loads
+     * no chunk. The trip itself first refreshes points of interest in the search area, so a portal whose points
+     * of interest were never registered can still change the real result.
+     */
+    static int returnPick(CommandSourceStack source) {
+        ServerLevel nether = source.getLevel();
+        if (nether.dimension() != Level.NETHER) {
+            source.sendFailure(Component.literal("Run this in the Nether, standing at the portal you will walk back through."));
+            return 0;
+        }
+        ServerLevel overworld = source.getServer().getLevel(Level.OVERWORLD);
+        if (overworld == null) {
+            source.sendFailure(Component.literal("No Overworld is loaded."));
+            return 0;
+        }
+        BlockPos target = NetherToOverworldReturnResolver.returnTarget(nether, overworld, source.getPosition().x, source.getPosition().z);
+        List<int[]> portals = new ArrayList<>();
+        int unchecked = 0;
+        for (BlockPos pos : overworld.getPoiManager()
+                .getInSquare(type -> type.is(PoiTypes.NETHER_PORTAL), target, NetherReturnPortalPick.SEARCH_RADIUS,
+                        PoiManager.Occupancy.ANY)
+                .toList()) {
+            if (!overworld.getWorldBorder().isWithinBounds(pos)) {
+                continue;
+            }
+            LevelChunk chunk = overworld.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk == null) {
+                unchecked++;
+            } else if (!chunk.getBlockState(pos).hasProperty(BlockStateProperties.HORIZONTAL_AXIS)) {
+                continue;
+            }
+            portals.add(new int[] {pos.getX(), pos.getY(), pos.getZ()});
+        }
+        int[] t = {target.getX(), target.getY(), target.getZ()};
+        NetherReturnPortalPick.Outcome outcome = NetherReturnPortalPick.pick(t, portals);
+        List<String> lines = new ArrayList<>();
+        lines.add("Return from " + BlockPos.containing(source.getPosition()).toShortString() + " in the Nether: target in the Overworld "
+                + target.toShortString() + "; registered portal blocks within " + NetherReturnPortalPick.SEARCH_RADIUS + " blocks: "
+                + portals.size() + (unchecked > 0 ? " (" + unchecked + " in unloaded chunks, block not checked)" : "") + ".");
+        if (outcome.closest() != null) {
+            int[] c = outcome.closest();
+            lines.add("  Closest: " + c[0] + " " + c[1] + " " + c[2] + ", " + String.format("%.1f", Math.sqrt(NetherReturnPortalPick.distSq(c, t)))
+                    + " blocks from the target; " + describe(overworld, c) + ".");
+        }
+        lines.add("  So: " + outcome.why() + (outcome.carvesNew() ? " (" + target.toShortString() + ")" : "") + ".");
+        for (String line : lines) {
+            LOGGER.info("[Nether Depths] {}", line);
+        }
+        String text = String.join("\n", lines);
+        source.sendSuccess(() -> Component.literal(text), false);
+        return outcome.carvesNew() ? 0 : 1;
+    }
+
+    /** Whether a portal block belongs to a generated lit portal, read from its loaded start chunk. */
+    private static String describe(ServerLevel overworld, int[] p) {
+        Structure lit = overworld.registryAccess().registryOrThrow(Registries.STRUCTURE).get(NetherFloorOverlayPortalFrameStructure.LIT_KEY);
+        LevelChunk chunk = overworld.getChunkSource().getChunkNow(p[0] >> 4, p[2] >> 4);
+        if (lit == null || chunk == null) {
+            return "its chunk is not loaded, so whether it is the generated lit portal is not checked";
+        }
+        StructureStart start = chunk.getStartForStructure(lit);
+        if (start != null && start.isValid()) {
+            for (StructurePiece piece : start.getPieces()) {
+                if (piece instanceof NetherFloorOverlayPortalFramePiece frame && frame.lit()
+                        && piece.getBoundingBox().isInside(p[0], p[1], p[2])) {
+                    NetherFloorOverlayFortressFit.Box box = frame.layout().frameBox();
+                    return "it is the generated lit portal at x " + box.minX() + ".." + box.maxX() + ", y " + box.minY() + ".."
+                            + box.maxY() + ", z " + box.minZ() + ".." + box.maxZ();
+                }
+            }
+        }
+        return "it is not a generated lit portal (a built, carved or fixture portal: normal linking)";
     }
 
     static int check(CommandSourceStack source, int radius) {

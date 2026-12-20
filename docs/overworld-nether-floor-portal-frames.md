@@ -79,9 +79,17 @@ The round trip then follows the existing below-zero rules unchanged:
 
 - Walking into the lit portal (feet below 0) takes the player to the Nether, where vanilla
   finds or builds the linked Nether portal.
-- Walking back through that Nether portal runs `NetherReturnPortalHandler`, which looks for the
-  closest Overworld portal near the scaled position and accepts it only if it is below Y 0. The
-  generated portal is below 0, so the player should come back to it, not to a new portal.
+- Walking back through that Nether portal runs `NetherReturnPortalHandler`. Its target is the
+  scaled X/Z at Y -3 (8 times the player's Nether X and Z). Among registered Overworld portal
+  blocks within 128 blocks of the target on X and on Z, it takes the closest to the target in
+  3D (the lower one on a tie). It lands there if that portal is below Y 0, and otherwise carves
+  a new portal at the target.
+- So the trip returns to the generated portal only when nothing registered is closer to that
+  target. The generated portal sits deep in the band, often 30 to 50 rows under Y -3, so an
+  underground portal near Y -3 can be closer even if it is further away sideways. Then the
+  player lands at that portal instead. This is the normal linking rule. It is not changed for
+  generated portals, and no pairing between the two portals is stored: each trip searches
+  again.
 - Lighting or using a portal at or above Y 0 still fails, as before.
 
 ## Checking it on a fresh world
@@ -107,12 +115,34 @@ no in-game result is claimed. Use fresh disposable worlds and never an existing 
    no site in the 5 by 5 chunks around the player passes, or if the overlay is not active.
    It overwrites the blocks in its pocket, so only use it in a test world. A placed frame is not
    a structure start, so `/netherdepths portalframe` does not list it.
-4. **Lit-portal round trip:** stand where the message says (in front of the lit portal, located
-   or placed), note the frame's coordinates, and walk in. You should arrive in the Nether. Walk
-   back into the Nether portal you arrived through. You should arrive back in the same frame
-   below Y 0, with no new portal carved nearby and none built above ground. For the unlit frame,
-   light it with flint and steel; it should light because it is below 0, and the same trip
-   applies.
+4. **Lit-portal round trip.** Two successful dimension changes are not enough, because the
+   return can also carve a new portal near Y -3. Record every landing as XYZ (F3 "XYZ", or
+   `/data get entity @s Pos`). Use a fresh disposable world for this step, with no portal built
+   by hand yet.
+   - **a. Clean world.** Stand in front of the known lit portal, located or placed. Record the
+     frame's coordinates and `/netherdepths portalframe` output for it. Walk in, then record
+     the Nether arrival XYZ. Before walking back, run `/netherdepths portalframe returnpick`
+     while standing in the Nether portal and record its output. Walk back and record the
+     Overworld landing XYZ. Expected: `returnpick` names the generated lit portal; the landing
+     is in front of that frame (inside its x/z range, at its interior's lowest Y); no new
+     obsidian appears near the target Y -3; no portal is built above ground.
+   - **b. Competing near-zero portal.** In the same world, build an obsidian frame with its
+     interior at Y -3 to -1 (obsidian from Y -4 to 0 is allowed; the portal blocks stay below 0),
+     8 blocks sideways from the target that `returnpick` printed, and light it. Go to the Nether
+     through the generated portal again, record the arrival XYZ, run `returnpick`, walk back and
+     record the landing XYZ. Expected: `returnpick` names the built portal, because it is closer
+     to the target in 3D, and the landing is at the built portal. That is normal linking. Then
+     break one obsidian block of the built frame so it goes out, repeat, and record the landing
+     again. Expected: back at the generated portal.
+   - **c. Reopen.** Rebuild and light the competing frame, save and quit to the title screen,
+     reopen the world, and repeat a then b's trip once each (with the competing portal out, then
+     lit). Record both landings. Expected: the same landings as before the reopen. Nothing about
+     the link is saved except the portals themselves, so the reopen should change nothing.
+   - **Report** for each trip: frame XYZ, Nether arrival XYZ, `returnpick` target and pick, and
+     Overworld landing XYZ. Say for each whether it returned to the generated frame or used
+     normal linking to another portal.
+   - For the unlit frame, light it with flint and steel. It should light because it is below 0,
+     and trip a applies.
 5. **Above-limit check:** build an obsidian frame with its interior at or above Y 0 (on the
    surface is fine) and try to light it; it should not light. A portal entered with feet at or
    above Y 0 should not teleport. This is the existing rule and should be unchanged.
@@ -127,9 +157,14 @@ no in-game result is claimed. Use fresh disposable worlds and never an existing 
 - With native lava on, a lava spring the band features place in rock just outside the shell can
   still flow into the pocket through an open side. Lava cannot replace obsidian or portal
   blocks, so the frame survives; the landing may not. Native lava is off by default.
-- If another Overworld portal at or above Y 0 is closer to the return point than the generated
-  one, the existing return rule picks the closer one, finds it above 0 and carves a new
-  below-zero portal instead. Keep other portals away during the round-trip check.
+- The return reaches the generated portal only when no other registered portal is closer to the
+  scaled target at Y -3 in 3D. A closer portal below 0 wins, which is normal linking. A closer
+  portal at or above Y 0 makes the trip carve a new portal at the target. Step 4 records both
+  cases; the rule itself is unchanged.
+- `returnpick` reads registered portal points of interest and only loaded chunks. The trip
+  first refreshes points of interest in the search area, so in rare cases (a portal whose
+  points of interest were never registered) the real landing can differ. The recorded landing
+  is what counts.
 - The exclusion zone keeps the frames away from overlay fortresses only; overlap with a bastion
   remnant or a ruined portal is possible but rare.
 - Sites need at least about 16 rows between the band's first carved row and the seam (8 for the
