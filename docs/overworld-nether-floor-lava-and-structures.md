@@ -40,8 +40,8 @@ sea's rim, the rim wins and covers it.
 
 ## Structures
 
-The mod has four Nether structure adapters, all for its own `nether_floor_overworld` world
-type, not for the overlay:
+The mod has four Nether structure adapters for its own `nether_floor_overworld` world type, and
+one overlay-only fortress (see `overworld-nether-floor-overlay-fortress.md`):
 
 | Structure | Adapter | Under the overlay |
 | --- | --- | --- |
@@ -49,8 +49,9 @@ type, not for the overlay:
 | Bastion remnant | `netherdepths:nether_floor_bastion_remnant` | Not generated |
 | Nether fossil | `netherdepths:nether_floor_nether_fossil` | Not generated |
 | Ruined portal (Nether) | `netherdepths:nether_floor_ruined_portal_nether` | Not generated |
+| Overlay nether fortress | `netherdepths:nether_floor_overlay_fortress` | Generated in the band (on by default, `netherFloorOverlayFortress`) |
 
-Two things keep them out of an overlay world, each enough on its own:
+Two things keep the four preset adapters out of an overlay world, each enough on its own:
 
 1. Each adapter returns no start unless the generator's noise settings are
    `netherdepths:nether_floor_overworld` (the real-Nether gate). The overlay keeps the operator's
@@ -59,9 +60,10 @@ Two things keep them out of an overlay world, each enough on its own:
    The overlay keeps the operator's own biome source, which lists no Nether biomes; the Nether
    biomes in the band come from the overlay, not from that source.
 
-Making them work in the overlay would take overlay adapters: a gate on the overlay registry
-instead of the world type, a structure set placement that looks at the band's biomes, and start
-heights in band Y. That is a separate change. Overworld structures (ancient cities in the Deep
+The overlay fortress is the one overlay adapter: it is gated on the overlay registry instead of
+the world type, its structure set is placed by an Overworld biome tag and it checks the band's
+own biome at the start, and every piece is placed in band Y. Bastions, fossils and ruined
+portals still have no overlay adapter. Overworld structures (ancient cities in the Deep
 Dark, for example) are unchanged by the overlay.
 
 `/netherdepths features` reports lava blocks per biome, sea and rim counts, and placed or

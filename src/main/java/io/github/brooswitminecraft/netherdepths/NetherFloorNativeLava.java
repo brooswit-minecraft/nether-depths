@@ -62,7 +62,7 @@ public final class NetherFloorNativeLava {
      */
     static void fillSea(
             ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry, NetherFloorBoundaryField field,
-            int firstCarvedY, int[] carveTops, double[] carveTopsExact) {
+            int firstCarvedY, int[] carveTops, double[] carveTopsExact, BitSet fortress) {
         int seaTop = seaTopY(entry);
         int minY = chunk.getMinBuildHeight();
         ChunkPos chunkPos = chunk.getPos();
@@ -76,8 +76,9 @@ public final class NetherFloorNativeLava {
                 int z = chunkPos.getMinBlockZ() + dz;
                 int top = Math.min(seaTop, carveTops[dz * 16 + dx]);
                 for (int y = firstCarvedY; y < top; y++) {
-                    if (!chunk.getBlockState(pos.set(x, y, z)).isAir()) {
-                        continue;
+                    if (NetherFloorFortressWrites.wrote(fortress, minY, x, y, z)
+                            || !chunk.getBlockState(pos.set(x, y, z)).isAir()) {
+                        continue; // fortress air stays dry
                     }
                     if (NetherFloorOverlayTerrain.shouldPreserveOriginal(chunk.getNoiseBiome(
                             QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z)))) {
@@ -138,6 +139,8 @@ public final class NetherFloorNativeLava {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos outside = new BlockPos.MutableBlockPos();
         long rims = 0;
+        BitSet fortress = NetherFloorFortressWrites.of(chunk);
+        int minY = chunk.getMinBuildHeight();
         for (Direction face : new Direction[] {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST}) {
             ChunkAccess neighbour = level.getChunk(
                     chunkPos.x + face.getStepX(), chunkPos.z + face.getStepZ(), ChunkStatus.EMPTY, false);
@@ -151,6 +154,9 @@ public final class NetherFloorNativeLava {
                 int z = chunkPos.getMinBlockZ() + dz;
                 int top = Math.min(seaTop, carve.carveTops()[dz * 16 + dx]);
                 for (int y = carve.firstCarvedY(); y < top; y++) {
+                    if (NetherFloorFortressWrites.wrote(fortress, minY, x, y, z)) {
+                        continue;
+                    }
                     BlockState mine = chunk.getBlockState(pos.set(x, y, z));
                     boolean mineIsLava = mine.is(Blocks.LAVA);
                     if (!mineIsLava && !mine.isAir()) {

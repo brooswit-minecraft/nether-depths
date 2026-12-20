@@ -396,6 +396,8 @@ public final class NetherFloorOverlayTerrain {
                 chunkPos, entry, activeRandomState, biomeSource, firstCarvedY, (int) Math.ceil(entry.bounds().upperY()));
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         BitSet carvedAir = NetherFloorFluidExposure.newCarvedAirSet(chunk.getHeight());
+        // Blocks an overlay fortress already wrote here (the near-seam pass runs after structures).
+        BitSet fortress = NetherFloorFortressWrites.of(chunk);
         int[] carveTops = new int[256];
         double[] carveTopsExact = new double[256];
         for (int dx = 0; dx < 16; dx++) {
@@ -411,12 +413,12 @@ public final class NetherFloorOverlayTerrain {
                 int to = deep ? Math.min(marginSplit, carveTopFloor) : carveTopFloor;
                 carveTops[dz * 16 + dx] = carveTopFloor;
                 carveTopsExact[dz * 16 + dx] = carveTop;
-                overwriteColumnRange(chunk, entry, netherFinalDensity, field, pos, x, z, from, to, carveTop, deep, carvedAir);
+                overwriteColumnRange(chunk, entry, netherFinalDensity, field, pos, x, z, from, to, carveTop, deep, carvedAir, fortress);
             }
         }
         if (!deep && NetherFloorOverlayConfig.nativeLava()) {
             // Optional Nether lava sea, before the surface so floors next to it are measured as in the Nether.
-            NetherFloorNativeLava.fillSea(chunk, entry, field, firstCarvedY, carveTops, carveTopsExact);
+            NetherFloorNativeLava.fillSea(chunk, entry, field, firstCarvedY, carveTops, carveTopsExact, fortress);
         }
         if (!deep && NetherFloorOverlayConfig.nativeSurface()) {
             // The whole carved column is final only after the near-seam pass, so surface it once, here.
@@ -458,9 +460,12 @@ public final class NetherFloorOverlayTerrain {
     private static void overwriteColumnRange(
             ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry, DensityFunction netherFinalDensity,
             NetherFloorBoundaryField field, BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive,
-            double carveTop, boolean bypassHeightmaps, BitSet carvedAir) {
+            double carveTop, boolean bypassHeightmaps, BitSet carvedAir, BitSet fortress) {
         int minY = chunk.getMinBuildHeight();
         for (int y = fromYInclusive; y < toYExclusive; y++) {
+            if (NetherFloorFortressWrites.wrote(fortress, minY, x, y, z)) {
+                continue;
+            }
             Holder<Biome> biomeAtBlock = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
             if (shouldPreserveOriginal(biomeAtBlock)) {
                 continue;

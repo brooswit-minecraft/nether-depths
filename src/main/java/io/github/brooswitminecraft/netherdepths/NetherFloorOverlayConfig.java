@@ -56,6 +56,7 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.BooleanValue NATIVE_SURFACE;
     public static final ModConfigSpec.BooleanValue NATIVE_FEATURES;
     public static final ModConfigSpec.BooleanValue NATIVE_LAVA;
+    public static final ModConfigSpec.BooleanValue FORTRESS;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -98,6 +99,12 @@ public final class NetherFloorOverlayConfig {
                         + "would touch an Overworld cave or Deep Dark), floor lava holes, and the Nether biomes' lava "
                         + "springs and basalt delta lava pools. Springs flow. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayNativeLava", false);
+        FORTRESS = builder
+                .comment("On by default. When true, the overlay band can hold Nether fortresses: vanilla fortress pieces "
+                        + "with their nether wart gardens, loot chests, blaze spawner and fortress mobs, placed only "
+                        + "where every piece fits the carved band and stays clear of Deep Dark. Never in the real "
+                        + "Nether. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayFortress", true);
         SPEC = builder.build();
     }
 
@@ -191,6 +198,15 @@ public final class NetherFloorOverlayConfig {
             return NATIVE_LAVA.get();
         } catch (IllegalStateException notLoaded) {
             return false;
+        }
+    }
+
+    /** {@link #FORTRESS}, or its default (on) when the config is not loaded yet. */
+    public static boolean fortress() {
+        try {
+            return FORTRESS.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
         }
     }
 }
