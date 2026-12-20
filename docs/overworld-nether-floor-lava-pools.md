@@ -18,8 +18,8 @@ gets each biome's share.
 
 | Biome | Pool attempts | Largest pool radius | Dip filled up to | Two-deep middle | Magma rim | Wall springs | Ceiling falls |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Basalt deltas | 20 | 4 | 3 blocks | 60% | 70% of rim blocks | 8 | 6 |
-| Nether wastes | 4 | 3 | 2 blocks | 40% | none | 3 | 2 |
+| Basalt deltas | 32 | 4 | 3 blocks | 60% | 70% of rim blocks | 12 | 8 |
+| Nether wastes | 3 | 3 | 2 blocks | 40% | none | 3 | 1 |
 | Soul sand valley | 1 | 2 | 2 blocks | 25% | none | 2 | 1 |
 | Crimson forest | 1 | 2 | 2 blocks | 25% | none | 2 | 1 |
 | Warped forest | 1 | 2 | 2 blocks | 25% | none | 2 | 1 |

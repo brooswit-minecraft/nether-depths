@@ -68,16 +68,16 @@ public final class NetherFloorLavaPools {
                         int ceilingFalls) {
     }
 
-    private static final Rates BASALT_DELTAS = new Rates(20, 4, 3, 60, 70, 8, 6);
-    private static final Rates NETHER_WASTES = new Rates(4, 3, 2, 40, 0, 3, 2);
+    private static final Rates BASALT_DELTAS = new Rates(32, 4, 3, 60, 70, 12, 8);
+    private static final Rates NETHER_WASTES = new Rates(3, 3, 2, 40, 0, 3, 1);
     private static final Rates SOUL_SAND_VALLEY = new Rates(1, 2, 2, 25, 0, 2, 1);
     private static final Rates CRIMSON_FOREST = new Rates(1, 2, 2, 25, 0, 2, 1);
     private static final Rates WARPED_FOREST = new Rates(1, 2, 2, 25, 0, 2, 1);
 
     /** Most attempts of each kind any biome makes; attempt {@code i} counts only where {@code i < rate}. */
-    public static final int MAX_POOLS = 20;
-    public static final int MAX_SPRINGS = 8;
-    public static final int MAX_FALLS = 6;
+    public static final int MAX_POOLS = 32;
+    public static final int MAX_SPRINGS = 12;
+    public static final int MAX_FALLS = 8;
 
     private NetherFloorLavaPools() {
     }
