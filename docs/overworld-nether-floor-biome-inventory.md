@@ -38,7 +38,7 @@ depend on a missing dimension rule, the Nether's monster light rule, noted where
 | Thing | Vanilla | Overlay | Status | Where |
 | --- | --- | --- | --- | --- |
 | Terrain shape | one `final_density` for all five biomes | a shape per biome; basalt deltas keep the band's earlier shape | Present | `NetherFloorTerrainProfiles`, `overworld-nether-floor-biome-terrain.md` |
-| Surface blocks | per-biome Nether surface rule | copy of the vanilla rule, per biome | Present | `NetherFloorNetherSurface`, `overworld-nether-floor-native-surface.md` |
+| Surface blocks | per-biome Nether surface rule | copy of the vanilla rule, per biome; forest nylium at any height while there is no lava sea (vanilla only above its lava sea) | Present | `NetherFloorNetherSurface`, `overworld-nether-floor-native-surface.md` |
 | Floor lava holes | surface rule below Nether Y 32 | with native lava on | Opt-in | `overworld-nether-floor-lava-and-structures.md` |
 | Lava sea below Nether Y 32 | noise settings fluid level | with native lava on | Opt-in | same |
 | Bedrock roof | Nether roof | none: the band ends at the seam into the Overworld | By design | `overworld-nether-floor-terrain.md` |
