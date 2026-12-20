@@ -190,6 +190,7 @@ class NetherFloorTerrainProfilesTest {
         double[][] top = new double[n][n];
         double[][] bias = new double[n][n];
         double[][] rough = new double[n][n];
+        double[][] roof = new double[n][n];
         Noise2D noRoll = (x, z) -> 0.0;
         Noise2D noPillar = (x, z) -> 0.0;
         for (int cx = 0; cx < 24; cx++) {
@@ -205,6 +206,7 @@ class NetherFloorTerrainProfilesTest {
                         top[ix][iz] = NetherFloorTerrainProfiles.sampleHeight(64.0, c.stretch());
                         bias[ix][iz] = c.bias();
                         rough[ix][iz] = c.rough();
+                        roof[ix][iz] = c.roof();
                     }
                 }
             }
@@ -212,6 +214,7 @@ class NetherFloorTerrainProfilesTest {
         double maxTop = 0;
         double maxBias = 0;
         double maxRough = 0;
+        double maxRoof = 0;
         for (int ix = 0; ix < n; ix++) {
             for (int iz = 0; iz < n; iz++) {
                 for (int[] d : new int[][] {{1, 0}, {0, 1}}) {
@@ -223,12 +226,46 @@ class NetherFloorTerrainProfilesTest {
                     maxTop = Math.max(maxTop, Math.abs(top[jx][jz] - top[ix][iz]));
                     maxBias = Math.max(maxBias, Math.abs(bias[jx][jz] - bias[ix][iz]));
                     maxRough = Math.max(maxRough, Math.abs(rough[jx][jz] - rough[ix][iz]));
+                    maxRoof = Math.max(maxRoof, Math.abs(roof[jx][jz] - roof[ix][iz]));
                 }
             }
         }
         assertTrue(maxTop <= 1.5, "band-top sample height jumps " + maxTop + " between neighbouring columns");
         assertTrue(maxBias <= 0.005, "bias jumps " + maxBias + " between neighbouring columns");
         assertTrue(maxRough <= 0.01, "roughness jumps " + maxRough + " between neighbouring columns");
+        assertTrue(maxRoof <= 0.04, "roof jumps " + maxRoof + " between neighbouring columns");
+    }
+
+    /** A floor ramp like the band's reference: solid up to about 7 blocks, more and more open above. */
+    private static final NetherSampler RAMP = (x, netherY, z) -> 0.39 + 0.015 * (7 - netherY);
+
+    private static int ceiling(Profile profile, Noise2D roll) {
+        Field field = NetherFloorTerrainProfiles.forChunk(0, 0, (qx, qz) -> profile.ordinal());
+        Column c = Column.of(field.paramsAt(8, 8, new double[P]), roll, PILLAR, 8, 8);
+        boolean open = false;
+        for (int t = 5; t < 64; t++) {
+            boolean solid = c.density(RAMP, ROUGH, 8, (int) LOWER_Y + t, 8, LOWER_Y) > 0.390625;
+            if (open && solid) {
+                return t;
+            }
+            open |= !solid;
+        }
+        return 64;
+    }
+
+    @Test
+    void warpedForestGetsADomedCeilingAndTheOthersStayOpen() {
+        Noise2D flat = (x, z) -> 0.0;
+        int warped = ceiling(Profile.WARPED_FOREST, flat);
+        assertTrue(warped >= 26 && warped <= 36, "warped ceiling at " + warped);
+        assertTrue(ceiling(Profile.WARPED_FOREST, (x, z) -> 1.0) > warped, "the roll noise raises the dome");
+        assertTrue(ceiling(Profile.WARPED_FOREST, (x, z) -> -1.0) < warped, "and lowers it");
+        for (Profile open : new Profile[] {Profile.BASALT_DELTAS, Profile.SOUL_SAND_VALLEY, Profile.CRIMSON_FOREST}) {
+            assertEquals(64, ceiling(open, flat), open + " stays open to the band top");
+        }
+        assertEquals(0.0, NetherFloorTerrainProfiles.roofTerm(0.7, 24.0, 20.0), 0.0);
+        assertEquals(0.7, NetherFloorTerrainProfiles.roofTerm(0.7, 24.0, 40.0), 1e-12);
+        assertEquals(0.0, NetherFloorTerrainProfiles.roofTerm(0.0, 24.0, 40.0), 0.0);
     }
 
     @Test

@@ -12,7 +12,7 @@ import java.util.function.IntBinaryOperator;
  * the five Nether biomes has a {@link Profile} that adds to the density and stretches where it is sampled:
  *
  * <ul>
- *   <li>{@code floorBias}: added everywhere. Near the floor ramp this moves the floor: about +2.3 blocks per
+ *   <li>{@code floorBias}: added everywhere. Near the floor ramp this moves the floor: roughly +3 blocks per
  *       +0.05, down to the preserved bottom rows for negative values.</li>
  *   <li>{@code roll}: amplitude of a slow seeded 2D noise (wavelength about 64 blocks) added like
  *       {@code floorBias}, which makes rolling floors.</li>
@@ -22,6 +22,9 @@ import java.util.function.IntBinaryOperator;
  *   <li>{@code pillar}: added where a seeded pillar noise is high, which makes floor-to-ceiling columns.</li>
  *   <li>{@code rough}: amplitude of a seeded 3D noise (wavelength about 16 blocks) added to the density, which
  *       makes rugged floors with pockets, ledges and overhangs and a few blobs above them.</li>
+ *   <li>{@code roof}: added above a domed ceiling line (from {@link #ROOF_START} blocks up, give or take
+ *       {@link #ROOF_WOBBLE} with the roll noise, ramping in over {@link #ROOF_SPAN} blocks), which closes the
+ *       space above the floor into a lower cavern ceiling. Only reaches bands whose seam is above that line.</li>
  * </ul>
  *
  * <p><b>Basalt Deltas is the reference.</b> Its profile is all zeros, and {@link #build} keeps every block in a
@@ -44,13 +47,20 @@ public final class NetherFloorTerrainProfiles {
     public static final int BLUR_CELLS = 3;
     /** Basalt Deltas is dilated by this many cells before blurring, which keeps the blend off its cells. */
     public static final int DILATE_CELLS = BLUR_CELLS + 1;
+    /** Band-relative height where the roof term starts, before the roll noise moves it. */
+    public static final double ROOF_START = 24.0;
+    /** Blocks over which the roof term ramps from nothing to its full amount. */
+    public static final double ROOF_SPAN = 12.0;
+    /** How far the roll noise raises or lowers the roof line, in blocks. */
+    public static final double ROOF_WOBBLE = 6.0;
     /** Number of blended parameters. */
-    static final int PARAM_COUNT = 5;
+    static final int PARAM_COUNT = 6;
     static final int FLOOR_BIAS = 0;
     static final int ROLL = 1;
     static final int STRETCH = 2;
     static final int PILLAR = 3;
     static final int ROUGH = 4;
+    static final int ROOF = 5;
 
     private NetherFloorTerrainProfiles() {
     }
@@ -62,28 +72,30 @@ public final class NetherFloorTerrainProfiles {
      */
     public enum Profile {
         /** The reference: the overlay's shape before per-biome profiles (flat floor, open above). */
-        BASALT_DELTAS(0.0, 0.0, 0.0, 0.0, 0.0),
-        /** Rugged and varied: uneven floors with pockets and overhangs, many pillars, layered when deep. */
-        NETHER_WASTES(0.03, 0.06, 0.40, 0.95, 0.22),
-        /** Strongly rolling floors (hills and hollows of several blocks), taller caverns when deep. */
-        CRIMSON_FOREST(0.0, 0.10, -0.20, 0.0, 0.05),
-        /** Lower, gently rolling floors under the tallest, most open forest room. */
-        WARPED_FOREST(-0.02, 0.05, -0.35, 0.0, 0.02),
-        /** The lowest, flattest, widest floors and the most open space. */
-        SOUL_SAND_VALLEY(-0.05, 0.0, -0.45, 0.0, 0.0);
+        BASALT_DELTAS(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        /** Rugged and raised: uneven floors with pockets and overhangs, many pillars, layered when deep. */
+        NETHER_WASTES(0.03, 0.06, 0.40, 0.95, 0.22, 0.0),
+        /** Rolling hills: the floor rises and falls by several blocks over tens of blocks. */
+        CRIMSON_FOREST(0.02, 0.28, 0.0, 0.0, 0.03, 0.0),
+        /** A forest cavern: a level floor under a lower, domed ceiling with room for the fungi. */
+        WARPED_FOREST(0.0, 0.04, 0.0, 0.0, 0.02, 0.7),
+        /** The flattest floor and the most open space: a wide valley. */
+        SOUL_SAND_VALLEY(-0.01, 0.0, -0.45, 0.0, 0.0, 0.0);
 
         final double floorBias;
         final double roll;
         final double stretch;
         final double pillar;
         final double rough;
+        final double roof;
 
-        Profile(double floorBias, double roll, double stretch, double pillar, double rough) {
+        Profile(double floorBias, double roll, double stretch, double pillar, double rough, double roof) {
             this.floorBias = floorBias;
             this.roll = roll;
             this.stretch = stretch;
             this.pillar = pillar;
             this.rough = rough;
+            this.roof = roof;
         }
 
         double param(int index) {
@@ -93,6 +105,7 @@ public final class NetherFloorTerrainProfiles {
                 case STRETCH -> stretch;
                 case PILLAR -> pillar;
                 case ROUGH -> rough;
+                case ROOF -> roof;
                 default -> throw new IllegalArgumentException("param " + index);
             };
         }
@@ -155,29 +168,50 @@ public final class NetherFloorTerrainProfiles {
         return smoothstep((pillarNoise - 0.55) / 0.25);
     }
 
-    /** Profiled density for one block of a non-reference column (see {@link Column}). */
+    /** Band-relative height where a column's roof term starts: {@link #ROOF_START} moved by the roll noise. */
+    public static double roofBase(double rollNoise) {
+        return ROOF_START + ROOF_WOBBLE * clamp(rollNoise, -1.0, 1.0);
+    }
+
+    /** The roof term at band-relative height {@code t}: 0 below {@code roofBase}, {@code roof} from a span above. */
+    public static double roofTerm(double roof, double roofBase, double t) {
+        return roof == 0.0 ? 0.0 : roof * smoothstep((t - roofBase) / ROOF_SPAN);
+    }
+
+    /** Profiled density for one block of a non-reference column without a roof (see {@link Column}). */
     public static double profiledDensity(
             NetherSampler sampler, Noise3D roughNoise, int x, int y, int z, double bandLowerY,
             double stretch, double bias, double rough) {
-        double sample = sampleHeight(y - bandLowerY, stretch);
+        return profiledDensity(sampler, roughNoise, x, y, z, bandLowerY, stretch, bias, rough, 0.0, ROOF_START);
+    }
+
+    /** Profiled density for one block of a non-reference column (see {@link Column}). */
+    public static double profiledDensity(
+            NetherSampler sampler, Noise3D roughNoise, int x, int y, int z, double bandLowerY,
+            double stretch, double bias, double rough, double roof, double roofBase) {
+        double t = y - bandLowerY;
+        double sample = sampleHeight(t, stretch);
         double density = sampler.at(x, (int) Math.round(sample), z) + bias;
         if (rough != 0.0) {
             density += rough * clamp(roughNoise.at(x, y, z), -1.0, 1.0);
+        }
+        if (roof != 0.0) {
+            density += roofTerm(roof, roofBase, t);
         }
         return density;
     }
 
     /** One column's resolved profile. {@link #identity()} columns use {@link #referenceDensity}. */
-    public record Column(boolean identity, double stretch, double bias, double rough) {
+    public record Column(boolean identity, double stretch, double bias, double rough, double roof, double roofBase) {
 
-        static final Column IDENTITY = new Column(true, 0.0, 0.0, 0.0);
+        static final Column IDENTITY = new Column(true, 0.0, 0.0, 0.0, 0.0, ROOF_START);
 
         /** Density at {@code y} in this column. */
         public double density(NetherSampler sampler, Noise3D roughNoise, int x, int y, int z, double bandLowerY) {
             if (identity) {
                 return referenceDensity(sampler, x, y, z, bandLowerY);
             }
-            return profiledDensity(sampler, roughNoise, x, y, z, bandLowerY, stretch, bias, rough);
+            return profiledDensity(sampler, roughNoise, x, y, z, bandLowerY, stretch, bias, rough, roof, roofBase);
         }
 
         /**
@@ -188,11 +222,11 @@ public final class NetherFloorTerrainProfiles {
             if (allZero(params)) {
                 return IDENTITY;
             }
-            double rollNoise = params[ROLL] != 0.0 ? roll.at(x, z) : 0.0;
+            double rollNoise = params[ROLL] != 0.0 || params[ROOF] != 0.0 ? roll.at(x, z) : 0.0;
             double pillarNoise = params[PILLAR] != 0.0 ? pillar.at(x, z) : 0.0;
             return new Column(false, params[STRETCH],
                     columnBias(params[FLOOR_BIAS], params[ROLL], rollNoise, params[PILLAR], pillarNoise),
-                    params[ROUGH]);
+                    params[ROUGH], params[ROOF], NetherFloorTerrainProfiles.roofBase(rollNoise));
         }
     }
 
