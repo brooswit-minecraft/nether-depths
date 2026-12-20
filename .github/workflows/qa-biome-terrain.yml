@@ -49,11 +49,11 @@ jobs:
           echo "::notice title=NDQA preset::$(echo "$files" | wc -l) files in the generated deep preset"
           { echo '## Generated deep preset files'; echo '```'; echo "$files" | head -200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           dirs=$(echo "$files" | sed -E 's|/[^/]*$||' | sort | uniq -c | sort -k2)
-          echo "$dirs" | head -6 | while read -r n d; do echo "::notice title=NDQA preset dir::$d ($n files)"; done
+          echo "$dirs" | head -6 | while read -r n d; do echo "preset dir: $d ($n files)"; done
           for f in data/minecraft/dimension_type/overworld.json data/minecraft/worldgen/noise_settings/overworld.json \
                    data/minecraft/worldgen/multi_noise_biome_source_parameter_list/overworld.json; do
             if [ -f "$PACK/$f" ]; then
-              echo "::notice title=NDQA preset file::$f top keys $(jq -c 'keys' "$PACK/$f" | cut -c1-300)"
+              echo "preset file: $f top keys $(jq -c 'keys' "$PACK/$f" | cut -c1-300)"
             fi
           done
           miny=$(jq -r '.min_y' "$PACK/data/minecraft/dimension_type/overworld.json" 2>/dev/null || echo missing)
@@ -126,7 +126,7 @@ jobs:
         if: always()
         run: |
           LOG=run/logs/latest.log; [ -f "$LOG" ] || exit 0
-          grep -E 'NDQA prof' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
+          grep -E 'NDQA (prof|glow)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
 
       - name: Upload logs
         if: always()

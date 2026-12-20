@@ -152,6 +152,7 @@ public final class QaBiomeTerrainGameTest {
             int[][] floor = new int[32][32];
             List<ColumnShape> shapes = new ArrayList<>();
             Map<String, Integer> biomes = new TreeMap<>();
+            int glowstone = 0;
             for (int ccx = 0; ccx < 2; ccx++) {
                 for (int ccz = 0; ccz < 2; ccz++) {
                     LevelChunk chunk = level.getChunk(cx0 + ccx, cz0 + ccz);
@@ -168,6 +169,12 @@ public final class QaBiomeTerrainGameTest {
                             for (int y = firstCarvedY; y < top; y++) {
                                 BlockState state = chunk.getBlockState(new BlockPos(x, y, z));
                                 solid[y - firstCarvedY] = !state.isAir() && state.getFluidState().isEmpty();
+                            }
+                            int seamTop = (int) Math.floor(NetherFloorOverworldPreset.seamHeight(randomState, x, z, entry.bounds()));
+                            for (int y = firstCarvedY; y < seamTop; y++) {
+                                if (chunk.getBlockState(new BlockPos(x, y, z)).is(net.minecraft.world.level.block.Blocks.GLOWSTONE)) {
+                                    glowstone++;
+                                }
                             }
                             ColumnShape s = shape(solid, firstCarvedY - minY);
                             shapes.add(s);
@@ -204,8 +211,8 @@ public final class QaBiomeTerrainGameTest {
                     }
                 }
             }
-            LOGGER.info("NDQA blocks {} chunks {},{}..{},{}: {}; biomes {}", e.profile(), cx0, cz0, cx0 + 1, cz0 + 1,
-                    summary(shapes), biomes);
+            LOGGER.info("NDQA blocks {} chunks {},{}..{},{}: {}; glowstone {}; biomes {}", e.profile(), cx0, cz0, cx0 + 1, cz0 + 1,
+                    summary(shapes), glowstone, biomes);
             LOGGER.info("NDQA border {}: floor step across chunk borders mean {} max {} ({} pairs); inside chunks mean {} max {} ({} pairs)",
                     e.profile(), String.format("%.2f", borderSum / Math.max(1, borderPairs)), borderMax, borderPairs,
                     String.format("%.2f", insideSum / Math.max(1, insidePairs)), insideMax, insidePairs);
@@ -267,6 +274,9 @@ public final class QaBiomeTerrainGameTest {
                     String.format("%.2f", sumOld / Math.max(1, counted)), maxOld);
             LOGGER.info("NDQA prof {} to {} every {} blocks, biome+floor new/old:{}", a.profile(), b.profile(), every, profileLine);
         }
+        Map<String, String> counts = NetherFloorBandFeatures.placementCounts();
+        LOGGER.info("NDQA glow band pass attempts/placed: glowstone_extra {} glowstone {} (ore_magma {} for scale)",
+                counts.get("glowstone_extra"), counts.get("glowstone"), counts.get("ore_magma"));
         if (examples.size() < NetherFloorTerrainProfiles.Profile.values().length) {
             helper.fail("NDQA stop: found " + examples.size() + " of 5 biome examples");
             return;
