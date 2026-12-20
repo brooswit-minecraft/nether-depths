@@ -166,8 +166,16 @@ boxes overlap and the starts they point to:
   next to it already has its complete references. A corridor chunk can be two chunks from the
   chunk decorating, where a world-gen region serves chunks only at their structure-starts
   status, so the references are read at that status;
-- a referenced start more than 7 chunks from the start chunk cannot be read from every spire
-  chunk, so it counts as a conflict by itself.
+- a decorating chunk reads starts up to 8 chunks away, so a referenced start more than 7 chunks
+  from the start chunk (8 less how far the tower's own pieces reach, which is 1) cannot be read
+  from every tower chunk, and it counts as a conflict by itself;
+- the side dungeons reach up to 3 chunks from the start chunk, so a start that is read can still
+  be out of reach of a dungeon on the far side (7 east of the start chunk is 10 from a dungeon
+  chunk 3 west). Such a dungeon is left out whole, spur and doorway included, and the rest of the
+  spire is built: which dungeons stay depends only on where the referenced starts are, which every
+  chunk reads the same, so no chunk builds part of a dungeon. A unit test generates chunk by chunk
+  in both orders with a start on the far side and checks the tower and the other dungeons come
+  out whole and nothing of the left-out dungeon is built.
 
 The structure start still exists, so `/locate` can point at a rejected spire;
 `/netherdepths spire` says so. Outside generation (a placement command), a chunk that is not

@@ -147,7 +147,7 @@ public final class NetherFloorSpireCommand {
                 continue;
             }
             reported++;
-            report(level, entry, start, first.shape(), lines);
+            report(level, entry, start, first.shape(), NetherFloorSpirePiece.coreDecision(level, first.shape()), lines);
         }
         if (notLoaded > 0) {
             lines.add(notLoaded + " referenced spire start chunk(s) not loaded; stand nearer to check them.");
@@ -157,7 +157,9 @@ public final class NetherFloorSpireCommand {
     }
 
     private static void report(ServerLevel level, NetherFloorOverlayRegistry.Entry entry, StructureStart start,
-            NetherFloorSpireShape shape, List<String> lines) {
+            NetherFloorSpireShape saved, NetherFloorSpireConflicts.Decision decision, List<String> lines) {
+        // What generation builds: the saved layout less any side dungeon it leaves out (read from loaded chunks only).
+        NetherFloorSpireShape shape = decision.shape();
         int x = shape.centerX();
         int z = shape.centerZ();
         int firstCarvedY = NetherFloorOverlayFortressStructure.firstCarvedY(level.getMinBuildHeight());
@@ -256,7 +258,7 @@ public final class NetherFloorSpireCommand {
                     + dungeonSealed + ".");
         }
 
-        String conflict = NetherFloorSpirePiece.coreConflict(level, shape);
+        String conflict = decision.conflict();
         int core = 2 * (shape.tower() == null ? NetherFloorSpireConflicts.CORE_HALF_WIDTH : NetherFloorSpireShape.TOWER_CORE_HALF_WIDTH) + 1;
         lines.add("  Core check (other structures' pieces across the centre " + core + "x" + core + " columns"
                 + (shape.tower() == null ? "" : " or the entrance corridor") + ", read from loaded chunks only): "
@@ -264,6 +266,11 @@ public final class NetherFloorSpireCommand {
         if (shape.tower() == null) {
             lines.add("  Saved before the dungeon tower existed: this is the original solid spire.");
         } else {
+            int left = saved.tower().dungeons().size() - shape.tower().dungeons().size();
+            if (left > 0) {
+                lines.add("  Side dungeons left out whole because a chunk of theirs is too far from another structure's start to check it: "
+                        + left + " (the rest are listed below).");
+            }
             layout(shape, lines);
             route(level, shape, lines);
         }

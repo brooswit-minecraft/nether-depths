@@ -671,6 +671,145 @@ class NetherFloorSpireTowerTest {
         assertTrue(trials > 0, "some tower had a dungeon of three rects or more to drown");
     }
 
+    /**
+     * Generation as each chunk sees it: the references the core chunks hold, with a start's pieces readable only
+     * within {@value NetherFloorSpireConflicts#DECORATION_READ_RADIUS} chunks of the chunk decorating, the decision
+     * that chunk makes, and the blocks it writes, chunk by chunk in the given order.
+     */
+    private static Map<Long, Material> generateChunkByChunk(NetherFloorSpireShape shape, List<NetherFloorSpireConflicts.Reference> refs,
+            boolean reverse) {
+        int[] span = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        for (int[] b : shape.pieceBoxes()) {
+            span[0] = Math.min(span[0], Math.floorDiv(b[0], 16));
+            span[1] = Math.min(span[1], Math.floorDiv(b[2], 16));
+            span[2] = Math.max(span[2], Math.floorDiv(b[3], 16));
+            span[3] = Math.max(span[3], Math.floorDiv(b[5], 16));
+        }
+        List<int[]> chunks = new ArrayList<>();
+        for (int x = span[0]; x <= span[2]; x++) {
+            for (int z = span[1]; z <= span[3]; z++) {
+                chunks.add(new int[] {x, z});
+            }
+        }
+        if (reverse) {
+            Collections.reverse(chunks);
+        }
+        List<int[]> otherBoxes = new ArrayList<>();
+        for (NetherFloorSpireConflicts.Reference r : refs) {
+            otherBoxes.addAll(r.pieceBoxes());
+        }
+        Map<Long, Material> written = new HashMap<>();
+        for (int[] chunk : chunks) {
+            List<NetherFloorSpireConflicts.Reference> seen = new ArrayList<>();
+            for (NetherFloorSpireConflicts.Reference r : refs) {
+                boolean readable = Math.max(Math.abs(r.startChunkX() - chunk[0]), Math.abs(r.startChunkZ() - chunk[1]))
+                        <= NetherFloorSpireConflicts.DECORATION_READ_RADIUS;
+                seen.add(new NetherFloorSpireConflicts.Reference(r.structure(), r.startChunkX(), r.startChunkZ(),
+                        readable ? r.pieceBoxes() : null));
+            }
+            NetherFloorSpireConflicts.Decision decision = NetherFloorSpireConflicts.decide(shape, seen);
+            NetherFloorSpireShape built = decision.shape();
+            List<int[]> boxes = built.pieceBoxes();
+            for (int piece = 0; piece < boxes.size(); piece++) {
+                int[] b = boxes.get(piece);
+                int x0 = Math.max(b[0], chunk[0] * 16);
+                int x1 = Math.min(b[3], chunk[0] * 16 + 15);
+                int z0 = Math.max(b[2], chunk[1] * 16);
+                int z1 = Math.min(b[5], chunk[1] * 16 + 15);
+                if (x0 > x1 || z0 > z1) {
+                    continue;
+                }
+                NetherFloorSpireConflicts.plan(built, decision.conflict(), boxes, piece, x0, b[1], z0, x1, b[4], z1, otherBoxes,
+                        (x, y, z) -> false, (x, y, z, m) -> assertNull(written.put(key(x, y, z), m), "written twice at " + x + "," + y + "," + z));
+            }
+        }
+        return written;
+    }
+
+    @Test
+    void aStartOnTheFarSideOfTheTowerLeavesOutWholeTheDungeonsThatCannotReadItInEitherChunkOrder() {
+        int trials = 0;
+        for (int i = 0; i < 40 && trials < 4; i++) {
+            NetherFloorSpireShape shape = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR));
+            int limit = NetherFloorSpireConflicts.maxReadStartDistance(shape);
+            assertTrue(limit >= 6 && limit <= NetherFloorSpireConflicts.MAX_READ_START_DISTANCE, "seed " + i + ": " + limit);
+            assertTrue(NetherFloorSpireConflicts.towerChunkReach(shape) + limit <= NetherFloorSpireConflicts.DECORATION_READ_RADIUS);
+            for (NetherFloorSpireShape.Dungeon far : shape.tower().dungeons()) {
+                int[] box = shape.dungeonBox(far);
+                int west = START_CHUNK_X - Math.floorDiv(box[0], 16);
+                int east = Math.floorDiv(box[3], 16) - START_CHUNK_X;
+                int north = START_CHUNK_Z - Math.floorDiv(box[2], 16);
+                int south = Math.floorDiv(box[5], 16) - START_CHUNK_Z;
+                int reach = Math.max(Math.max(west, east), Math.max(north, south));
+                if (reach + limit <= NetherFloorSpireConflicts.DECORATION_READ_RADIUS) {
+                    continue;
+                }
+                // An unrelated start as far out on the opposite side as is still read, its one piece nowhere near the spire.
+                int rx = START_CHUNK_X + (reach == west ? limit : reach == east ? -limit : 0);
+                int rz = START_CHUNK_Z + (reach == west || reach == east ? 0 : reach == north ? limit : -limit);
+                List<int[]> farPiece = List.<int[]>of(new int[] {rx * 16 + 2, -40, rz * 16 + 2, rx * 16 + 12, -30, rz * 16 + 12});
+                List<NetherFloorSpireConflicts.Reference> refs = List.of(new NetherFloorSpireConflicts.Reference("minecraft:mineshaft", rx, rz, farPiece));
+                NetherFloorSpireShape expected = NetherFloorSpireConflicts.readableDungeons(shape, refs);
+                assertFalse(expected.tower().dungeons().contains(far), "seed " + i + ": the dungeon that cannot read the start is left out");
+                assertEquals(expected.tower().dungeons().size(), (int) shape.tower().dungeons().stream().filter(d -> {
+                    int[] b = shape.dungeonBox(d);
+                    return NetherFloorSpireConflicts.chunkDistance(rx, rz, b) <= NetherFloorSpireConflicts.DECORATION_READ_RADIUS;
+                }).count(), "seed " + i + ": every dungeon that can read it is kept");
+                trials++;
+
+                Map<Long, Material> forward = generateChunkByChunk(shape, refs, false);
+                Map<Long, Material> backward = generateChunkByChunk(shape, refs, true);
+                assertEquals(forward, backward, "seed " + i + ": the same blocks whichever chunk goes first");
+                // Exactly the spire without that dungeon: the whole tower, every other dungeon whole, no part of the one left out.
+                Map<Long, Material> whole = new HashMap<>();
+                List<int[]> boxes = expected.pieceBoxes();
+                for (int piece = 0; piece < boxes.size(); piece++) {
+                    int[] b = boxes.get(piece);
+                    NetherFloorSpireConflicts.plan(expected, null, boxes, piece, b[0], b[1], b[2], b[3], b[4], b[5], farPiece,
+                            (x, y, z) -> false, (x, y, z, m) -> whole.put(key(x, y, z), m));
+                }
+                assertEquals(whole, forward, "seed " + i + ": the tower and the kept dungeons are whole");
+                for (int x = box[0]; x <= box[3]; x++) {
+                    for (int z = box[2]; z <= box[5]; z++) {
+                        for (int y = box[1]; y <= box[4]; y++) {
+                            if (shape.dungeonOutside(x, y, z) && !expected.inDungeon(x, y, z)) {
+                                assertFalse(forward.containsKey(key(x, y, z)), "seed " + i + ": part of the left-out dungeon built at "
+                                        + x + "," + y + "," + z);
+                            }
+                        }
+                    }
+                }
+                NetherFloorSpireRoute.Report report = NetherFloorSpireRoute.check(expected, NetherFloorSpireRoute.ofShape(expected),
+                        NetherFloorSpireRoute.protectedRegion(expected));
+                assertTrue(report.ok(), "seed " + i + ": the stairs still work both ways");
+                assertEquals(0, report.roomsUnreachable(), "seed " + i + ": every kept room is reachable");
+
+                // The same start on the dungeon's own side is in reach of every chunk: nothing is left out.
+                int nx = 2 * START_CHUNK_X - rx;
+                int nz = 2 * START_CHUNK_Z - rz;
+                List<NetherFloorSpireConflicts.Reference> near = List.of(new NetherFloorSpireConflicts.Reference("minecraft:mineshaft",
+                        START_CHUNK_X + Integer.signum(nx - START_CHUNK_X) * 2, START_CHUNK_Z + Integer.signum(nz - START_CHUNK_Z) * 2,
+                        List.<int[]>of(new int[] {CX + 200, -40, CZ + 200, CX + 210, -30, CZ + 210})));
+                assertEquals(shape.tower(), NetherFloorSpireConflicts.readableDungeons(shape, near).tower(), "seed " + i);
+                assertEquals(generateChunkByChunk(shape, near, false).size(), generateChunkByChunk(shape, near, true).size());
+
+                // A start whose piece really crosses the stair core still rejects the whole spire from every chunk.
+                int[] core = NetherFloorSpireConflicts.coreBox(shape);
+                List<NetherFloorSpireConflicts.Reference> across = List.of(refs.get(0), new NetherFloorSpireConflicts.Reference(
+                        "minecraft:trial_chambers", START_CHUNK_X, START_CHUNK_Z, List.<int[]>of(new int[] {core[0] - 3, -60, core[2] - 3,
+                                core[3] + 3, -50, core[5] + 3})));
+                assertTrue(generateChunkByChunk(shape, across, false).isEmpty(), "seed " + i + ": a real crossing still rejects it");
+                assertTrue(generateChunkByChunk(shape, across, true).isEmpty(), "seed " + i);
+                // And a start further out than every tower chunk can read rejects it too, from every chunk.
+                List<NetherFloorSpireConflicts.Reference> tooFar = List.of(new NetherFloorSpireConflicts.Reference("minecraft:mineshaft",
+                        START_CHUNK_X + limit + 1, START_CHUNK_Z, farPiece));
+                assertTrue(generateChunkByChunk(shape, tooFar, false).isEmpty(), "seed " + i);
+                break;
+            }
+        }
+        assertTrue(trials > 0, "some tower had a dungeon reaching far enough to test");
+    }
+
     @Test
     void anotherStructureAcrossTheEntranceRejectsTheTowerButOneAcrossADungeonOrTheFlankDoesNot() {
         NetherFloorSpireShape shape = plannedTower(seed(1), new FlatTerrain(SURFACE, BAND_FLOOR));

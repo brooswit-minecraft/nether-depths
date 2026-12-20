@@ -28,10 +28,17 @@ import java.util.Set;
  *       complete. A chunk next to the start chunk can be two chunks from the one decorating, where a world-gen
  *       region only serves chunks at their structure-starts status, so the piece reads them at that status
  *       (the references are there all the same) and checks the chunk got past its references step.</li>
- *   <li>A reference's start is read only when its start chunk is within {@link #MAX_READ_START_DISTANCE}
- *       chunks of the spire's start chunk, so within eight of any spire chunk, which is how far decoration
- *       can read starts. A reference further away cannot be read from every spire chunk, so it counts as a
- *       conflict on its own.</li>
+ *   <li>A reference's start is read only when its start chunk is within {@link #maxReadStartDistance} chunks
+ *       of the spire's start chunk: {@value #DECORATION_READ_RADIUS}, how far a decorating chunk can read
+ *       starts, less how far the tower's own pieces (shell segments and corridors) reach from the start chunk,
+ *       and never more than {@value #MAX_READ_START_DISTANCE}. So every tower chunk can read every start that
+ *       is read. A reference further away cannot be read from every tower chunk, so it counts as a conflict on
+ *       its own.</li>
+ *   <li>The side dungeons reach further than the tower. A dungeon is kept only when every chunk it covers is
+ *       within {@value #DECORATION_READ_RADIUS} chunks of every start that is read; otherwise it is left out
+ *       whole ({@link #readableDungeons}), spur, doorway and all, so no chunk builds part of it. That needs only
+ *       where the references start, which every spire chunk reads the same, so the result does not depend on
+ *       chunk order, and the dungeon stays optional: it never rejects the tower.</li>
  * </ul>
  */
 public final class NetherFloorSpireConflicts {
@@ -40,6 +47,8 @@ public final class NetherFloorSpireConflicts {
     public static final int CORE_HALF_WIDTH = 1;
     /** Furthest start chunk (chessboard distance from the spire's start chunk) that is read. */
     public static final int MAX_READ_START_DISTANCE = 7;
+    /** How far (chessboard distance, in chunks) a chunk being decorated can read another structure's start. */
+    public static final int DECORATION_READ_RADIUS = 8;
 
     private NetherFloorSpireConflicts() {
     }
@@ -77,6 +86,86 @@ public final class NetherFloorSpireConflicts {
     }
 
     /**
+     * The furthest chunk (chessboard distance from the start chunk) any of the tower's own pieces covers: its
+     * shell segments and entrance corridors, not its side dungeons.
+     */
+    public static int towerChunkReach(NetherFloorSpireShape shape) {
+        int startChunkX = Math.floorDiv(shape.centerX(), 16);
+        int startChunkZ = Math.floorDiv(shape.centerZ(), 16);
+        int reach = 0;
+        List<int[]> boxes = new ArrayList<>(shape.segments());
+        boxes.addAll(shape.corridorBoxes());
+        for (int[] box : boxes) {
+            reach = Math.max(reach, chunkDistance(startChunkX, startChunkZ, box));
+        }
+        return reach;
+    }
+
+    /** The furthest start chunk (chessboard distance from the spire's start chunk) that is read for this spire. */
+    public static int maxReadStartDistance(NetherFloorSpireShape shape) {
+        return Math.min(MAX_READ_START_DISTANCE, DECORATION_READ_RADIUS - towerChunkReach(shape));
+    }
+
+    /** The furthest chessboard distance from chunk {@code (cx, cz)} to any chunk the block box covers. */
+    static int chunkDistance(int cx, int cz, int[] box) {
+        int x0 = Math.floorDiv(box[0], 16);
+        int x1 = Math.floorDiv(box[3], 16);
+        int z0 = Math.floorDiv(box[2], 16);
+        int z1 = Math.floorDiv(box[5], 16);
+        return Math.max(Math.max(Math.abs(cx - x0), Math.abs(cx - x1)), Math.max(Math.abs(cz - z0), Math.abs(cz - z1)));
+    }
+
+    /**
+     * The spire with only the side dungeons every chunk of which can read every reference start that is read
+     * (within {@link #maxReadStartDistance} of the start chunk); a dungeon with a chunk further than
+     * {@value #DECORATION_READ_RADIUS} from one of those starts is left out whole. Only the references' start
+     * chunks are used, never their pieces, so every chunk of the spire gets the same answer.
+     */
+    public static NetherFloorSpireShape readableDungeons(NetherFloorSpireShape shape, List<Reference> references) {
+        NetherFloorSpireShape.Tower tower = shape.tower();
+        if (tower == null || tower.dungeons().isEmpty() || references.isEmpty()) {
+            return shape;
+        }
+        int startChunkX = Math.floorDiv(shape.centerX(), 16);
+        int startChunkZ = Math.floorDiv(shape.centerZ(), 16);
+        int limit = maxReadStartDistance(shape);
+        List<NetherFloorSpireShape.Dungeon> kept = new ArrayList<>();
+        for (NetherFloorSpireShape.Dungeon dungeon : tower.dungeons()) {
+            int[] box = shape.dungeonBox(dungeon);
+            boolean readable = true;
+            for (Reference reference : references) {
+                int distance = Math.max(Math.abs(reference.startChunkX() - startChunkX), Math.abs(reference.startChunkZ() - startChunkZ));
+                if (distance <= limit && chunkDistance(reference.startChunkX(), reference.startChunkZ(), box) > DECORATION_READ_RADIUS) {
+                    readable = false;
+                    break;
+                }
+            }
+            if (readable) {
+                kept.add(dungeon);
+            }
+        }
+        if (kept.size() == tower.dungeons().size()) {
+            return shape;
+        }
+        return shape.withTower(new NetherFloorSpireShape.Tower(tower.entranceY(), tower.entranceDir(), tower.entranceEnd(),
+                tower.branches(), kept));
+    }
+
+    /** What one chunk decides about the spire: why it is not built ({@code null} to build it), and what is built. */
+    public record Decision(String conflict, NetherFloorSpireShape shape) {
+    }
+
+    /**
+     * The decision for one chunk from the references it read ({@link Reference#pieceBoxes} {@code null} where a
+     * start was out of its reach): first the dungeons it keeps ({@link #readableDungeons}), then
+     * {@link #conflict} on what is left.
+     */
+    public static Decision decide(NetherFloorSpireShape shape, List<Reference> references) {
+        NetherFloorSpireShape built = readableDungeons(shape, references);
+        return new Decision(conflict(built, references), built);
+    }
+
+    /**
      * Why the spire must not be built, or {@code null} when nothing touches its protected boxes.
      * {@code references} are the references to every structure other than the spire held by the chunks
      * {@link #referenceChunks} names.
@@ -90,9 +179,10 @@ public final class NetherFloorSpireConflicts {
             }
         }
         List<int[]> core = shape.protectedBoxes();
+        int limit = maxReadStartDistance(shape);
         for (Reference reference : references) {
             int distance = Math.max(Math.abs(reference.startChunkX() - startChunkX), Math.abs(reference.startChunkZ() - startChunkZ));
-            if (distance > MAX_READ_START_DISTANCE) {
+            if (distance > limit) {
                 return reference.structure() + " starts " + distance + " chunks away, too far to check from every spire chunk";
             }
             if (reference.pieceBoxes() == null) {

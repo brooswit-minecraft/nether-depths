@@ -10,7 +10,8 @@ bump: minor
   centre). Dungeons carve only solid rock and never place a block into natural air, so where one
   meets a cave, the band or the open Overworld that opening stays a way in; a dungeon ends before an
   aquifer's lava or water instead of running through it, and a pocket the planner misses is sealed
-  with blackstone, never drained into it. Dead ends are fine. Optional side rooms
+  with blackstone, never drained into it. Dead ends are fine. A dungeon too far from a
+  nearby structure's start to check it from every chunk is left out whole, never built in part. Optional side rooms
   branch off the wider storeys and never stand on the route. The silhouette keeps its root in
   the band and its tip at `min(surface + 100, build height - 1)`; the cone above the surface is
   a little fuller so the upper storeys have room, and is solid above the last storey at least 3

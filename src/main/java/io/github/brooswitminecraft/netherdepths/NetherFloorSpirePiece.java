@@ -144,12 +144,14 @@ public final class NetherFloorSpirePiece extends StructurePiece {
         if (x0 > x1 || z0 > z1 || y0 > y1) {
             return;
         }
-        NetherFloorSpireShape spire = shape();
-        String conflict = coreConflict(level, spire);
-        if (conflict != null) {
+        NetherFloorSpireConflicts.Decision decision = coreDecision(level, shape());
+        if (decision.conflict() != null) {
             NetherFloorSpireStructure.countCoreConflict();
             return;
         }
+        // Only the dungeons every spire chunk can check are built (the same ones whichever chunk asks); a piece of a
+        // dungeon left out is no longer among the boxes, so it writes nothing, and the tower keeps no doorway to it.
+        NetherFloorSpireShape spire = decision.shape();
         List<int[]> others = new ArrayList<>();
         for (BoundingBox other : otherStructureBoxes(structureManager, chunkPos, new BoundingBox(x0, y0, z0, x1, y1, z1))) {
             others.add(toArray(other));
@@ -195,13 +197,22 @@ public final class NetherFloorSpirePiece extends StructurePiece {
      * chunk that is not already loaded is never loaded: the spire is then rejected.
      */
     static String coreConflict(LevelReader level, NetherFloorSpireShape spire) {
+        return coreDecision(level, spire).conflict();
+    }
+
+    /**
+     * {@link #coreConflict} and the spire as built: the side dungeons left out where some chunk of theirs could not
+     * read every start that is read ({@link NetherFloorSpireConflicts#readableDungeons}).
+     */
+    static NetherFloorSpireConflicts.Decision coreDecision(LevelReader level, NetherFloorSpireShape spire) {
         int startX = SectionPos.blockToSectionCoord(spire.centerX());
         int startZ = SectionPos.blockToSectionCoord(spire.centerZ());
         List<NetherFloorSpireConflicts.Reference> references = new ArrayList<>();
         Set<String> seen = new HashSet<>();
+        int readLimit = NetherFloorSpireConflicts.maxReadStartDistance(spire);
         for (int[] chunkXZ : NetherFloorSpireConflicts.referenceChunks(spire)) {
             if (!level.hasChunk(chunkXZ[0], chunkXZ[1])) {
-                return "chunk " + chunkXZ[0] + ", " + chunkXZ[1] + " under the spire's core or route is not available";
+                return rejected(spire, "chunk " + chunkXZ[0] + ", " + chunkXZ[1] + " under the spire's core or route is not available");
             }
             // Asked at STRUCTURE_STARTS, the status a world-gen region serves up to eight chunks out, since a
             // corridor chunk can be two chunks from the chunk decorating; the references are complete all the
@@ -209,7 +220,7 @@ public final class NetherFloorSpirePiece extends StructurePiece {
             // start chunk's noise), and the status check below says so outside generation too.
             ChunkAccess chunk = level.getChunk(chunkXZ[0], chunkXZ[1], ChunkStatus.STRUCTURE_STARTS, false);
             if (chunk == null || !chunk.getPersistedStatus().isOrAfter(ChunkStatus.STRUCTURE_REFERENCES)) {
-                return "chunk " + chunkXZ[0] + ", " + chunkXZ[1] + " under the spire's core or route has no structure references yet";
+                return rejected(spire, "chunk " + chunkXZ[0] + ", " + chunkXZ[1] + " under the spire's core or route has no structure references yet");
             }
             for (Map.Entry<Structure, LongSet> entry : chunk.getAllReferences().entrySet()) {
                 Structure structure = entry.getKey();
@@ -224,7 +235,7 @@ public final class NetherFloorSpirePiece extends StructurePiece {
                     }
                     List<int[]> boxes = null;
                     int distance = Math.max(Math.abs(ref.x - startX), Math.abs(ref.z - startZ));
-                    if (distance <= NetherFloorSpireConflicts.MAX_READ_START_DISTANCE && level.hasChunk(ref.x, ref.z)) {
+                    if (distance <= readLimit && level.hasChunk(ref.x, ref.z)) {
                         ChunkAccess refChunk = level.getChunk(ref.x, ref.z, ChunkStatus.STRUCTURE_STARTS, false);
                         if (refChunk != null) {
                             boxes = new ArrayList<>();
@@ -240,7 +251,11 @@ public final class NetherFloorSpirePiece extends StructurePiece {
                 }
             }
         }
-        return NetherFloorSpireConflicts.conflict(spire, references);
+        return NetherFloorSpireConflicts.decide(spire, references);
+    }
+
+    private static NetherFloorSpireConflicts.Decision rejected(NetherFloorSpireShape spire, String why) {
+        return new NetherFloorSpireConflicts.Decision(why, spire);
     }
 
     private static int[] toArray(BoundingBox box) {
