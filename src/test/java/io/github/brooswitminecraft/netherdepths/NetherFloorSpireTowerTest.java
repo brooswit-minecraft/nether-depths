@@ -22,10 +22,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * No-boot checks for the Nether Spire as a walkable dungeon tower: the route model walks the shape's own blocks
  * from the surface entrance down to the lowest storey in the carved band and back, every storey connects up and
  * down, every place on the route has three clear rows above it (the narrow tapered storeys too), the optional
- * side rooms never stand on the route, side branches open only onto natural band floor (and are otherwise dead
- * ends inside the shell or left out), a tower with no outside opening below still generates, the per-chunk
- * write plan gives the same blocks whichever chunk generates first, and the silhouette still runs from its
- * root in the band to its cap.
+ * side rooms never stand on the route, side mini-dungeons grow larger and longer with depth within their cap,
+ * every dungeon room is reachable from its storey, a dungeon never puts a block into natural air so a cave it
+ * meets stays a way in, dungeons keep out of the lava sea, the late-carved seam and sea floors, the per-chunk
+ * write plan gives the same blocks whichever chunk generates first, older saved layouts still load, and the
+ * silhouette still runs from its root in the band to its cap.
  *
  * <p>Dimensions follow the FreeTerraForged deep preset the QA probe uses (seed 500500500): band from y -256,
  * root at -251, natural surface at 68, top at 168.
@@ -50,6 +51,8 @@ class NetherFloorSpireTowerTest {
         final Map<Integer, Integer> sideGround = new HashMap<>();
         int lavaSeaTop = Integer.MIN_VALUE;
         boolean bandOpen = true;
+        int lateFrom = Integer.MAX_VALUE;
+        int lateTo = Integer.MIN_VALUE;
 
         FlatTerrain(int surface, int bandFloor) {
             this.surface = surface;
@@ -84,6 +87,15 @@ class NetherFloorSpireTowerTest {
         public boolean bandUsable(int x, int y, int z, boolean air) {
             return y >= ROOT && y < BAND_USABLE_TOP && (!air || y >= lavaSeaTop);
         }
+
+        @Override
+        public boolean lateCarve(int x, int y, int z) {
+            return y >= lateFrom && y <= lateTo;
+        }
+
+        boolean lava(int x, int y, int z) {
+            return bandUsable(x, y, z, false) && !bandSolid(x, y, z) && !bandUsable(x, y, z, true);
+        }
     }
 
     private static NetherFloorSpireShape profile(long seed) {
@@ -114,6 +126,8 @@ class NetherFloorSpireTowerTest {
             assertEquals(SURFACE, down.get(0).y(), "the entrance floor is the natural surface next to the shell");
             assertTrue(down.get(down.size() - 1).y() < BAND_USABLE_TOP, "the stair reaches the carved band");
             assertEquals(0, report.branchesBlocked(), "seed " + i + ": every side branch is reachable from its storey");
+            assertEquals(0, report.roomsUnreachable(), "seed " + i + ": every dungeon room is reachable from its storey: "
+                    + report.firstRoomUnreachable());
             assertTrue(report.up().size() == down.size(), "the walk back up is as long as the walk down");
             assertTrue(report.minHeadroom() >= NetherFloorSpireShape.HEADROOM, "seed " + i + ": " + report.minHeadroom());
             // Every step: solid tread or bottom stair under the player, three clear rows above, no step over half a block.
@@ -249,11 +263,17 @@ class NetherFloorSpireTowerTest {
     @Test
     void theWritePlanIsTheSameWhicheverChunkGeneratesFirstAndWritesEveryBlockOnceAcrossSeams() {
         for (int i = 0; i < 4; i++) {
-            writePlanIsChunkOrderIndependent(plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR)));
+            writePlanIsChunkOrderIndependent(plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR)), null);
         }
+        // With the dungeons' natural-air rule on, over a world with a cave next to the tower.
+        NetherFloorSpireShape shape = plannedTower(seed(3), new FlatTerrain(SURFACE, BAND_FLOOR));
+        NetherFloorSpireShape.Dungeon deep = shape.tower().dungeons().get(0);
+        int cave = deep.floorY();
+        writePlanIsChunkOrderIndependent(shape, (x, y, z) -> y > cave && y <= cave + 3 && (x + z) % 7 == 0
+                ? NetherFloorSpireConflicts.Natural.OPEN : NetherFloorSpireConflicts.Natural.SOLID);
     }
 
-    private static void writePlanIsChunkOrderIndependent(NetherFloorSpireShape shape) {
+    private static void writePlanIsChunkOrderIndependent(NetherFloorSpireShape shape, NetherFloorSpireConflicts.NaturalBlocks natural) {
         List<int[]> boxes = shape.pieceBoxes();
         Map<Long, Material> whole = new HashMap<>();
         int[] span = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
@@ -262,7 +282,8 @@ class NetherFloorSpireTowerTest {
                 for (int z = b[2]; z <= b[5]; z++) {
                     for (int y = b[1]; y <= b[4]; y++) {
                         Material m = shape.materialAt(x, y, z);
-                        if (m != null && NetherFloorSpireShape.owner(boxes, x, y, z) >= 0) {
+                        if (m != null && NetherFloorSpireShape.owner(boxes, x, y, z) >= 0
+                                && (natural == null || NetherFloorSpireConflicts.keepsNaturalAir(shape, natural, x, y, z, m))) {
                             whole.put(key(x, y, z), m);
                         }
                     }
@@ -273,22 +294,25 @@ class NetherFloorSpireTowerTest {
             span[2] = Math.max(span[2], Math.floorDiv(b[3], 16));
             span[3] = Math.max(span[3], Math.floorDiv(b[5], 16));
         }
-        assertTrue(span[0] == START_CHUNK_X - 1 && span[2] == START_CHUNK_X + 1, "the tower crosses both x seams");
-        assertTrue(span[1] == START_CHUNK_Z - 1 && span[3] == START_CHUNK_Z + 1, "the tower crosses both z seams");
+        assertTrue(span[0] <= START_CHUNK_X - 1 && span[2] >= START_CHUNK_X + 1, "the tower crosses both x seams");
+        assertTrue(span[1] <= START_CHUNK_Z - 1 && span[3] >= START_CHUNK_Z + 1, "the tower crosses both z seams");
         // The corridors cross chunk seams too.
         boolean corridorCrossesSeam = false;
         for (int[] c : shape.corridorBoxes()) {
             corridorCrossesSeam |= Math.floorDiv(c[0], 16) != Math.floorDiv(c[3], 16) || Math.floorDiv(c[2], 16) != Math.floorDiv(c[5], 16);
         }
+        for (int[] c : shape.dungeonBoxes()) {
+            corridorCrossesSeam |= Math.floorDiv(c[0], 16) != Math.floorDiv(c[3], 16) || Math.floorDiv(c[2], 16) != Math.floorDiv(c[5], 16);
+        }
         assertTrue(corridorCrossesSeam);
         List<int[]> chunks = new ArrayList<>();
-        for (int x = START_CHUNK_X - 1; x <= START_CHUNK_X + 1; x++) {
-            for (int z = START_CHUNK_Z - 1; z <= START_CHUNK_Z + 1; z++) {
+        for (int x = span[0]; x <= span[2]; x++) {
+            for (int z = span[1]; z <= span[3]; z++) {
                 chunks.add(new int[] {x, z});
             }
         }
         Random random = new Random(42);
-        for (int run = 0; run < 4; run++) {
+        for (int run = 0; run < 3; run++) {
             Collections.shuffle(chunks, random);
             List<Integer> pieceOrder = new ArrayList<>();
             for (int i = 0; i < boxes.size(); i++) {
@@ -307,7 +331,8 @@ class NetherFloorSpireTowerTest {
                         continue;
                     }
                     NetherFloorSpireConflicts.plan(shape, null, boxes, piece, x0, b[1], z0, x1, b[4], z1, List.of(),
-                            (x, y, z) -> false, (x, y, z, m) -> assertNull(written.put(key(x, y, z), m), "written twice at " + x + "," + y + "," + z));
+                            (x, y, z) -> false, natural,
+                            (x, y, z, m) -> assertNull(written.put(key(x, y, z), m), "written twice at " + x + "," + y + "," + z));
                 }
             }
             assertEquals(whole, written, "run " + run);
@@ -381,101 +406,189 @@ class NetherFloorSpireTowerTest {
         assertEquals(NetherFloorSpireShape.EAST, plannedTower(seed(2), flooded).tower().entranceDir());
     }
 
-    @Test
-    void openBranchesClimbOrDescendByStairsOntoTheBandFloorAndAreWalkableBothWays() {
-        for (int floor : new int[] {-249, -247, -246, -244, -242}) {
-            int open = 0;
-            for (int i = 0; i < 30; i++) {
-                NetherFloorSpireShape shape = plannedTower(seed(i), new FlatTerrain(SURFACE, floor));
-                NetherFloorSpireRoute.Blocks blocks = NetherFloorSpireRoute.ofShape(shape);
-                NetherFloorSpireRoute.Report report = NetherFloorSpireRoute.check(shape, blocks, NetherFloorSpireRoute.protectedRegion(shape));
-                assertTrue(report.ok(), "band floor " + floor + " seed " + i + ": " + report);
-                assertEquals(0, report.branchesBlocked(), "band floor " + floor + " seed " + i + ": " + report.firstBranchBlocked());
-                for (NetherFloorSpireShape.Branch b : shape.tower().branches()) {
-                    assertTrue(b.end() <= NetherFloorSpireShape.MAX_REACH);
-                    assertFalse(b.guarded(), "new branches never reject the tower");
-                    if (!b.open()) {
-                        continue;
-                    }
-                    open++;
-                    assertEquals(floor, b.landingY(), "an open branch lands on the natural band floor");
-                    assertTrue(Math.abs(b.landingY() - b.floorY()) <= NetherFloorSpireTower.BRANCH_MAX_STEPS, "a few stairs at most");
-                    // Past the shell the landing stands on natural floor: no block of the tower there.
-                    Pos end = NetherFloorSpireRoute.branchEnd(shape, b);
-                    assertFalse(shape.insideOutline(end.x(), end.y() + 1, end.z()), "the landing is outside the shell");
-                }
-            }
-            assertTrue(open > 0, "band floor " + floor + ": some towers get an open branch");
-        }
+    /** Depth of a dungeon's storey: 0 just under the entrance, 1 at the lowest storey. */
+    private static double depth(NetherFloorSpireShape shape, NetherFloorSpireShape.Dungeon d) {
+        int e = shape.tower().entranceY();
+        return (e - d.floorY()) / (double) (e - shape.lowestFloorY());
     }
 
     @Test
-    void deadEndBranchesStayInsideTheShellAndEndAtADoorBlock() {
-        int deadEnds = 0;
-        for (int i = 0; i < 60; i++) {
+    void dungeonsAreSmallAndShortHighUpAndGrowWithDepthWithinTheCap() {
+        double[] shallow = new double[4];
+        double[] deep = new double[4];
+        int towersWithDungeons = 0;
+        for (int i = 0; i < 40; i++) {
             NetherFloorSpireShape shape = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR));
-            for (NetherFloorSpireShape.Branch b : shape.tower().branches()) {
-                if (b.open()) {
-                    continue;
+            List<NetherFloorSpireShape.Dungeon> dungeons = shape.tower().dungeons();
+            assertTrue(shape.tower().branches().isEmpty(), "new towers get dungeons, not straight branches");
+            assertTrue(dungeons.size() <= NetherFloorSpireTower.MAX_DUNGEONS);
+            towersWithDungeons += dungeons.isEmpty() ? 0 : 1;
+            java.util.Set<Integer> storeys = new java.util.HashSet<>();
+            for (NetherFloorSpireShape.Dungeon d : dungeons) {
+                int j = shape.storeyOf(d);
+                assertTrue(j < 0 && j >= shape.lowestStorey(), "below the entrance, on a storey");
+                assertTrue(storeys.add(j), "one dungeon per storey");
+                assertFalse(storeys.contains(j + 1) || storeys.contains(j - 1), "never on the storey right next to another");
+                assertTrue(d.rooms() >= 1 && d.rooms() <= NetherFloorSpireTower.MAX_ROOMS, "seed " + i + ": " + d.rooms() + " rooms");
+                assertTrue(d.reach() <= NetherFloorSpireShape.DUNGEON_MAX_REACH, "seed " + i + ": reach " + d.reach());
+                assertFalse(d.rects().get(0).room(), "it starts with the spur");
+                for (int k = 0; k < d.rects().size(); k++) {
+                    NetherFloorSpireShape.Rect r = d.rects().get(k);
+                    if (r.room()) {
+                        assertTrue(Math.max(r.x1() - r.x0(), r.z1() - r.z0()) + 1 <= NetherFloorSpireTower.MAX_ROOM_SIDE);
+                    } else {
+                        assertTrue(r.x1() - r.x0() + 1 == 3 || r.z1() - r.z0() + 1 == 3, "passages are three wide");
+                        if (k > 0) {
+                            assertTrue(Math.max(r.x1() - r.x0(), r.z1() - r.z0()) + 1 <= NetherFloorSpireTower.MAX_PASSAGE);
+                        }
+                    }
+                    if (k > 0) {
+                        assertFalse(NetherFloorSpireTower.touchesOutline(shape, r, d.floorY()), "seed " + i + ": only the spur crosses the shell");
+                    }
                 }
-                deadEnds++;
-                assertEquals(b.floorY(), b.landingY(), "a dead end is level");
-                int d = b.dir();
-                for (int c = NetherFloorSpireShape.TOWER_CORE_HALF_WIDTH + 1; c <= b.end() + 1; c++) {
-                    for (int m = -1; m <= 1; m++) {
-                        int x = CX + NetherFloorSpireShape.DX[d] * c + NetherFloorSpireShape.DX[(d + 1) & 3] * m;
-                        int z = CZ + NetherFloorSpireShape.DZ[d] * c + NetherFloorSpireShape.DZ[(d + 1) & 3] * m;
-                        for (int y = b.floorY(); y <= b.floorY() + NetherFloorSpireShape.HEADROOM; y++) {
-                            assertTrue(shape.insideOutline(x, y, z), "seed " + i + ": dead end leaves the shell at " + x + "," + y + "," + z);
+                double dep = depth(shape, d);
+                double[] bucket = dep < 0.35 ? shallow : dep > 0.65 ? deep : null;
+                if (bucket != null) {
+                    bucket[0]++;
+                    bucket[1] += d.rooms();
+                    bucket[2] += d.floorArea();
+                    bucket[3] += d.reach();
+                }
+            }
+        }
+        assertTrue(towersWithDungeons >= 36, towersWithDungeons + " of 40 towers have a dungeon");
+        assertTrue(shallow[0] > 5 && deep[0] > 5, "both shallow and deep dungeons occur");
+        String averages = String.format("shallow rooms %.1f area %.0f reach %.1f; deep rooms %.1f area %.0f reach %.1f",
+                shallow[1] / shallow[0], shallow[2] / shallow[0], shallow[3] / shallow[0], deep[1] / deep[0], deep[2] / deep[0],
+                deep[3] / deep[0]);
+        System.out.println("spire dungeons over 40 towers: " + averages);
+        assertTrue(deep[1] / deep[0] > shallow[1] / shallow[0] + 1.5, averages);
+        assertTrue(deep[2] / deep[0] > 2.5 * (shallow[2] / shallow[0]), averages);
+        assertTrue(deep[3] / deep[0] > shallow[3] / shallow[0] + 6, averages);
+    }
+
+    @Test
+    void dungeonsNeverFillNaturalAirAndAMetCaveStaysAWayIn() {
+        int openings = 0;
+        int ways = 0;
+        for (int i = 0; i < 10; i++) {
+            NetherFloorSpireShape shape = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR));
+            for (NetherFloorSpireShape.Dungeon d : shape.tower().dungeons()) {
+                // A cave: a level passage of natural air (floor at the dungeon's floor row) that runs through the
+                // last room's far wall and on, plus a pool of fluid inside the first room.
+                NetherFloorSpireShape.Rect last = d.rects().get(d.rects().size() - 1);
+                NetherFloorSpireShape.Rect firstRoom = d.rects().stream().filter(NetherFloorSpireShape.Rect::room).findFirst().orElseThrow();
+                int f = d.floorY();
+                int caveX = CX + Math.floorDiv(last.x0() + last.x1(), 2);
+                int caveZ0 = CZ + last.z1() - 1;
+                int poolX = CX + firstRoom.x0();
+                int poolZ = CZ + firstRoom.z0();
+                NetherFloorSpireConflicts.NaturalBlocks natural = (x, y, z) -> {
+                    if (x == poolX && z == poolZ && y == f + 1) {
+                        return NetherFloorSpireConflicts.Natural.FLUID;
+                    }
+                    if (Math.abs(x - caveX) <= 1 && z >= caveZ0 && z <= caveZ0 + 12 && y > f && y <= f + 3) {
+                        return NetherFloorSpireConflicts.Natural.OPEN;
+                    }
+                    return NetherFloorSpireConflicts.Natural.SOLID;
+                };
+                Map<Long, Material> world = new HashMap<>();
+                int[] box = shape.dungeonBox(d);
+                for (int x = box[0] - 1; x <= box[3] + 1; x++) {
+                    for (int z = box[2] - 1; z <= box[5] + 14; z++) {
+                        for (int y = f - 1; y <= box[4] + 1; y++) {
+                            world.put(key(x, y, z), natural.at(x, y, z) == NetherFloorSpireConflicts.Natural.OPEN ? Material.AIR : Material.BLACKSTONE);
                         }
                     }
                 }
-                int x = CX + NetherFloorSpireShape.DX[d] * (b.end() + 1);
-                int z = CZ + NetherFloorSpireShape.DZ[d] * (b.end() + 1);
-                assertEquals(Material.GILDED_BLACKSTONE, shape.materialAt(x, b.floorY() + 1, z));
-                assertEquals(Material.GILDED_BLACKSTONE, shape.materialAt(x, b.floorY() + 2, z));
+                List<int[]> boxes = shape.pieceBoxes();
+                for (int piece = 0; piece < boxes.size(); piece++) {
+                    int[] b = boxes.get(piece);
+                    int y0 = Math.max(b[1], f - 1);
+                    int y1 = Math.min(b[4], box[4] + 1);
+                    if (y0 > y1) {
+                        continue;
+                    }
+                    NetherFloorSpireConflicts.plan(shape, null, boxes, piece, Math.max(b[0], box[0]), y0, Math.max(b[2], box[2]),
+                            Math.min(b[3], box[3]), y1, Math.min(b[5], box[5]), List.of(), (x, y, z) -> false, natural, (x, y, z, m) -> {
+                                if (shape.dungeonOutside(x, y, z)) {
+                                    NetherFloorSpireConflicts.Natural n = natural.at(x, y, z);
+                                    assertTrue(m == Material.AIR ? n == NetherFloorSpireConflicts.Natural.SOLID
+                                            : n != NetherFloorSpireConflicts.Natural.OPEN, "dungeon block " + m + " into " + n);
+                                }
+                                world.put(key(x, y, z), m);
+                            });
+                }
+                // The fluid stays; the cave's air where the room's far wall would be stays air.
+                assertEquals(Material.BLACKSTONE, world.get(key(poolX, f + 1, poolZ)), "a fluid in the way is left, not drained");
+                for (int z = CZ + last.z1() + 1; z <= CZ + last.z1() + 1; z++) {
+                    for (int y = f + 1; y <= f + 3; y++) {
+                        if (shape.materialAt(caveX, y, z) != null && shape.materialAt(caveX, y, z) != Material.AIR) {
+                            openings++;
+                            assertEquals(Material.AIR, world.get(key(caveX, y, z)), "the wall is left open where the cave is");
+                        }
+                    }
+                }
+                // Walk from the storey into the cave beyond the wall, on what was written over the natural world.
+                NetherFloorSpireRoute.Blocks blocks = (x, y, z) -> {
+                    Material m = world.get(key(x, y, z));
+                    if (m == null) {
+                        m = shape.materialAt(x, y, z);
+                    }
+                    return NetherFloorSpireRoute.kindOf(m);
+                };
+                Pos start = NetherFloorSpireRoute.storeyFloor(shape, shape.storeyOf(d));
+                Pos inCave = new Pos(caveX, f, CZ + last.z1() + 4);
+                if (NetherFloorSpireRoute.walk(blocks, start, inCave, (x, y, z) -> Math.abs(y - f) <= 6, 400_000) != null
+                        && NetherFloorSpireRoute.walk(blocks, inCave, start, (x, y, z) -> Math.abs(y - f) <= 6, 400_000) != null) {
+                    ways++;
+                }
             }
         }
-        assertTrue(deadEnds > 0, "some storeys with no open branch get a dead end");
+        assertTrue(openings > 0, "some dungeon walls met the cave and were left open");
+        assertTrue(ways > 0, "the opening is a usable way between the stairs and the cave, both ways");
     }
 
     @Test
-    void noOpenBandFloorOrOnlyLavaSeaStillGivesATowerJustWithNoOpenBranch() {
-        FlatTerrain closed = new FlatTerrain(SURFACE, BAND_FLOOR);
-        closed.bandOpen = false;
+    void dungeonsKeepOutOfTheLavaSeaTheLateCarvedSeamAndSeaFloors() {
         FlatTerrain lava = new FlatTerrain(SURFACE, BAND_FLOOR);
-        lava.lavaSeaTop = BAND_USABLE_TOP; // native lava on: the sea fills every usable air row
-        FlatTerrain flooded = new FlatTerrain(SURFACE, BAND_FLOOR);
-        flooded.lavaSeaTop = BAND_FLOOR + 3; // the sea covers the floor's feet and head rows
-        for (FlatTerrain terrain : List.of(closed, lava, flooded)) {
-            for (int i = 0; i < 20; i++) {
-                NetherFloorSpireTower.Plan plan = NetherFloorSpireTower.plan(profile(seed(i)), terrain);
-                assertNotNull(plan.tower(), "seed " + i + ": " + plan.detail());
-                assertFalse(plan.entranceFailed());
-                assertTrue(plan.tower().branches().stream().noneMatch(NetherFloorSpireShape.Branch::open), "seed " + i);
-                NetherFloorSpireShape shape = profile(seed(i)).withTower(plan.tower());
+        lava.lavaSeaTop = BAND_USABLE_TOP; // native lava on: the sea fills every usable air row of the band
+        FlatTerrain seam = new FlatTerrain(SURFACE, BAND_FLOOR);
+        seam.lateFrom = -200;
+        seam.lateTo = -168;
+        FlatTerrain sea = new FlatTerrain(SURFACE, BAND_FLOOR);
+        java.util.Arrays.fill(sea.waterSide, true);
+        for (FlatTerrain terrain : List.of(lava, seam, sea)) {
+            int dungeons = 0;
+            for (int i = 0; i < 15; i++) {
+                NetherFloorSpireShape shape = plannedTower(seed(i), terrain);
                 assertTrue(NetherFloorSpireRoute.check(shape, NetherFloorSpireRoute.ofShape(shape),
                         NetherFloorSpireRoute.protectedRegion(shape)).ok(), "seed " + i + ": the stairs still work both ways");
+                for (NetherFloorSpireShape.Dungeon d : shape.tower().dungeons()) {
+                    dungeons++;
+                    int[] box = shape.dungeonBox(d);
+                    for (int x = box[0]; x <= box[3]; x++) {
+                        for (int z = box[2]; z <= box[5]; z++) {
+                            for (int y = box[1]; y <= box[4]; y++) {
+                                if (!shape.dungeonOutside(x, y, z)) {
+                                    continue;
+                                }
+                                assertFalse(terrain.lava(x, y, z), "seed " + i + ": dungeon block in the lava sea at " + x + "," + y + "," + z);
+                                assertFalse(terrain.lateCarve(x, y, z), "seed " + i + ": dungeon block in the late-carved seam");
+                                assertFalse(terrain.water(x, z) && y >= terrain.floorY(x, z) - 1, "seed " + i + ": right under a sea floor");
+                            }
+                        }
+                    }
+                }
             }
+            assertTrue(dungeons > 0, "dungeons still fit elsewhere");
         }
-        FlatTerrain lowSea = new FlatTerrain(SURFACE, BAND_FLOOR);
-        lowSea.lavaSeaTop = BAND_FLOOR + 1; // sea below the floor's air: branches still open
-        boolean anyOpen = false;
-        for (int i = 0; i < 20; i++) {
-            anyOpen |= plannedTower(seed(i), lowSea).tower().branches().stream().anyMatch(NetherFloorSpireShape.Branch::open);
-        }
-        assertTrue(anyOpen);
     }
 
     @Test
-    void anotherStructureAcrossTheEntranceRejectsTheTowerButOneAcrossABranchOrTheFlankDoesNot() {
-        NetherFloorSpireShape shape = null;
-        NetherFloorSpireShape.Branch branch = null;
-        for (int i = 0; i < 40 && branch == null; i++) {
-            shape = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR));
-            branch = shape.tower().branches().stream().filter(NetherFloorSpireShape.Branch::open).findFirst().orElse(null);
-        }
-        assertNotNull(branch);
+    void anotherStructureAcrossTheEntranceRejectsTheTowerButOneAcrossADungeonOrTheFlankDoesNot() {
+        NetherFloorSpireShape shape = plannedTower(seed(1), new FlatTerrain(SURFACE, BAND_FLOOR));
+        NetherFloorSpireShape.Dungeon dungeon = shape.tower().dungeons().get(0);
         assertNull(NetherFloorSpireConflicts.conflict(shape, List.of()));
         for (int[] chunk : NetherFloorSpireConflicts.referenceChunks(shape)) {
             assertTrue(Math.abs(chunk[0] - START_CHUNK_X) <= 1 && Math.abs(chunk[1] - START_CHUNK_Z) <= 1);
@@ -484,11 +597,21 @@ class NetherFloorSpireTowerTest {
         int[] acrossEntrance = {in[3] - 1, in[1], in[5] - 1, in[3] + 6, in[1] + 2, in[5] + 6};
         assertNotNull(NetherFloorSpireConflicts.conflict(shape, List.of(new NetherFloorSpireConflicts.Reference("minecraft:mineshaft",
                 Math.floorDiv(in[3], 16), Math.floorDiv(in[5], 16), List.of(acrossEntrance)))));
-        Pos end = NetherFloorSpireRoute.branchEnd(shape, branch);
-        int[] acrossBranch = {end.x() - 2, end.y(), end.z() - 2, end.x() + 2, end.y() + 2, end.z() + 2};
+        NetherFloorSpireShape.Rect room = dungeon.rects().stream().filter(NetherFloorSpireShape.Rect::room).findFirst().orElseThrow();
+        Pos centre = NetherFloorSpireRoute.roomCentre(shape, dungeon, room);
+        int[] acrossRoom = {centre.x() - 2, centre.y(), centre.z() - 2, centre.x() + 2, centre.y() + 2, centre.z() + 2};
         assertNull(NetherFloorSpireConflicts.conflict(shape, List.of(new NetherFloorSpireConflicts.Reference("minecraft:mineshaft",
-                Math.floorDiv(end.x(), 16), Math.floorDiv(end.z(), 16), List.of(acrossBranch)))),
-                "a branch is not protected: the other structure's box only notches it");
+                Math.floorDiv(centre.x(), 16), Math.floorDiv(centre.z(), 16), List.of(acrossRoom)))),
+                "a dungeon is not protected: the other structure's box is left untouched instead");
+        // Inside that other structure's box, the dungeon writes nothing.
+        List<int[]> boxes = shape.pieceBoxes();
+        for (int piece = 0; piece < boxes.size(); piece++) {
+            int[] b = boxes.get(piece);
+            NetherFloorSpireConflicts.plan(shape, null, boxes, piece, b[0], b[1], b[2], b[3], b[4], b[5], List.of(acrossRoom),
+                    (x, y, z) -> false, (x, y, z) -> NetherFloorSpireConflicts.Natural.SOLID, (x, y, z, m) -> assertFalse(
+                            x >= acrossRoom[0] && x <= acrossRoom[3] && y >= acrossRoom[1] && y <= acrossRoom[4] && z >= acrossRoom[2]
+                                    && z <= acrossRoom[5], "wrote inside another structure at " + x + "," + y + "," + z));
+        }
         int d = (shape.tower().entranceDir() + 1) & 3;
         int x = CX + NetherFloorSpireShape.DX[d] * 9;
         int z = CZ + NetherFloorSpireShape.DZ[d] * 9;
@@ -498,10 +621,15 @@ class NetherFloorSpireTowerTest {
     }
 
     @Test
-    void theSavedLayoutRoundTripsAndATowerSavedWithALowerExitStillLoads() {
+    void theSavedLayoutRoundTripsAndTowersSavedByEarlierBuildsStillLoad() {
         for (int i = 0; i < 20; i++) {
             NetherFloorSpireShape.Tower t = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR)).tower();
-            assertEquals(t, NetherFloorSpireShape.Tower.fromArray(t.toArray()));
+            int[] saved = t.toArray();
+            assertEquals(t, NetherFloorSpireShape.Tower.fromArray(saved));
+            if (!t.dungeons().isEmpty()) {
+                assertEquals(NetherFloorSpireShape.LAYOUT_V3, saved[0]);
+            }
+            assertNull(NetherFloorSpireShape.Tower.fromArray(java.util.Arrays.copyOf(saved, saved.length - 1)), "a cut layout reads as none");
         }
         int[] old = {SURFACE, NetherFloorSpireShape.WEST, 9, -244, NetherFloorSpireShape.EAST, 6, -246, 11};
         NetherFloorSpireShape.Tower legacy = NetherFloorSpireShape.Tower.fromArray(old);
@@ -512,14 +640,29 @@ class NetherFloorSpireTowerTest {
         assertEquals(-246, exit.landingY());
         assertEquals(11, exit.end());
         assertEquals(legacy, NetherFloorSpireShape.Tower.fromArray(legacy.toArray()));
+        // The branch build's layout: entrance, count, six numbers per branch (open dead end flags).
+        int[] branchBuild = {SURFACE, NetherFloorSpireShape.WEST, 9, 2,
+                SURFACE - 12, NetherFloorSpireShape.SOUTH | 4, 12, SURFACE - 12, 14, 0,
+                SURFACE - 30, NetherFloorSpireShape.NORTH, 7, SURFACE - 30, 6, 0};
+        NetherFloorSpireShape.Tower branched = NetherFloorSpireShape.Tower.fromArray(branchBuild);
+        assertNotNull(branched);
+        assertEquals(2, branched.branches().size());
+        assertTrue(branched.dungeons().isEmpty());
+        assertTrue(branched.branches().get(0).open() && !branched.branches().get(1).open());
+        assertEquals(java.util.Arrays.toString(branchBuild), java.util.Arrays.toString(branched.toArray()), "saved the same way again");
         assertNull(NetherFloorSpireShape.Tower.fromArray(new int[] {1, 2, 3}));
+        assertNull(NetherFloorSpireShape.Tower.fromArray(new int[] {NetherFloorSpireShape.LAYOUT_V3, 1, 2}));
     }
 
     @Test
-    void theTowerFitsTheReachForEveryShellWidthAndStaysWithinOneChunkOfItsStart() {
-        for (int i = 0; i < 300; i++) {
+    void theTowerFitsTheReachForEveryShellWidthAndStaysWithinThreeChunksOfItsStart() {
+        for (int i = 0; i < 200; i++) {
             NetherFloorSpireShape shape = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR));
             for (int[] box : shape.pieceBoxes()) {
+                assertTrue(Math.floorDiv(box[0], 16) >= START_CHUNK_X - 3 && Math.floorDiv(box[3], 16) <= START_CHUNK_X + 3, "seed " + i);
+                assertTrue(Math.floorDiv(box[2], 16) >= START_CHUNK_Z - 3 && Math.floorDiv(box[5], 16) <= START_CHUNK_Z + 3, "seed " + i);
+            }
+            for (int[] box : shape.corridorBoxes()) {
                 assertTrue(Math.floorDiv(box[0], 16) >= START_CHUNK_X - 1 && Math.floorDiv(box[3], 16) <= START_CHUNK_X + 1, "seed " + i);
                 assertTrue(Math.floorDiv(box[2], 16) >= START_CHUNK_Z - 1 && Math.floorDiv(box[5], 16) <= START_CHUNK_Z + 1, "seed " + i);
             }

@@ -5,15 +5,17 @@ bump: minor
   leads in; a spiral stair round a central newel climbs through storeys every 6 rows with
   exactly 3 clear rows over every tread, every storey having a way up and a way down, down into
   the carved band. The route is walkable both ways with no jumping, mining or flying. Some
-  storeys below the entrance get a side branch: it opens (with up to 3 stairs) onto natural
-  floor in the band where it meets open cave air, never into the lava sea, and otherwise is a
-  short dead end inside the shell. Optional side rooms
+  storeys below the entrance get a seeded side mini-dungeon of connected rooms and passages,
+  small and short high up and larger and longer with depth (at most 6 rooms, 40 blocks from the
+  centre). Dungeons carve and wall only solid rock and never place a block into natural air or
+  fluid, so where one meets a cave, the band or the open Overworld that opening stays a way in;
+  dead ends are fine. Optional side rooms
   branch off the wider storeys and never stand on the route. The silhouette keeps its root in
   the band and its tip at `min(surface + 100, build height - 1)`; the cone above the surface is
   a little fuller so the upper storeys have room, and is solid above the last storey at least 3
   blocks wide inside. A site with no room for the entrance gets no spire; a tower with no
-  branch that fits is still built. Another structure across the stair core or the entrance
-  corridor rejects the whole spire, so the route is never cut; one across a side branch only
+  dungeon that fits is still built. Another structure across the stair core or the entrance
+  corridor rejects the whole spire, so the route is never cut; one across a side dungeon only
   notches it. Spires already saved keep building as the original solid spire.
 - `/netherdepths spire` reports the tower's layout and walks its route on the world's actual
-  blocks; `/netherdepths spire candidates` lists the entrance and the side branches.
+  blocks; `/netherdepths spire candidates` lists the entrance and the side dungeons.

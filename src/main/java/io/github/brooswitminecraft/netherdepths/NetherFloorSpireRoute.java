@@ -249,15 +249,21 @@ public final class NetherFloorSpireRoute {
         return shape::isProtected;
     }
 
-    /** The core plus every corridor: the entrance and all the side branches. */
+    /** The core plus every corridor and dungeon: the entrance, any side branches and the side dungeons. */
     public static Region corridorRegion(NetherFloorSpireShape shape) {
-        return (x, y, z) -> shape.isProtected(x, y, z) || shape.inCorridor(x, y, z);
+        return (x, y, z) -> shape.isProtected(x, y, z) || shape.inCorridor(x, y, z) || shape.inDungeon(x, y, z);
+    }
+
+    /** The standing place in the middle of a dungeon room: its floor block. */
+    public static Pos roomCentre(NetherFloorSpireShape shape, NetherFloorSpireShape.Dungeon dungeon, NetherFloorSpireShape.Rect room) {
+        return new Pos(shape.centerX() + Math.floorDiv(room.x0() + room.x1(), 2), dungeon.floorY(),
+                shape.centerZ() + Math.floorDiv(room.z0() + room.z1(), 2));
     }
 
     /** What a check of the whole route found. */
     public record Report(List<Pos> down, List<Pos> up, int minHeadroom, int storeysChecked, int storeysWithoutUp,
             int storeysWithoutDown, int firstStoreyFailing, List<Pos> top, int branchesChecked, int branchesBlocked,
-            Pos firstBranchBlocked) {
+            Pos firstBranchBlocked, int dungeonsChecked, int roomsChecked, int roomsUnreachable, Pos firstRoomUnreachable) {
 
         /** Whether the main route is walkable end to end both ways and every storey connects up and down. */
         public boolean ok() {
@@ -272,7 +278,8 @@ public final class NetherFloorSpireRoute {
      * over every place on those walks, and for every storey whether its floor reaches the next floor up and the
      * next floor down within one storey's rows. Then, inside {@code region} plus the branches' boxes, whether
      * each branch's end (an open branch's landing, a dead end's last column) is walkable from its storey's
-     * walkway and back.
+     * walkway and back, and inside {@code region} plus the dungeons' boxes, whether the middle of every dungeon
+     * room is walkable from its storey's walkway and back.
      */
     public static Report check(NetherFloorSpireShape shape, Blocks blocks, Region region) {
         int limit = 2_000_000;
@@ -328,7 +335,30 @@ public final class NetherFloorSpireRoute {
                 }
             }
         }
+        int rooms = 0;
+        int roomsBlocked = 0;
+        Pos firstRoomBlocked = null;
+        Region withDungeons = (x, y, z) -> region.contains(x, y, z) || shape.inDungeon(x, y, z);
+        for (NetherFloorSpireShape.Dungeon dungeon : shape.tower().dungeons()) {
+            Pos start = storeyFloor(shape, shape.storeyOf(dungeon));
+            int floor = start.y();
+            Region near = (x, y, z) -> y >= floor - h && y <= floor + h && withDungeons.contains(x, y, z);
+            for (NetherFloorSpireShape.Rect rect : dungeon.rects()) {
+                if (!rect.room()) {
+                    continue;
+                }
+                rooms++;
+                Pos centre = roomCentre(shape, dungeon, rect);
+                if (walk(blocks, start, centre, near, limit) == null || walk(blocks, centre, start, near, limit) == null) {
+                    roomsBlocked++;
+                    if (firstRoomBlocked == null) {
+                        firstRoomBlocked = centre;
+                    }
+                }
+            }
+        }
         return new Report(down, up, minHeadroom == Integer.MAX_VALUE ? 0 : minHeadroom, checked, noUp, noDown, firstFailing, top,
-                shape.tower().branches().size(), branchesBlocked, firstBlocked);
+                shape.tower().branches().size(), branchesBlocked, firstBlocked, shape.tower().dungeons().size(), rooms, roomsBlocked,
+                firstRoomBlocked);
     }
 }

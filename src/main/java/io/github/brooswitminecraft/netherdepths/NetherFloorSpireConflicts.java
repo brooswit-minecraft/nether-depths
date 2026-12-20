@@ -133,6 +133,22 @@ public final class NetherFloorSpireConflicts {
         plan(shape, conflict, null, -1, x0, y0, z0, x1, y1, z1, otherBoxes, blocked, writer);
     }
 
+    /** What the world holds at a block before the spire writes it. */
+    public enum Natural {
+        /** Air, or something air-like a player walks through (a plant, snow layer...), with no fluid. */
+        OPEN,
+        /** Water, lava or any other fluid. */
+        FLUID,
+        /** Anything else: terrain. */
+        SOLID
+    }
+
+    /** Reads what the world holds at a block. */
+    @FunctionalInterface
+    public interface NaturalBlocks {
+        Natural at(int x, int y, int z);
+    }
+
     /**
      * As {@link #plan(NetherFloorSpireShape, String, int, int, int, int, int, int, List, Blocked, Writer)}, but
      * only the blocks piece {@code owner} of {@code boxes} owns ({@link NetherFloorSpireShape#owner}), so a
@@ -140,6 +156,20 @@ public final class NetherFloorSpireConflicts {
      */
     public static void plan(NetherFloorSpireShape shape, String conflict, List<int[]> boxes, int owner,
             int x0, int y0, int z0, int x1, int y1, int z1, List<int[]> otherBoxes, Blocked blocked, Writer writer) {
+        plan(shape, conflict, boxes, owner, x0, y0, z0, x1, y1, z1, otherBoxes, blocked, null, writer);
+    }
+
+    /**
+     * As above, and where {@code natural} is given, the side dungeons' blocks outside the tower's outline
+     * ({@link NetherFloorSpireShape#dungeonOutside}) only replace solid terrain: their air is carved only where
+     * the world is {@link Natural#SOLID} (a fluid stays, open air needs nothing), and their floor, wall and
+     * ceiling blocks are never placed where the world is {@link Natural#OPEN}, so a cave, the band's open air or
+     * the open surface a dungeon meets stays open as a way in. The world block of a dungeon cell is never one the
+     * spire wrote (dungeon cells are nobody else's), so the answer is the same whatever order chunks run in.
+     */
+    public static void plan(NetherFloorSpireShape shape, String conflict, List<int[]> boxes, int owner,
+            int x0, int y0, int z0, int x1, int y1, int z1, List<int[]> otherBoxes, Blocked blocked, NaturalBlocks natural,
+            Writer writer) {
         if (conflict != null) {
             return;
         }
@@ -153,10 +183,23 @@ public final class NetherFloorSpireConflicts {
                     if (material == null || insideAny(otherBoxes, x, y, z) || blocked.blocked(x, y, z)) {
                         continue;
                     }
+                    if (natural != null && !keepsNaturalAir(shape, natural, x, y, z, material)) {
+                        continue;
+                    }
                     writer.write(x, y, z, material);
                 }
             }
         }
+    }
+
+    /** Whether writing {@code material} here keeps to the dungeon rule (always, for blocks no dungeon draws outside the shell). */
+    public static boolean keepsNaturalAir(NetherFloorSpireShape shape, NaturalBlocks natural, int x, int y, int z,
+            NetherFloorSpireShape.Material material) {
+        if (!shape.dungeonOutside(x, y, z)) {
+            return true;
+        }
+        Natural n = natural.at(x, y, z);
+        return material == NetherFloorSpireShape.Material.AIR ? n == Natural.SOLID : n != Natural.OPEN;
     }
 
     static boolean insideAny(List<int[]> boxes, int x, int y, int z) {
