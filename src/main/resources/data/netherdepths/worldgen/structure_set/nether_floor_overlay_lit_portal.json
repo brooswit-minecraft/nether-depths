@@ -6,8 +6,8 @@
       "other_set": "netherdepths:nether_floor_overlay_fortress"
     },
     "salt": 906452291,
-    "separation": 16,
-    "spacing": 64
+    "separation": 6,
+    "spacing": 24
   },
   "structures": [
     {

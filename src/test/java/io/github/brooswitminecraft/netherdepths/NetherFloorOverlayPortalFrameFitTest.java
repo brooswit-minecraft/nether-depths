@@ -178,7 +178,7 @@ class NetherFloorOverlayPortalFrameFitTest {
     }
 
     @Test
-    void theStructureSetsMatchTheRarityAndTheLitPortalIsAQuarterAsCommon() throws IOException {
+    void theStructureSetsMatchTheRaisedRarityAndTheLitPortalIsLessCommonButNotUltraRare() throws IOException {
         int[] unlit = placement("nether_floor_overlay_portal_frame.json");
         int[] lit = placement("nether_floor_overlay_lit_portal.json");
         assertEquals(NetherFloorOverlayPortalFrameFit.UNLIT_SALT, unlit[0]);
@@ -188,8 +188,11 @@ class NetherFloorOverlayPortalFrameFitTest {
         assertEquals(NetherFloorOverlayPortalFrameFit.LIT_SEPARATION, lit[1]);
         assertEquals(NetherFloorOverlayPortalFrameFit.LIT_SPACING, lit[2]);
         assertTrue(unlit[1] < unlit[2] && lit[1] < lit[2]);
-        assertEquals(4 * NetherFloorOverlayPortalFrameFit.attemptAreaChunks(unlit[2]),
-                NetherFloorOverlayPortalFrameFit.attemptAreaChunks(lit[2]));
+        // Lit attempts are between a third and a half of the unlit frame's: less common, not ultra-rare.
+        double litShare = NetherFloorOverlayPortalFrameFit.attemptsPerSquareKilometre(lit[2])
+                / NetherFloorOverlayPortalFrameFit.attemptsPerSquareKilometre(unlit[2]);
+        assertTrue(litShare >= 1.0 / 3.0 && litShare <= 0.5, "lit share " + litShare);
+        assertEquals(256.0 / 576.0, litShare, 1e-9);
         Set<Integer> salts = new HashSet<>();
         try (Stream<Path> files = Files.list(STRUCTURE_SETS)) {
             for (Path file : (Iterable<Path>) files::iterator) {
@@ -199,6 +202,34 @@ class NetherFloorOverlayPortalFrameFitTest {
                 }
             }
         }
+    }
+
+    @Test
+    void theRatesAreMateriallyHigherThanBefore() {
+        // Attempts per 1000 by 1000 blocks: (62.5 chunks)^2 / spacing^2.
+        double oldUnlit = NetherFloorOverlayPortalFrameFit.attemptsPerSquareKilometre(NetherFloorOverlayPortalFrameFit.OLD_UNLIT_SPACING);
+        double newUnlit = NetherFloorOverlayPortalFrameFit.attemptsPerSquareKilometre(NetherFloorOverlayPortalFrameFit.UNLIT_SPACING);
+        double oldLit = NetherFloorOverlayPortalFrameFit.attemptsPerSquareKilometre(NetherFloorOverlayPortalFrameFit.OLD_LIT_SPACING);
+        double newLit = NetherFloorOverlayPortalFrameFit.attemptsPerSquareKilometre(NetherFloorOverlayPortalFrameFit.LIT_SPACING);
+        assertEquals(3.815, oldUnlit, 0.001);
+        assertEquals(15.259, newUnlit, 0.001);
+        assertEquals(0.954, oldLit, 0.001);
+        assertEquals(6.782, newLit, 0.001);
+        assertEquals(4.0, newUnlit / oldUnlit, 1e-9);
+        assertEquals(64.0 / 9.0, newLit / oldLit, 1e-9);
+        // With the same per-site pass chance, more tries per attempt never lowers the expected count, and one try
+        // is the old rule exactly.
+        for (double pass : new double[] {0.05, 0.2, 0.5}) {
+            double before = NetherFloorOverlayPortalFrameFit.expectedPerSquareKilometre(
+                    NetherFloorOverlayPortalFrameFit.OLD_UNLIT_SPACING, 0.6, pass, NetherFloorOverlayPortalFrameFit.OLD_SITE_TRIES);
+            double after = NetherFloorOverlayPortalFrameFit.expectedPerSquareKilometre(
+                    NetherFloorOverlayPortalFrameFit.UNLIT_SPACING, 0.6, pass, NetherFloorOverlayPortalFrameFit.SITE_TRIES);
+            assertEquals(oldUnlit * 0.6 * pass, before, 1e-9);
+            assertTrue(after >= 4.0 * before, pass + ": " + before + " -> " + after);
+        }
+        assertEquals(1, NetherFloorOverlayPortalFrameFit.OLD_SITE_TRIES);
+        assertTrue(NetherFloorOverlayPortalFrameFit.SITE_TRIES > 1 && NetherFloorOverlayPortalFrameFit.SITE_TRIES <= 8,
+                "a bounded number of tries");
     }
 
     private static int[] placement(String file) throws IOException {

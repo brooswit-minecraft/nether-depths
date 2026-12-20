@@ -1,12 +1,12 @@
 # Overlay portal frames
 
-Two rare, complete Nether portal frames can generate in the Overworld Nether-floor overlay's
+Two kinds of complete Nether portal frame can generate in the Overworld Nether-floor overlay's
 band. They are not ruined portals: the frame is whole, with no ruin, loot or netherrack spread.
 
 | Variant | Id | Config (default on) | Placement |
 | --- | --- | --- | --- |
-| Unlit frame | `netherdepths:nether_floor_overlay_portal_frame` | `netherFloorOverlayPortalFrame` | random spread, spacing 32, separation 8, salt 1624013387 |
-| Lit portal | `netherdepths:nether_floor_overlay_lit_portal` | `netherFloorOverlayLitPortal` | random spread, spacing 64, separation 16, salt 906452291 |
+| Unlit frame | `netherdepths:nether_floor_overlay_portal_frame` | `netherFloorOverlayPortalFrame` | random spread, spacing 16, separation 4, salt 1624013387 |
+| Lit portal | `netherdepths:nether_floor_overlay_lit_portal` | `netherFloorOverlayLitPortal` | random spread, spacing 24, separation 6, salt 906452291 |
 
 Both structure sets keep an exclusion zone of 8 chunks around the overlay fortress's set. The
 real Nether, the `nether_floor_overworld` preset and the other overlay structures are
@@ -15,11 +15,29 @@ unchanged. Turning a switch off only affects chunks generated afterwards.
 ## Rarity
 
 Placement is deterministic for a seed: each variant has its own structure set and fixed salt,
-so the same seed gives the same attempts, and one variant never changes the other's. The unlit
-frame gets one attempt per 32 by 32 chunk region (512 by 512 blocks); the lit portal gets one
-per 64 by 64 chunks (1024 by 1024 blocks), a quarter as many. Not every attempt starts: the
-site has to pass the rules below, so real frames are rarer than the attempts, and a lit portal
-is meant to be a lucky find. The separations keep attempts from bunching at region edges.
+so the same seed gives the same attempts, and one variant never changes the other's. In an
+attempt's chunk up to 4 sites (facing and place in the chunk) are drawn from the structure's own
+random, in a fixed order, and the first that passes the rules below is used. An unlit frame does
+not start in the chunk the lit portal's placement picks for its region, so the two never write
+over each other.
+
+The rates were raised after playtesting found frames too hard to come across:
+
+| | Before | Now |
+| --- | --- | --- |
+| Unlit frame placement | spacing 32, separation 8: one attempt per 512 by 512 blocks | spacing 16, separation 4: one attempt per 256 by 256 blocks |
+| Lit portal placement | spacing 64, separation 16: one attempt per 1024 by 1024 blocks | spacing 24, separation 6: one attempt per 384 by 384 blocks |
+| Sites tried per attempt | 1 | 4 |
+| Unlit attempts per 1000 by 1000 blocks | 3.81 | 15.26 (4 times) |
+| Lit attempts per 1000 by 1000 blocks | 0.95 | 6.78 (about 7.1 times) |
+| Lit attempts per unlit attempt | 0.25 | 0.44 |
+
+So the lit portal stays less common than the unlit frame (a bit under half as many attempts),
+but it is no longer a once-in-a-world find. Both sets still keep an 8-chunk exclusion zone
+around the overlay fortress set's placement chunks, and attempts still fail where the site rules
+do; the expected count per area is attempts, times the share left by the exclusion zone, times
+the chance that one of the tried sites passes. Real encounters on fixed seeds, counted with the
+real site code, are in "Measured encounters" below.
 
 ## What generates
 
