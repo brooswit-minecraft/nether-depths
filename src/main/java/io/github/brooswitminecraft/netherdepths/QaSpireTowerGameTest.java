@@ -217,6 +217,8 @@ public final class QaSpireTowerGameTest {
         String firstOpening = "none";
         String firstWayOut = "none";
         java.util.Map<String, Integer> differing = new java.util.TreeMap<>();
+        int fluidBesideAir = 0;
+        String firstFluid = "none";
         for (NetherFloorSpireShape.Dungeon d : t.dungeons()) {
             int[] b = shape.dungeonBox(d);
             NetherFloorSpireRoute.Pos opening = null;
@@ -233,6 +235,19 @@ public final class QaSpireTowerGameTest {
                         }
                         dungeonCells++;
                         BlockState state = level.getBlockState(check.set(x, y, z));
+                        if (state.isAir() && shape.dungeonPart(x, y, z) == NetherFloorSpireShape.DungeonPart.INTERIOR) {
+                            for (int side = 0; side < 6; side++) {
+                                BlockState next = level.getBlockState(check.set(x + (side == 0 ? 1 : side == 1 ? -1 : 0),
+                                        y + (side == 2 ? 1 : side == 3 ? -1 : 0), z + (side == 4 ? 1 : side == 5 ? -1 : 0)));
+                                if (!next.getFluidState().isEmpty()) {
+                                    fluidBesideAir++;
+                                    if ("none".equals(firstFluid)) {
+                                        firstFluid = x + " " + y + " " + z + " beside " + stateName(next);
+                                    }
+                                }
+                            }
+                            check.set(x, y, z);
+                        }
                         if (state == NetherFloorSpirePiece.stateFor(material)) {
                             dungeonMatching++;
                         } else if (material != NetherFloorSpireShape.Material.AIR && state.isAir()) {
@@ -276,8 +291,10 @@ public final class QaSpireTowerGameTest {
             }
         }
         LOGGER.info("NDQA openings: dungeon blocks outside the tower matching the shape {}/{}, natural openings left as air {} in {} of {} "
-                        + "dungeons (first {}); dungeons with a walk from a room to natural floor outside {}",
-                dungeonMatching, dungeonCells, openings, dungeonsWithOpenings, t.dungeons().size(), firstOpening, dungeonsWalkedOut);
+                        + "dungeons (first {}); dungeons with a walk from a room to natural floor outside {}; fluid faces beside dungeon air {} "
+                        + "(first {})",
+                dungeonMatching, dungeonCells, openings, dungeonsWithOpenings, t.dungeons().size(), firstOpening, dungeonsWalkedOut,
+                fluidBesideAir, firstFluid);
         // Why a room is not reachable on the world's blocks: the first such room's centre and what fills its space.
         String roomWhy = "none";
         NetherFloorSpireRoute.Pos stuck = report.firstRoomUnreachable();
