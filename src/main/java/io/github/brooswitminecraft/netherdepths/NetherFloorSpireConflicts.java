@@ -305,6 +305,18 @@ public final class NetherFloorSpireConflicts {
         };
     }
 
+    /**
+     * Whether decoration leaves a block to the spire as built: every block the spire draws, its air included. No
+     * feature writes there, before the spire or after it (a geode or a lake from the chunk next door, a tree, a
+     * vine), so a side dungeon finds only the terrain and caves the world was carved with, and keeps every block
+     * it placed. With that, what a dungeon builds depends only on the noise and the carvers, whichever chunk
+     * decorates first, and a dungeon it keeps stays connected room to room. Natural cave air is still left open
+     * ({@link #dungeonWrite}); only feature writes into the spire's own blocks are refused.
+     */
+    public static boolean reserves(NetherFloorSpireShape built, int x, int y, int z) {
+        return built.materialAt(x, y, z) != null;
+    }
+
     static boolean insideAny(List<int[]> boxes, int x, int y, int z) {
         for (int[] box : boxes) {
             if (x >= box[0] && x <= box[3] && y >= box[1] && y <= box[4] && z >= box[2] && z <= box[5]) {

@@ -281,6 +281,128 @@ class NetherFloorSpireTowerTest {
                 ? NetherFloorSpireConflicts.Natural.OPEN : NetherFloorSpireConflicts.Natural.SOLID);
     }
 
+    @Test
+    void aFeatureNeverWritesIntoTheSpireSoAKeptDungeonStaysWholeWhicheverChunkDecoratesFirst() {
+        // An amethyst geode right under a dungeon room (as found live): its cavity reaches the room's floor and its
+        // shell the room's air. Each chunk decorates in turn: the geode with its own chunk, then that chunk's part of
+        // the spire, in shuffled chunk orders, so the geode lands before some dungeon blocks and after others.
+        NetherFloorSpireShape shape = plannedTower(seed(3), new FlatTerrain(SURFACE, BAND_FLOOR));
+        NetherFloorSpireShape.Dungeon deep = shape.tower().dungeons().get(0);
+        NetherFloorSpireShape.Rect room = deep.rects().stream().filter(NetherFloorSpireShape.Rect::room).reduce((a, b) -> b).orElseThrow();
+        Pos centre = NetherFloorSpireRoute.roomCentre(shape, deep, room);
+        int gx = centre.x();
+        int gy = centre.y() - 7;
+        int gz = centre.z();
+        Map<Long, Kind> geode = new HashMap<>();
+        for (int x = gx - 10; x <= gx + 10; x++) {
+            for (int z = gz - 10; z <= gz + 10; z++) {
+                for (int y = gy - 10; y <= gy + 10; y++) {
+                    double d = Math.sqrt((double) (x - gx) * (x - gx) + (double) (y - gy) * (y - gy) + (double) (z - gz) * (z - gz));
+                    if (d <= 9.5) {
+                        geode.put(key(x, y, z), d <= 7.5 ? Kind.AIR : Kind.SOLID);
+                    }
+                }
+            }
+        }
+        long geodeChunk = chunkKey(Math.floorDiv(gx, 16), Math.floorDiv(gz, 16));
+        Map<Long, Kind> plain = decorate(shape, Map.of(), geodeChunk, true, new ArrayList<>(spireChunks(shape)));
+        assertEquals(0, roomsUnreachable(shape, plain), "every room is reachable with no geode");
+        Random random = new Random(7);
+        int brokenWithoutReservation = 0;
+        for (int run = 0; run < 3; run++) {
+            List<long[]> order = spireChunks(shape);
+            Collections.shuffle(order, random);
+            Map<Long, Kind> kept = decorate(shape, geode, geodeChunk, true, order);
+            for (Map.Entry<Long, Kind> e : plain.entrySet()) {
+                assertEquals(e.getValue(), kept.get(e.getKey()), "run " + run + ": the spire's blocks are the same with the geode");
+            }
+            assertEquals(0, roomsUnreachable(shape, kept), "run " + run + ": every room is reachable over the geode");
+            brokenWithoutReservation += roomsUnreachable(shape, decorate(shape, geode, geodeChunk, false, order)) > 0 ? 1 : 0;
+        }
+        assertEquals(3, brokenWithoutReservation, "without the reservation the geode cuts the room off in every order");
+    }
+
+    private static long chunkKey(int cx, int cz) {
+        return ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+    }
+
+    /** Every chunk the spire's pieces cover, as {@code {x, z}}. */
+    private static List<long[]> spireChunks(NetherFloorSpireShape shape) {
+        List<long[]> chunks = new ArrayList<>();
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        for (int[] b : shape.pieceBoxes()) {
+            for (int cx = Math.floorDiv(b[0], 16); cx <= Math.floorDiv(b[3], 16); cx++) {
+                for (int cz = Math.floorDiv(b[2], 16); cz <= Math.floorDiv(b[5], 16); cz++) {
+                    if (seen.add(chunkKey(cx, cz))) {
+                        chunks.add(new long[] {cx, cz});
+                    }
+                }
+            }
+        }
+        return chunks;
+    }
+
+    /**
+     * The world's blocks after decorating {@code order}: each chunk places its feature (the geode, from its own chunk,
+     * reaching into its neighbours; refused on the spire's blocks when {@code reserve}), then its part of the spire.
+     * Unwritten blocks are terrain: air above the surface, solid below.
+     */
+    private static Map<Long, Kind> decorate(NetherFloorSpireShape shape, Map<Long, Kind> feature, long featureChunk, boolean reserve,
+            List<long[]> order) {
+        Map<Long, Kind> world = new HashMap<>();
+        List<int[]> boxes = shape.pieceBoxes();
+        NetherFloorSpireConflicts.NaturalBlocks natural = (x, y, z) -> {
+            Kind k = world.get(key(x, y, z));
+            return (k == null ? y > SURFACE : k == Kind.AIR) ? NetherFloorSpireConflicts.Natural.OPEN : NetherFloorSpireConflicts.Natural.SOLID;
+        };
+        for (long[] c : order) {
+            if (chunkKey((int) c[0], (int) c[1]) == featureChunk) {
+                for (Map.Entry<Long, Kind> e : feature.entrySet()) {
+                    long k = e.getKey();
+                    int x = (int) (k >> 42);
+                    int z = (int) (k << 22 >> 42);
+                    int y = (int) (k << 44 >> 44);
+                    if (!reserve || !NetherFloorSpireConflicts.reserves(shape, x, y, z)) {
+                        world.put(k, e.getValue());
+                    }
+                }
+            }
+            for (int i = 0; i < boxes.size(); i++) {
+                int[] b = boxes.get(i);
+                int x0 = Math.max(b[0], (int) c[0] * 16);
+                int x1 = Math.min(b[3], (int) c[0] * 16 + 15);
+                int z0 = Math.max(b[2], (int) c[1] * 16);
+                int z1 = Math.min(b[5], (int) c[1] * 16 + 15);
+                for (int x = x0; x <= x1; x++) {
+                    for (int z = z0; z <= z1; z++) {
+                        for (int y = b[1]; y <= b[4]; y++) {
+                            if (NetherFloorSpireShape.owner(boxes, x, y, z) != i) {
+                                continue;
+                            }
+                            Material m = shape.materialAt(x, y, z);
+                            if (m != null) {
+                                m = NetherFloorSpireConflicts.dungeonWrite(shape, natural, x, y, z, m);
+                            }
+                            if (m != null) {
+                                world.put(key(x, y, z), NetherFloorSpireRoute.kindOf(m));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return world;
+    }
+
+    private static int roomsUnreachable(NetherFloorSpireShape shape, Map<Long, Kind> world) {
+        NetherFloorSpireRoute.Blocks blocks = (x, y, z) -> {
+            Kind k = world.get(key(x, y, z));
+            return k != null ? k : y > SURFACE ? Kind.AIR : Kind.SOLID;
+        };
+        NetherFloorSpireRoute.Report report = NetherFloorSpireRoute.check(shape, blocks, NetherFloorSpireRoute.protectedRegion(shape));
+        return report.roomsUnreachable();
+    }
+
     private static void writePlanIsChunkOrderIndependent(NetherFloorSpireShape shape, NetherFloorSpireConflicts.NaturalBlocks natural) {
         List<int[]> boxes = shape.pieceBoxes();
         Map<Long, Material> whole = new HashMap<>();
