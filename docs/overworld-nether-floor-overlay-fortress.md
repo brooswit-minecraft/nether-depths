@@ -88,9 +88,9 @@ breadth-first walk over blocks:
 - each step goes to a horizontal neighbour, level, one block up (with a clear block over the head
   first) or one block down, so every route can also be walked back;
 - the band's terrain is read from the same noise the carve uses: solid where the pure Nether
-  terrain is solid, clear only where it is open and at or above the band's lava sea level (band
-  Y 32), so a route never crosses a block the lava sea fills when native lava is on, whatever the
-  current setting; rows near the seam, cells near the Deep Dark blend and anything outside the band
+  terrain is solid, clear where it is open; with native lava on, open blocks below the band's lava
+  sea level (band Y 32) are the sea and are never walked through (the setting is read when the
+  fortress starts); rows near the seam, cells near the Deep Dark blend and anything outside the band
   are treated as not known and are never walked on or through;
 - inside the frame's own box, the blocks the frame writes (its shell keeps cave air as air and
   closes everything else); inside the crossing, its walkway, floor and railing; inside any other
