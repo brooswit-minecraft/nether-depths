@@ -30,7 +30,8 @@ import java.util.TreeMap;
  *
  * <p>Prints, per Nether biome, how many of each characteristic block sit in the band
  * (below the seam) of the loaded chunks around the player, then how many times each band
- * feature was tried and placed since the server started. Stems, vines, sprouts, roots, fungi,
+ * feature was tried and placed in this game process (every world opened since launch, so not a
+ * per-world result). Stems, vines, sprouts, roots, fungi,
  * shroomlight, fire and mushrooms can only come from features; basalt, blackstone, soul sand and
  * gravel also come from the surface blocks.
  *
@@ -127,9 +128,9 @@ public final class NetherFloorFeatureCommand {
             lines.add(line.toString());
         }
         Map<String, String> placements = NetherFloorBandFeatures.placementCounts();
-        lines.add("Band feature placements since start (tried/placed): "
+        lines.add("Band feature placements in this game process, all worlds since launch (tried/placed): "
                 + (placements.isEmpty() ? "none yet" : placements.toString()));
-        lines.add("Band feature writes kept " + NetherFloorBandFeatures.writesKept()
+        lines.add("Band feature writes in this game process: kept " + NetherFloorBandFeatures.writesKept()
                 + ", dropped outside the carve " + NetherFloorBandFeatures.writesDropped()
                 + "; floor lava holes skipped by the surface " + NetherFloorNetherSurface.lavaHolesSkipped() + ".");
         lines.add("Native lava " + (NetherFloorOverlayConfig.nativeLava() ? "on" : "off")

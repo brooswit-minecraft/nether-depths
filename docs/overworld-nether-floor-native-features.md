@@ -59,16 +59,40 @@ biome at each position, so a feature only places where its biome is.
 
 ## Proof on a fresh disposable world
 
-Never on an existing save. With the overlay enabled:
+Never on an existing save. Run two fresh disposable worlds with the same seed, the overlay on,
+and native surfaces on in both (`netherFloorOverlayNativeSurface = true`, the default). The only
+setting that differs is `netherFloorOverlayNativeFeatures`: on in world ON, off in world OFF.
 
-1. Explore the band until loaded chunks include each Nether biome.
-2. Run `/netherdepths features 6` (permission 2, read-only, loaded chunks only). It prints, per
-   biome, counts of blocks that only features make (stems, shroomlight, vines, sprouts, roots,
-   fungi, fire, mushrooms, magma, gold ore, debris) plus basalt, blackstone and soul sand, and
-   how many times each band feature was tried and placed since start.
-3. Expected: crimson_stem and weeping vines in crimson forests, warped_stem, twisting vines and
-   sprouts in warped forests, basalt in basalt deltas well above the surface count, soul fire in
-   soul sand valleys, mushrooms and fire in Nether wastes, and a non-zero placed count for every
-   characteristic feature listed above.
-4. Repeat in a second fresh world with `netherFloorOverlayNativeFeatures = false`: those
-   feature-only blocks should be gone (glowstone and quartz remain, from their own passes).
+`/netherdepths features [radius]` (permission 2, read-only, loaded chunks only) prints, per
+biome, counts of blocks that only features make (stems, shroomlight, vines, sprouts, roots,
+fungi, fire, mushrooms, magma, gold ore, debris) plus basalt, blackstone and soul sand. Use it
+to find where each biome is and which blocks to look at. Its placement and write totals are for
+the whole game process, so they also count every other world opened since launch. Do not use
+them for acceptance; if you keep them, read them in a fresh process or as the change between
+two readings.
+
+Acceptance, per biome:
+
+1. In world ON, find a spot in the biome's band and write down its coordinates.
+2. Load the identical coordinates in world OFF.
+3. At those coordinates, the biome's feature blocks are present in world ON and absent in world
+   OFF, while the surface blocks match in both:
+   - crimson forest: crimson stems or crimson fungi, weeping vines;
+   - warped forest: warped stems or warped fungi, twisting vines, nether sprouts;
+   - basalt deltas: basalt columns and blackstone blobs standing above the surface;
+   - soul sand valley: soul fire, basalt pillars;
+   - Nether wastes: brown or red mushrooms, fire.
+4. A biome that was not visited in both worlds is untested, not passed.
+
+Glowstone and quartz come from their own passes and appear in both worlds.
+
+### Cross-chunk guard
+
+Check two cases separately in world ON:
+
+- **Interior:** a fungus whose whole tree stands inside one chunk is complete. This is the
+  positive case.
+- **Border:** a fungus at a chunk edge, where the neighbour had not finished decorating or was
+  reloaded from disk, may be cut off at the edge. That is allowed. What must hold is that
+  the neighbour's uncarved Overworld blocks and its preserved Deep Dark blocks next to the
+  fungus are unchanged: compare them with the same coordinates in world OFF.
