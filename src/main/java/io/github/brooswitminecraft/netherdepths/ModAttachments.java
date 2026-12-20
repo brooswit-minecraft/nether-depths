@@ -143,6 +143,27 @@ public final class ModAttachments {
                             .serialize(Codec.LONG_STREAM.xmap(java.util.stream.LongStream::toArray, java.util.Arrays::stream))
                             .build());
 
+    /**
+     * The decorated chunk's final carve tops (first Y above the carved range, per column, index
+     * {@code relZ * 16 + relX}), set once the near-seam carve is done. A neighbour's band features read it so
+     * they never write between this chunk's smoothed carve top and its raw seam. Not serialized: it is only
+     * needed while neighbours decorate, and a chunk without it simply refuses cross-chunk feature writes.
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<int[]>> NETHER_FLOOR_CARVE_TOPS =
+            ATTACHMENT_TYPES.register(
+                    "nether_floor_carve_tops",
+                    () -> AttachmentType.builder(() -> new int[0]).build());
+
+    /**
+     * Blocks the overlay fortress wrote in a chunk while generating it ({@link NetherFloorFortressWrites}), so
+     * the overlay's later passes in that chunk and its neighbours' band features leave them alone. In memory
+     * only, never saved: it is only read while the chunk and its neighbours finish generating.
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<java.util.BitSet>> NETHER_FLOOR_FORTRESS_WRITES =
+            ATTACHMENT_TYPES.register(
+                    "nether_floor_fortress_writes",
+                    () -> AttachmentType.builder(() -> new java.util.BitSet()).build());
+
     private ModAttachments() {
     }
 

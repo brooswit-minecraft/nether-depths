@@ -53,6 +53,19 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.ConfigValue<List<? extends String>> ENABLED_DIMENSIONS;
     public static final ModConfigSpec.DoubleValue DEPTH;
     public static final ModConfigSpec.BooleanValue EXPOSED_FLUID_UPDATES;
+    public static final ModConfigSpec.BooleanValue NATIVE_SURFACE;
+    public static final ModConfigSpec.BooleanValue NATIVE_FEATURES;
+    public static final ModConfigSpec.BooleanValue NATIVE_LAVA;
+    public static final ModConfigSpec.BooleanValue FORTRESS;
+    public static final ModConfigSpec.BooleanValue SPIRE;
+    public static final ModConfigSpec.IntValue SPIRE_REGION_CHUNKS;
+    public static final ModConfigSpec.DoubleValue SPIRE_CHANCE;
+    public static final ModConfigSpec.BooleanValue SPIRE_TEST_EVERY_REGION;
+
+    /** Default size of a Nether Spire region, in chunks along each side. */
+    public static final int DEFAULT_SPIRE_REGION_CHUNKS = 64;
+    /** Default chance that a region's one candidate site is tried at all. */
+    public static final double DEFAULT_SPIRE_CHANCE = 0.2;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -76,6 +89,54 @@ public final class NetherFloorOverlayConfig {
                         + "staying frozen. Only affects chunks generated after the change; never loads chunks. "
                         + "Set false only to reproduce the old behaviour on a disposable world.")
                 .define("netherFloorOverlayExposedFluidUpdates", true);
+        NATIVE_SURFACE = builder
+                .comment("When true (default), newly generated chunks get the Nether's own surface blocks on the "
+                        + "overlay's carved netherrack in the five Nether biomes (soul sand and soul soil, basalt and "
+                        + "blackstone, nylium and wart blocks, gravel), following the vanilla Nether surface rules. "
+                        + "Only affects chunks generated after the change. Set false for plain netherrack.")
+                .define("netherFloorOverlayNativeSurface", true);
+        NATIVE_FEATURES = builder
+                .comment("When true (default), newly generated chunks get the five Nether biomes' own vanilla features "
+                        + "in the overlay's carved band: fungi, roots, vines and sprouts in the forests, basalt "
+                        + "columns and blobs in basalt deltas, basalt pillars and soul fire in soul sand valleys, "
+                        + "mushrooms, fire, magma and Nether ores. Lava springs and delta lava pools are not part of "
+                        + "this. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayNativeFeatures", true);
+        NATIVE_LAVA = builder
+                .comment("Off by default. When true, newly generated chunks also get the Nether's own lava in the "
+                        + "overlay's carved band: a still lava sea below band Y 32 (rimmed with netherrack wherever it "
+                        + "would touch an Overworld cave or Deep Dark), floor lava holes, and the Nether biomes' lava "
+                        + "springs and basalt delta lava pools. Springs flow. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayNativeLava", false);
+        FORTRESS = builder
+                .comment("On by default. When true, the overlay band can hold Nether fortresses: vanilla fortress pieces "
+                        + "with their nether wart gardens, loot chests, blaze spawner and fortress mobs, placed only "
+                        + "where every piece fits the carved band and stays clear of Deep Dark. Never in the real "
+                        + "Nether. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayFortress", true);
+        SPIRE = builder
+                .comment("On by default. When true, the overlay can hold a Nether Spire: a huge tapering blackstone, "
+                        + "basalt and magma landmark rooted on the band's floor that rises through the Overworld to "
+                        + "100 blocks above the natural surface (capped at the build height). Rare: at most one per "
+                        + "region (netherFloorOverlaySpireRegionChunks) and only when the region's roll passes "
+                        + "netherFloorOverlaySpireChance and its one candidate site is valid. Never in the real "
+                        + "Nether. Only affects chunks generated after the change.")
+                .define("netherFloorOverlaySpire", true);
+        SPIRE_REGION_CHUNKS = builder
+                .comment("Side of a Nether Spire region in chunks. Each region has exactly one candidate site, "
+                        + "picked from the world seed and a fixed salt; a site that fails its checks means no spire "
+                        + "in that region, never a retry elsewhere. Default 64 (1024 blocks). Changing it moves the "
+                        + "candidates for chunks generated afterwards.")
+                .defineInRange("netherFloorOverlaySpireRegionChunks", DEFAULT_SPIRE_REGION_CHUNKS, 4, 1024);
+        SPIRE_CHANCE = builder
+                .comment("Chance (0 to 1) that a region's candidate site is tried. Default 0.2. The roll is fixed "
+                        + "per region by the world seed and salt.")
+                .defineInRange("netherFloorOverlaySpireChance", DEFAULT_SPIRE_CHANCE, 0.0, 1.0);
+        SPIRE_TEST_EVERY_REGION = builder
+                .comment("Testing only, off by default. When true every region's roll passes (the chance is "
+                        + "treated as 1), so every region whose candidate site is valid gets a spire. Use it on a "
+                        + "disposable world, together with a smaller netherFloorOverlaySpireRegionChunks if wanted.")
+                .define("netherFloorOverlaySpireTestEveryRegion", false);
         SPEC = builder.build();
     }
 
@@ -142,6 +203,81 @@ public final class NetherFloorOverlayConfig {
             return EXPOSED_FLUID_UPDATES.get();
         } catch (IllegalStateException notLoaded) {
             return true;
+        }
+    }
+
+    /** {@link #NATIVE_SURFACE}, or its default when the config is not loaded yet. */
+    public static boolean nativeSurface() {
+        try {
+            return NATIVE_SURFACE.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #NATIVE_FEATURES}, or its default when the config is not loaded yet. */
+    public static boolean nativeFeatures() {
+        try {
+            return NATIVE_FEATURES.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #NATIVE_LAVA}, or its default (off) when the config is not loaded yet. */
+    public static boolean nativeLava() {
+        try {
+            return NATIVE_LAVA.get();
+        } catch (IllegalStateException notLoaded) {
+            return false;
+        }
+    }
+
+    /** {@link #FORTRESS}, or its default (on) when the config is not loaded yet. */
+    public static boolean fortress() {
+        try {
+            return FORTRESS.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #SPIRE}, or its default (on) when the config is not loaded yet. */
+    public static boolean spire() {
+        try {
+            return SPIRE.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #SPIRE_REGION_CHUNKS}, or its default when the config is not loaded yet. */
+    public static int spireRegionChunks() {
+        try {
+            return SPIRE_REGION_CHUNKS.get();
+        } catch (IllegalStateException notLoaded) {
+            return DEFAULT_SPIRE_REGION_CHUNKS;
+        }
+    }
+
+    /** {@link #SPIRE_TEST_EVERY_REGION}, or its default (off) when the config is not loaded yet. */
+    public static boolean spireTestEveryRegion() {
+        try {
+            return SPIRE_TEST_EVERY_REGION.get();
+        } catch (IllegalStateException notLoaded) {
+            return false;
+        }
+    }
+
+    /** The chance a region's roll must beat: 1 under {@link #SPIRE_TEST_EVERY_REGION}, else {@link #SPIRE_CHANCE}. */
+    public static double spireChance() {
+        if (spireTestEveryRegion()) {
+            return 1.0;
+        }
+        try {
+            return SPIRE_CHANCE.get();
+        } catch (IllegalStateException notLoaded) {
+            return DEFAULT_SPIRE_CHANCE;
         }
     }
 }
