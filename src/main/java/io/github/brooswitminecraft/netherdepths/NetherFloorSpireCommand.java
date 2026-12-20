@@ -15,13 +15,14 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
-import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
@@ -38,8 +39,10 @@ import org.slf4j.Logger;
  * band's carve top at the centre; the natural surface and top Y against the cap
  * {@code min(surface + 100, max build height - 1)}; the blocks found against the blocks the shape expects in
  * loaded chunks, split into the band (below each column's carve top), the Overworld rock above it, and above
- * the natural surface; and whether the centre column is unbroken from root to top. Reads only chunks that
- * are already loaded.
+ * the natural surface; whether the centre column is unbroken from root to top; and for the dungeon tower its
+ * layout and a walk of its route on the world's actual blocks ({@link NetherFloorSpireRoute}): entrance down to
+ * the lower exit and back, entrance up to the top floor, the clear rows over every step, and every storey's
+ * way up and down. Reads only chunks that are already loaded.
  *
  * <p>{@code /netherdepths spire candidates [regions]} lists, for the regions around the player, each region's
  * one candidate site, its roll against the chance, and for rolls that pass the result of the site checks,
@@ -188,8 +191,10 @@ public final class NetherFloorSpireCommand {
         long[] found = new long[3];
         long missingChunks = 0;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (StructurePiece piece : start.getPieces()) {
-            BoundingBox box = piece.getBoundingBox();
+        List<int[]> boxes = shape.pieceBoxes();
+        for (int index = 0; index < boxes.size(); index++) {
+            int[] b = boxes.get(index);
+            BoundingBox box = new BoundingBox(b[0], b[1], b[2], b[3], b[4], b[5]);
             for (int cx = box.minX() >> 4; cx <= box.maxX() >> 4; cx++) {
                 for (int cz = box.minZ() >> 4; cz <= box.maxZ() >> 4; cz++) {
                     LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
@@ -207,7 +212,7 @@ public final class NetherFloorSpireCommand {
                                     ? tops.carveTopFloor(bx, bz) : firstCarvedY;
                             for (int by = box.minY(); by <= box.maxY(); by++) {
                                 NetherFloorSpireShape.Material material = shape.materialAt(bx, by, bz);
-                                if (material == null) {
+                                if (material == null || NetherFloorSpireShape.owner(boxes, bx, by, bz) != index) {
                                     continue;
                                 }
                                 int zone = by < carveTop ? 0 : by <= shape.surfaceY() ? 1 : 2;
@@ -221,15 +226,22 @@ public final class NetherFloorSpireCommand {
                 }
             }
         }
-        lines.add("  Spire blocks found / expected in loaded chunks: in the band " + found[0] + "/" + expected[0]
+        lines.add("  Spire blocks (air of the hollow included) found / expected in loaded chunks: in the band " + found[0] + "/" + expected[0]
                 + ", Overworld rock up to the surface " + found[1] + "/" + expected[1]
                 + ", above the natural surface " + found[2] + "/" + expected[2]
                 + (missingChunks > 0 ? "; " + missingChunks + " segment/chunk overlaps not loaded" : "") + ".");
 
         String conflict = NetherFloorSpirePiece.coreConflict(level, shape);
-        lines.add("  Core check (other structures' pieces across the centre " + (2 * NetherFloorSpireConflicts.CORE_HALF_WIDTH + 1)
-                + "x" + (2 * NetherFloorSpireConflicts.CORE_HALF_WIDTH + 1) + " columns, read from loaded chunks only): "
+        int core = 2 * (shape.tower() == null ? NetherFloorSpireConflicts.CORE_HALF_WIDTH : NetherFloorSpireShape.TOWER_CORE_HALF_WIDTH) + 1;
+        lines.add("  Core check (other structures' pieces across the centre " + core + "x" + core + " columns"
+                + (shape.tower() == null ? "" : " or the entrance and exit corridors") + ", read from loaded chunks only): "
                 + (conflict == null ? "clear, so the spire is built" : conflict + ", so generation writes no spire here") + ".");
+        if (shape.tower() == null) {
+            lines.add("  Saved before the dungeon tower existed: this is the original solid spire.");
+        } else {
+            layout(shape, lines);
+            route(level, shape, lines);
+        }
 
         LevelChunk centerChunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
         if (centerChunk == null) {
@@ -254,6 +266,73 @@ public final class NetherFloorSpireCommand {
                 + (firstGap == Integer.MIN_VALUE ? ", unbroken from root to top" : ", first gap at y " + firstGap)
                 + "; highest spire block y " + (highest == Integer.MIN_VALUE ? "none" : Integer.toString(highest))
                 + "; block above the top: " + centerChunk.getBlockState(pos.set(x, shape.topY() + 1, z)).getBlock().getName().getString() + ".");
+    }
+
+    private static final String[] SIDES = {"east", "south", "west", "north"};
+
+    /** The tower's layout in one line each for the openings and the storeys. */
+    static void layout(NetherFloorSpireShape shape, List<String> lines) {
+        NetherFloorSpireShape.Tower t = shape.tower();
+        NetherFloorSpireRoute.Pos in = NetherFloorSpireRoute.entrance(shape);
+        NetherFloorSpireRoute.Pos out = NetherFloorSpireRoute.exit(shape);
+        int aboveGround = 0;
+        for (int j = 0; j <= shape.highestStorey(); j++) {
+            if (shape.storeyFloor(j) > shape.surfaceY()) {
+                aboveGround++;
+            }
+        }
+        lines.add("  Tower: entrance faces " + SIDES[t.entranceDir()] + ", floor y " + t.entranceY() + ", apron end "
+                + in.x() + " " + (in.y() + 1) + " " + in.z() + "; lower exit faces " + SIDES[t.exitDir()] + " from the storey at y "
+                + t.exitFloorY() + ", landing " + out.x() + " " + (out.y() + 1) + " " + out.z() + " (" + Math.abs(t.exitLandingY() - t.exitFloorY())
+                + " stairs).");
+        lines.add("  Storeys: " + (shape.highestStorey() - shape.lowestStorey() + 1) + " from floor y " + shape.lowestFloorY()
+                + " to the top floor y " + shape.storeyFloor(shape.highestStorey()) + " (ceiling y " + shape.ceilingY() + "), "
+                + aboveGround + " above the surface; top storey radius "
+                + String.format("%.1f", shape.storeyRadius(shape.highestStorey())) + ".");
+    }
+
+    /** The world's blocks as a walking player sees them; unloaded chunks read as blocked. */
+    static NetherFloorSpireRoute.Blocks worldBlocks(ServerLevel level) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        return (x, y, z) -> {
+            LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            if (chunk == null) {
+                return NetherFloorSpireRoute.Kind.OTHER;
+            }
+            pos.set(x, y, z);
+            BlockState state = chunk.getBlockState(pos);
+            if (state.isAir()) {
+                return NetherFloorSpireRoute.Kind.AIR;
+            }
+            if (state.getBlock() instanceof StairBlock && state.getValue(StairBlock.HALF) == Half.BOTTOM) {
+                return switch (state.getValue(StairBlock.FACING)) {
+                    case EAST -> NetherFloorSpireRoute.Kind.STAIR_EAST;
+                    case SOUTH -> NetherFloorSpireRoute.Kind.STAIR_SOUTH;
+                    case WEST -> NetherFloorSpireRoute.Kind.STAIR_WEST;
+                    default -> NetherFloorSpireRoute.Kind.STAIR_NORTH;
+                };
+            }
+            return state.isCollisionShapeFullBlock(level, pos) && state.getFluidState().isEmpty()
+                    ? NetherFloorSpireRoute.Kind.SOLID : NetherFloorSpireRoute.Kind.OTHER;
+        };
+    }
+
+    /** Walks the tower on the world's actual blocks ({@link NetherFloorSpireRoute#check}). */
+    public static NetherFloorSpireRoute.Report routeReport(ServerLevel level, NetherFloorSpireShape shape) {
+        return NetherFloorSpireRoute.check(shape, worldBlocks(level), NetherFloorSpireRoute.protectedRegion(shape));
+    }
+
+    static void route(ServerLevel level, NetherFloorSpireShape shape, List<String> lines) {
+        NetherFloorSpireRoute.Report report = routeReport(level, shape);
+        lines.add("  Route on the world's blocks (no jump, no mining, at least " + NetherFloorSpireRoute.HEADROOM
+                + " clear rows over every step): entrance to lower exit "
+                + (report.down() == null ? "BLOCKED" : report.down().size() + " steps") + ", back up "
+                + (report.up() == null ? "BLOCKED" : report.up().size() + " steps") + ", entrance to the top floor "
+                + (report.top() == null ? "BLOCKED" : report.top().size() + " steps") + "; least clear rows over a step "
+                + report.minHeadroom() + "; storeys " + report.storeysChecked() + ", without a way up "
+                + report.storeysWithoutUp() + ", without a way down " + report.storeysWithoutDown()
+                + (report.firstStoreyFailing() == Integer.MIN_VALUE ? "" : " (first at floor y " + report.firstStoreyFailing() + ")")
+                + (report.ok() ? "; walkable." : "; NOT walkable."));
     }
 
     static int candidates(CommandSourceStack source, int regions) {
@@ -291,9 +370,12 @@ public final class NetherFloorSpireCommand {
                     if (evaluation.site() != null) {
                         sites++;
                         NetherFloorSpireShape shape = evaluation.site().shape();
+                        NetherFloorSpireRoute.Pos in = NetherFloorSpireRoute.entrance(shape);
+                        NetherFloorSpireRoute.Pos out = NetherFloorSpireRoute.exit(shape);
                         line.append("; SPIRE: root y ").append(shape.rootY()).append(", surface y ").append(shape.surfaceY())
-                                .append(", top y ").append(shape.topY()).append(" (tp ").append(shape.centerX()).append(' ')
-                                .append(shape.topY() + 2).append(' ').append(shape.centerZ()).append(')');
+                                .append(", top y ").append(shape.topY()).append(", entrance (tp ").append(in.x()).append(' ')
+                                .append(in.y() + 1).append(' ').append(in.z()).append("), lower exit landing ").append(out.x())
+                                .append(' ').append(out.y() + 1).append(' ').append(out.z());
                     } else {
                         line.append("; no spire: ").append(evaluation.rejection().description()).append(" (")
                                 .append(evaluation.detail()).append(')');

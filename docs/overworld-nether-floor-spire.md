@@ -2,8 +2,11 @@
 
 `netherdepths:nether_floor_overlay_spire` is a rare landmark for the Overworld Nether-floor
 overlay: a huge, tapering spire of blackstone, basalt and magma that is rooted on the carved
-band's floor, runs as one solid body up through the rest of the band and the Overworld rock,
-and stands up to 100 blocks above the natural surface. It is the one overlay feature that is
+band's floor, runs as one body up through the rest of the band and the Overworld rock, and
+stands up to 100 blocks above the natural surface. Inside it is a hollow dungeon tower: a
+doorway at the natural surface, a spiral stair round a central newel through every storey, and
+a lower exit that opens onto the carved band's floor, all walkable both ways with no jumping,
+mining or flying. It is the one overlay feature that is
 allowed to cross the surface; every other overlay feature stays in the band. The real Nether,
 the `nether_floor_overworld` preset and worlds without the overlay never get one.
 
@@ -14,16 +17,59 @@ From the bottom up (`NetherFloorSpireShape`):
 - a footing of polished basalt and magma that flares about 4 blocks wider over the band's
   first 8 rows;
 - a shaft about 20 to 26 blocks across that narrows slightly up to the natural surface;
-- above the surface, a concave cone to a single crying obsidian block at the top Y, with an
-  obsidian and crying obsidian crown on the last 8 rows.
+- above the surface, a cone to a single crying obsidian block at the top Y, with an obsidian
+  and crying obsidian crown on the last 8 rows. The tower's cone keeps its width longer than
+  the original spire's (taper exponent 0.55 instead of 1.4) so the upper storeys have room,
+  and narrows towards the crown.
 
 The outline has 5 to 7 twisting ribs with polished basalt crests, two glowing magma spirals
 winding the other way, a band of nether wart blocks or warped wart blocks every 12 rows, and
 the odd shroomlight in the grooves. The rest of the shell is polished blackstone bricks with
-blackstone, cracked bricks, polished blackstone and a little gilded blackstone; the inside is
-solid blackstone. The numbers (radius, rib count, twist, spirals, outline noise) come from the
+blackstone, cracked bricks, polished blackstone and a little gilded blackstone. On the tower the
+ribs only stand out from the core radius (never cut into it), so the shell is at least 2 blocks
+thick round the hollow everywhere. The numbers (radius, rib count, twist, spirals, outline noise) come from the
 world seed and the start chunk, so the same seed gives the same spire. No custom block or
 asset is used.
+
+## The dungeon tower
+
+Every spire generated now is a hollow tower (`NetherFloorSpireShape` with a
+`NetherFloorSpireShape.Tower` layout, planned by `NetherFloorSpireTower`):
+
+- **Storeys.** Floors every 6 rows (a floor and 5 rows of air), anchored on the entrance
+  floor, from the lowest floor at or above the root up to the top storey. A storey is part of
+  the tower only while the interior radius (the core radius less the outline noise and a
+  2-block wall) stays at least 3 over all of its rows, and its ceiling is below the crown. The
+  top storey is the last one that fits; everything above its ceiling is solid. On the deep
+  preset the top floor ends up 42 to 60 rows above the surface, so roughly half the cone is
+  walkable inside.
+- **The stair.** A basalt newel runs up the centre column from the root to the tip, with a
+  shroomlight on every storey. Round it, in the 8 columns next to it, a spiral stair rises 4
+  rows per turn: a polished blackstone brick stair (bottom half, straight) on each side of the
+  newel and a polished blackstone landing on each corner. Every tread has exactly 3 rows of air
+  above it, and each storey floor is flush with one landing, so every storey has a way up and a
+  way down. A one-block walkway runs round the stair on every floor.
+- **Side rooms (optional).** Storeys at least 5 blocks wide get four rooms: diagonal walls
+  out from 3 blocks, a wall ring 3 blocks out with a 3-wide doorway on each axis, and on
+  storeys at least 8.5 wide a second ring 6 blocks out with a 2-wide gap at a seeded place.
+  They never stand on the stair, the walkway round it or the entrance and exit corridors, so
+  they are always branches off the route, never in its way. Floors have shroomlights 4 blocks
+  out on the axes; storeys above the surface have a 1x2 window on one axis, turning each storey.
+- **Surface entrance.** For each side, the natural ground 2 blocks past the shell's widest
+  point near the surface (8 rows below the centre's surface) is a candidate floor. The side
+  whose ground is nearest the centre's surface wins (over water only when every side is
+  water). A 3-wide corridor with 3 clear rows runs level from the walkway through the shell to
+  that apron column, so the doorway opens straight onto the ground outside.
+- **Lower exit.** From a storey in the band, a 3-wide corridor runs level out through the
+  shell, then climbs or descends one row per column on stair blocks, then runs level to a
+  landing where the carved band has solid floor with 3 rows of air above it, in that column
+  and the next. The band is read from the real Nether's density exactly as the overlay's carve
+  works it out, and only rows of pure Nether terrain count (not the blend under the band's top,
+  not below the first carved row, and with native lava on, not the lava sea). The nearest
+  landing wins (fewest columns, then fewest stairs, then the lowest storey, then east, south,
+  west, north, then the lower landing). The landing is at most 23 blocks from the centre.
+
+No spawners, chests or loot are added.
 
 ## Where and how often
 
@@ -55,6 +101,12 @@ every check reads noise only, so no chunk is loaded:
    computes it, so the spire is really standing in the band.
 5. No quart cell that is Deep Dark lies under, in, or within the Deep Dark blend radius (two
    cells) of the spire's underground part, from the band's first carved row up to the surface.
+6. A surface entrance fits: some side has ground just outside the shell on which a climbable
+   storey can be anchored (rejection `NO_ENTRANCE`).
+7. A lower exit fits: open band floor within 23 blocks of a band storey (rejection
+   `NO_EXIT`). With native lava on, the exit needs band air above the lava sea's top, which a
+   shallow band may not have.
+8. No Deep Dark cell is under, in or next to the underground part of either corridor.
 
 Starts considered, accepted and rejected (by each reason) are counted since the server
 started.
@@ -62,24 +114,32 @@ started.
 ## Building it across chunks
 
 The spire is made of one structure piece per 24 rows, each with a box exactly as wide as its
-lowest (widest) row, so the radius never grows inside a box. Vanilla places each piece in each
+lowest (widest) row, so the radius never grows inside a box, plus one piece for each corridor.
+A block two boxes share is written only by the first box that holds it, so nothing is written
+twice. Vanilla places each piece in each
 chunk it overlaps, as that chunk decorates. The piece works out the blocks for that chunk's
 columns from the site and seed alone (`StrictMath` trigonometry, so the result is identical
-whichever chunk or thread computes it), and writes nothing outside that chunk. The centre
-column is part of the spire on every row from the root to the top, so the body is continuous
-by construction.
+whichever chunk or thread computes it), and writes nothing outside that chunk, air included
+for the hollow. The layout (`Tower`, 8 numbers) is planned once when the structure starts and
+saved with each piece, so every chunk builds from the same numbers. The centre column is part
+of the spire on every row from the root to the top, so the body is continuous by construction.
 
-Before the first write, the spire checks its core: the 3x3 columns around the centre, from the
-root to the top. If any piece box of another structure touches the core (for example a
-mineshaft corridor crossing the centre), the spire is rejected whole and no chunk writes a
-single block of it. Every chunk reaches the same answer whichever generates first, because it
-reads only the start chunk's structure references and the starts they point to:
+Before the first write, the spire checks its protected boxes: the 5x5 columns around the
+centre (newel, stair and walkway) from the root to the top, and both corridors. If any piece
+box of another structure touches them (for example a mineshaft corridor crossing the centre or
+the overlay fortress across the exit), the spire is rejected whole and no chunk writes a
+single block of it, so the route is never cut. Every chunk reaches the same answer whichever
+generates first, because it reads only the structure references of the chunks the protected
+boxes overlap and the starts they point to:
 
-- the core lies inside the spire's start chunk, so any structure touching it is referenced
-  there;
-- the spire is at most 21 blocks wide each side of a centre at chunk offset 8, so every chunk
-  it spans is next to the start chunk, and those references are complete and readable from
-  each of them during decoration;
+- the core lies inside the spire's start chunk and the corridors reach at most 23 blocks from
+  a centre at chunk offset 8, so every protected box lies in the start chunk or a chunk next to
+  it, and any structure touching one is referenced in a chunk it overlaps;
+- the shell is at most 21 blocks wide each side, so every chunk the spire spans is next to the
+  start chunk. While any of them decorates, the start chunk is at least carved, so every chunk
+  next to it already has its complete references. A corridor chunk can be two chunks from the
+  chunk decorating, where a world-gen region serves chunks only at their structure-starts
+  status, so the references are read at that status;
 - a referenced start more than 7 chunks from the start chunk cannot be read from every spire
   chunk, so it counts as a conflict by itself.
 
@@ -94,11 +154,14 @@ Otherwise writes are skipped:
   cuts into them whichever is placed first;
 - in a quart cell whose biome is Deep Dark (a backstop: the site check already keeps spires
   away from Deep Dark);
-- on bedrock and on any block with a block entity.
+- on bedrock, and on any block with a block entity outside the protected boxes (inside them,
+  where the route runs, a block entity a feature left, such as a monster room's chest or
+  spawner, is replaced so it cannot block the route; a structure there rejects the spire).
 
 Every block the spire writes is recorded per chunk in memory, the same way as the overlay
 fortress, so the overlay's later near-seam carve, native lava sea and rims and band features
-leave its band rows alone. Surface rules and quartz only change netherrack, so they need no
+leave its band rows alone, including the air of the hollow, the stairs and the exit corridor.
+Surface rules and quartz only change netherrack, so they need no
 guard. The spire's step is `surface_structures`; Overworld springs and ores do not replace its
 blocks.
 
@@ -122,16 +185,32 @@ Both need permission level 2 and write nothing.
 
 - `/netherdepths spire candidates [regions]` (0 to 3, default 1) lists the regions around you:
   each region's candidate site, its roll and whether it passes, and for passing rolls the site
-  checks worked out from noise, with either the spire's root, surface and top Y and a teleport
-  target, or the reason there is none. Nothing is loaded.
+  checks worked out from noise, with either the spire's root, surface and top Y, a teleport
+  target at the entrance and the lower exit's landing, or the reason there is none. Nothing is
+  loaded.
 - `/netherdepths spire [radius]` (0 to 12 chunks, default 8) first says whether a spire can
   start in this dimension, then for each spire whose start chunk is loaded: the site; root Y
   against the band's first carved row; the natural surface and top Y against the cap
   `min(surface + 100, max build height - 1)`; a live re-check of the band carve top and surface
   at the centre with the rows spent in the band, in Overworld rock and above the surface; spire
   blocks found against expected in loaded chunks, split into the band, Overworld rock and above
-  the surface; and whether the centre column is unbroken from root to top, with its highest
-  block and the block above the top. Then the start counts.
+  the surface (air of the hollow included); the protected-box check; for the tower its layout
+  (entrance side, floor and apron end; exit side, storey, landing and stairs; storeys and the
+  top storey's radius) and a walk of the route on the world's actual blocks
+  (`NetherFloorSpireRoute`): entrance down to the exit and back, entrance up to the top floor,
+  the fewest clear rows over a step, and every storey's way up and down; and whether the centre
+  column is unbroken from root to top, with its highest block and the block above the top. A
+  spire saved before the tower existed has no layout and is reported as the original solid
+  spire. Then the start counts.
+
+## Walking the route (the rule the checks use)
+
+A player can stand on a full block or a bottom stair with 3 rows of air above it. A step goes
+to the next standing place north, south, east or west, at most one row up or down, when the
+walking surfaces where the two meet differ by at most half a block (a stair's surface is its
+top on its back half and half a block lower on its front half). That is what a player walks
+without jumping (vanilla steps up 0.6 blocks), and the same step walks back. The unit tests and
+the command use the same walker; the tests run it on the shape's own blocks for many seeds.
 
 ## Checking it on a fresh world
 
@@ -160,6 +239,11 @@ Procedure:
    - **Root depth:** root Y equals the band's first carved row (5 rows above the world's min
      Y), and the live line shows rows in the band greater than 16. Go down into the band next to
      the spire and look at the basalt and magma footing on the band floor.
+   - **Walkable tower:** the "Route on the world's blocks" line says walkable, with no storey
+     missing a way up or down and at least 3 clear rows over every step. Then walk it: from the
+     entrance's teleport target in through the doorway, down the spiral stair to the band
+     storey, out the lower exit's corridor onto the band floor, and back up the same way; then
+     up to the top storey. No jump, no block broken or placed.
    - **Continuous body:** "Core check ... clear", "unbroken from root to top", and found equal
      to expected in all three zones (any shortfall should match another structure's box, which
      the spire skips on its flanks).
@@ -186,12 +270,27 @@ Procedure:
 
 ## Known limits
 
+- The tower is climbable only while a storey is at least 3 blocks wide inside; the cone above
+  the top storey (roughly its upper 40 to 60 rows on a 100-row spire) is solid.
+- With native lava on, the exit must open above the lava sea's top; where the band is too
+  shallow for that, the region gets no spire (`NO_EXIT`).
+- The exit landing is planned from the Nether density, which ignores Overworld carvers and band
+  features that run later. Band features skip the corridor's blocks, but a cave or a feature
+  can change the ground just beyond the landing.
+- Vanilla vegetation (trees, leaves) and snow can grow onto the entrance apron outside the
+  doorway after the spire is placed.
+- The hollow is dark away from the newel and floor shroomlights, so Overworld mobs can spawn in
+  the side rooms. A monster room that generated in the shell's flank outside the protected
+  boxes keeps its spawner and chest.
+- Over water the entrance opens at the water's surface.
+- Pieces saved before this change (no `Tower` data) still build the original solid spire.
+
 - A write inside another structure's piece box is skipped, so a village house or a mineshaft
   corridor on the flank can leave a notch or tunnel in the spire. A box across the core rejects
   the whole spire instead, so the body is never cut in two; the cost is that such regions get
   no spire.
-- A block entity or bedrock already in the core is left in place, so the centre column can
-  show a one-block gap there while the 3x3 core stays joined around it.
+- Bedrock already in the core is left in place (bedrock only sits on the band's floor rows,
+  below the first carved row, so this does not reach the route).
 - The record of spire blocks is in memory only, like the overlay fortress's. If a neighbour is
   reloaded from disk partway through generation, band features there could reach into the
   spire's band rows.

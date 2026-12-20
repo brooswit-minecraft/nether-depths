@@ -1,8 +1,10 @@
 package io.github.brooswitminecraft.netherdepths;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.SectionPos;
@@ -12,6 +14,7 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.QuartPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.RandomSource;
@@ -19,6 +22,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -27,10 +33,12 @@ import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 
 /**
- * One vertical segment of a Nether Spire ({@link NetherFloorSpireStructure}). Its box is the segment's rows
- * and the widest of them, and it places exactly the blocks {@link NetherFloorSpireShape} gives for the
- * columns of the chunk being decorated, so a spire across several chunks is built piece by piece as each
- * chunk generates, from the same numbers, without loading or reading a neighbour.
+ * One piece of a Nether Spire ({@link NetherFloorSpireStructure}): a vertical segment of the shell (its box is
+ * the segment's rows and the widest of them) or one of the tower's two corridors. It places exactly the blocks
+ * {@link NetherFloorSpireShape} gives for the columns of the chunk being decorated, air included for the
+ * tower's hollow, and only the blocks its own box is the first box to hold ({@link NetherFloorSpireShape#owner}),
+ * so a spire across several chunks is built piece by piece as each chunk generates, from the same numbers,
+ * without loading or reading a neighbour, and no block is written twice.
  *
  * <p>Writes are skipped where they would disturb something already there:
  * <ul>
@@ -39,7 +47,9 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSeriali
  *       of the two is placed first;</li>
  *   <li>in a quart cell whose biome is Deep Dark (the site check already rejects spires near Deep Dark; this
  *       is the backstop);</li>
- *   <li>on bedrock and on any block with a block entity.</li>
+ *   <li>on bedrock, and on any block with a block entity outside the protected boxes (inside them, where the
+ *       route runs, a block entity a feature left there, such as a monster room's chest, is replaced so it
+ *       cannot block the route; another structure there rejects the whole spire instead).</li>
  * </ul>
  * Writes the level accepts are recorded ({@code StructureStartFortressWritesMixin}), so the overlay's later
  * carve, lava and band-feature passes leave the spire's band rows alone.
@@ -52,6 +62,8 @@ public final class NetherFloorSpirePiece extends StructurePiece {
     private final int surfaceY;
     private final int topY;
     private final long seed;
+    /** The tower's layout, or {@code null} for a piece saved before the tower existed (the solid spire). */
+    private final NetherFloorSpireShape.Tower tower;
     private NetherFloorSpireShape shape;
 
     public NetherFloorSpirePiece(NetherFloorSpireShape shape, int[] box) {
@@ -63,6 +75,7 @@ public final class NetherFloorSpirePiece extends StructurePiece {
         this.surfaceY = shape.surfaceY();
         this.topY = shape.topY();
         this.seed = shape.seed();
+        this.tower = shape.tower();
         this.shape = shape;
         setOrientation(null);
     }
@@ -75,6 +88,8 @@ public final class NetherFloorSpirePiece extends StructurePiece {
         this.surfaceY = tag.getInt("SurfaceY");
         this.topY = tag.getInt("TopY");
         this.seed = tag.getLong("ShapeSeed");
+        int[] t = tag.contains("Tower") ? tag.getIntArray("Tower") : new int[0];
+        this.tower = t.length == 8 ? new NetherFloorSpireShape.Tower(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]) : null;
     }
 
     @Override
@@ -85,14 +100,33 @@ public final class NetherFloorSpirePiece extends StructurePiece {
         tag.putInt("SurfaceY", surfaceY);
         tag.putInt("TopY", topY);
         tag.putLong("ShapeSeed", seed);
+        if (tower != null) {
+            tag.putIntArray("Tower", new int[] {tower.entranceY(), tower.entranceDir(), tower.entranceEnd(), tower.exitFloorY(),
+                    tower.exitDir(), tower.exitStairStart(), tower.exitLandingY(), tower.exitEnd()});
+        }
     }
 
-    /** The whole spire this segment belongs to. */
+    /** The whole spire this piece belongs to. */
     public NetherFloorSpireShape shape() {
         if (shape == null) {
-            shape = new NetherFloorSpireShape(centerX, centerZ, rootY, surfaceY, topY, seed);
+            shape = tower == null
+                    ? new NetherFloorSpireShape(centerX, centerZ, rootY, surfaceY, topY, seed)
+                    : NetherFloorSpireShape.tower(centerX, centerZ, rootY, surfaceY, topY, seed, tower);
         }
         return shape;
+    }
+
+    /** This piece's index among the spire's piece boxes, or {@code -1} when it matches none. */
+    int ownIndex(List<int[]> boxes) {
+        BoundingBox box = getBoundingBox();
+        for (int i = 0; i < boxes.size(); i++) {
+            int[] b = boxes.get(i);
+            if (b[0] == box.minX() && b[1] == box.minY() && b[2] == box.minZ() && b[3] == box.maxX() && b[4] == box.maxY()
+                    && b[5] == box.maxZ()) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     @Override
@@ -118,59 +152,75 @@ public final class NetherFloorSpirePiece extends StructurePiece {
         for (BoundingBox other : otherStructureBoxes(structureManager, chunkPos, new BoundingBox(x0, y0, z0, x1, y1, z1))) {
             others.add(toArray(other));
         }
+        List<int[]> boxes = spire.pieceBoxes();
+        int owner = ownIndex(boxes);
+        if (owner < 0) {
+            return;
+        }
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        NetherFloorSpireConflicts.plan(spire, null, x0, y0, z0, x1, y1, z1, others,
+        NetherFloorSpireConflicts.plan(spire, null, boxes, owner, x0, y0, z0, x1, y1, z1, others,
                 (x, y, z) -> {
                     if (NetherFloorOverlayBiomes.isDeepDark(level.getNoiseBiome(
                             QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z)))) {
                         return true;
                     }
                     BlockState existing = level.getBlockState(pos.set(x, y, z));
-                    return existing.is(Blocks.BEDROCK) || existing.hasBlockEntity();
+                    return existing.is(Blocks.BEDROCK) || (existing.hasBlockEntity() && !spire.isProtected(x, y, z));
                 },
                 (x, y, z, material) -> level.setBlock(pos.set(x, y, z), stateFor(material), 2));
     }
 
     /**
-     * Why this spire must write nothing at all, or {@code null} to build it: reads the spire start chunk's
-     * references and the starts they point to ({@link NetherFloorSpireConflicts}). During generation those are
-     * always within reach of every spire chunk, so each chunk reaches the same answer. Outside generation (a
-     * placement command) a chunk that is not already loaded is never loaded: the spire is then rejected.
+     * Why this spire must write nothing at all, or {@code null} to build it: reads the references held by every
+     * chunk a protected box overlaps (the start chunk and, for the tower's corridors, chunks next to it) and the
+     * starts they point to ({@link NetherFloorSpireConflicts}). During generation those are always within reach
+     * of every spire chunk, so each chunk reaches the same answer. Outside generation (a placement command) a
+     * chunk that is not already loaded is never loaded: the spire is then rejected.
      */
     static String coreConflict(LevelReader level, NetherFloorSpireShape spire) {
         int startX = SectionPos.blockToSectionCoord(spire.centerX());
         int startZ = SectionPos.blockToSectionCoord(spire.centerZ());
-        if (!level.hasChunk(startX, startZ)) {
-            return "the spire's start chunk is not available";
-        }
-        ChunkAccess startChunk = level.getChunk(startX, startZ, ChunkStatus.STRUCTURE_REFERENCES, false);
-        if (startChunk == null) {
-            return "the spire's start chunk has no structure references yet";
-        }
         List<NetherFloorSpireConflicts.Reference> references = new ArrayList<>();
-        for (Map.Entry<Structure, LongSet> entry : startChunk.getAllReferences().entrySet()) {
-            Structure structure = entry.getKey();
-            if (structure instanceof NetherFloorSpireStructure) {
-                continue;
+        Set<String> seen = new HashSet<>();
+        for (int[] chunkXZ : NetherFloorSpireConflicts.referenceChunks(spire)) {
+            if (!level.hasChunk(chunkXZ[0], chunkXZ[1])) {
+                return "chunk " + chunkXZ[0] + ", " + chunkXZ[1] + " under the spire's core or route is not available";
             }
-            String name = String.valueOf(level.registryAccess().registryOrThrow(Registries.STRUCTURE).getKey(structure));
-            for (LongIterator it = entry.getValue().iterator(); it.hasNext(); ) {
-                ChunkPos ref = new ChunkPos(it.nextLong());
-                List<int[]> boxes = null;
-                int distance = Math.max(Math.abs(ref.x - startX), Math.abs(ref.z - startZ));
-                if (distance <= NetherFloorSpireConflicts.MAX_READ_START_DISTANCE && level.hasChunk(ref.x, ref.z)) {
-                    ChunkAccess refChunk = level.getChunk(ref.x, ref.z, ChunkStatus.STRUCTURE_STARTS, false);
-                    if (refChunk != null) {
-                        boxes = new ArrayList<>();
-                        StructureStart start = refChunk.getStartForStructure(structure);
-                        if (start != null && start.isValid()) {
-                            for (StructurePiece piece : start.getPieces()) {
-                                boxes.add(toArray(piece.getBoundingBox()));
+            // Asked at STRUCTURE_STARTS, the status a world-gen region serves up to eight chunks out, since a
+            // corridor chunk can be two chunks from the chunk decorating; the references are complete all the
+            // same (the start chunk next to it is carved, so this chunk got past its references step before the
+            // start chunk's noise), and the status check below says so outside generation too.
+            ChunkAccess chunk = level.getChunk(chunkXZ[0], chunkXZ[1], ChunkStatus.STRUCTURE_STARTS, false);
+            if (chunk == null || !chunk.getPersistedStatus().isOrAfter(ChunkStatus.STRUCTURE_REFERENCES)) {
+                return "chunk " + chunkXZ[0] + ", " + chunkXZ[1] + " under the spire's core or route has no structure references yet";
+            }
+            for (Map.Entry<Structure, LongSet> entry : chunk.getAllReferences().entrySet()) {
+                Structure structure = entry.getKey();
+                if (structure instanceof NetherFloorSpireStructure) {
+                    continue;
+                }
+                String name = String.valueOf(level.registryAccess().registryOrThrow(Registries.STRUCTURE).getKey(structure));
+                for (LongIterator it = entry.getValue().iterator(); it.hasNext(); ) {
+                    ChunkPos ref = new ChunkPos(it.nextLong());
+                    if (!seen.add(name + "@" + ref.x + "," + ref.z)) {
+                        continue;
+                    }
+                    List<int[]> boxes = null;
+                    int distance = Math.max(Math.abs(ref.x - startX), Math.abs(ref.z - startZ));
+                    if (distance <= NetherFloorSpireConflicts.MAX_READ_START_DISTANCE && level.hasChunk(ref.x, ref.z)) {
+                        ChunkAccess refChunk = level.getChunk(ref.x, ref.z, ChunkStatus.STRUCTURE_STARTS, false);
+                        if (refChunk != null) {
+                            boxes = new ArrayList<>();
+                            StructureStart start = refChunk.getStartForStructure(structure);
+                            if (start != null && start.isValid()) {
+                                for (StructurePiece piece : start.getPieces()) {
+                                    boxes.add(toArray(piece.getBoundingBox()));
+                                }
                             }
                         }
                     }
+                    references.add(new NetherFloorSpireConflicts.Reference(name, ref.x, ref.z, boxes));
                 }
-                references.add(new NetherFloorSpireConflicts.Reference(name, ref.x, ref.z, boxes));
             }
         }
         return NetherFloorSpireConflicts.conflict(spire, references);
@@ -212,6 +262,18 @@ public final class NetherFloorSpirePiece extends StructurePiece {
             case WARPED_WART_BLOCK -> Blocks.WARPED_WART_BLOCK.defaultBlockState();
             case OBSIDIAN -> Blocks.OBSIDIAN.defaultBlockState();
             case CRYING_OBSIDIAN -> Blocks.CRYING_OBSIDIAN.defaultBlockState();
+            case AIR -> Blocks.AIR.defaultBlockState();
+            case STAIRS_NORTH -> stairs(Direction.NORTH);
+            case STAIRS_EAST -> stairs(Direction.EAST);
+            case STAIRS_SOUTH -> stairs(Direction.SOUTH);
+            case STAIRS_WEST -> stairs(Direction.WEST);
         };
+    }
+
+    private static BlockState stairs(Direction facing) {
+        return Blocks.POLISHED_BLACKSTONE_BRICK_STAIRS.defaultBlockState()
+                .setValue(StairBlock.FACING, facing)
+                .setValue(StairBlock.HALF, Half.BOTTOM)
+                .setValue(StairBlock.SHAPE, StairsShape.STRAIGHT);
     }
 }
