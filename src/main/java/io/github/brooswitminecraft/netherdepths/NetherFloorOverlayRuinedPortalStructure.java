@@ -80,6 +80,7 @@ public final class NetherFloorOverlayRuinedPortalStructure extends Structure imp
     private static final AtomicLong CONSIDERED = new AtomicLong();
     private static final AtomicLong REJECTED_BIOME = new AtomicLong();
     private static final AtomicLong REJECTED_BAND = new AtomicLong();
+    private static final AtomicLong REJECTED_NO_GROUND = new AtomicLong();
     private static final AtomicLong REJECTED_DEEP_DARK = new AtomicLong();
     private static final AtomicLong ACCEPTED = new AtomicLong();
 
@@ -103,6 +104,7 @@ public final class NetherFloorOverlayRuinedPortalStructure extends Structure imp
     public static String startCounts() {
         return "considered " + CONSIDERED.get() + ", started " + ACCEPTED.get()
                 + ", rejected: not in a Nether ruined portal biome " + REJECTED_BIOME.get()
+                + ", no row with three solid corners " + REJECTED_NO_GROUND.get()
                 + ", writes outside the unblended band " + REJECTED_BAND.get()
                 + ", near Deep Dark " + REJECTED_DEEP_DARK.get();
     }
@@ -167,6 +169,11 @@ public final class NetherFloorOverlayRuinedPortalStructure extends Structure imp
         DensityFunction density = entry.netherRandomState().router().finalDensity();
         int y = NetherFloorOverlayStructureFit.ruinedPortalY(corners, start, lowest, (bx, by, bz) ->
                 NetherFloorOverlayTerrain.netherDensityAt(density, bx, by, bz, lowerY) > NetherFloorOverlayTerrain.SOLID_THRESHOLD);
+        if (y == Integer.MIN_VALUE) {
+            // No ground contact anywhere in the searched rows: no portal, rather than vanilla's lowest-row fallback.
+            REJECTED_NO_GROUND.incrementAndGet();
+            return Optional.empty();
+        }
         BlockPos pos = new BlockPos(origin.getX(), y, origin.getZ());
 
         BiomeSource biomeSource = context.biomeSource();

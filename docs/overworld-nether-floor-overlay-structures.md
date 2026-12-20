@@ -49,8 +49,11 @@ until air sits on a solid block, above Nether sea level (32). The fossil is plac
 
 **Ruined portal.** Vanilla's Nether setup is ported (air pocket 0.5, mossiness 0, blackstone
 replacement on, no vines, not overgrown, not cold; 5% giant portals). The height is vanilla's
-Nether range mapped onto the band, and the portal settles where three of the template's four
-corners are solid in the pure Nether terrain. The checked box includes the netherrack spread
+Nether range mapped onto the band, and the portal settles on the first row, walking down,
+where three of the template's four corners are solid in the pure Nether terrain. If no row in
+that range has three solid corners (a tall cavern, for example), there is no portal. Vanilla
+falls back to its lowest row there; the overlay does not, so a portal always has ground
+contact. `/netherdepths structures` counts these as "no row with three solid corners". The checked box includes the netherrack spread
 and drips vanilla writes around the template (13 blocks out from the centre, 12 below).
 
 ### Why fossils and portals must sit in the unblended rows
