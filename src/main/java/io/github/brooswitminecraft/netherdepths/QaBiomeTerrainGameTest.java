@@ -352,6 +352,7 @@ public final class QaBiomeTerrainGameTest {
         Map<String, String> counts = NetherFloorBandFeatures.placementCounts();
         LOGGER.info("NDQA glow band pass attempts/placed: glowstone_extra {} glowstone {} weeping_vines {} (ore_magma {} for scale)",
                 counts.get("glowstone_extra"), counts.get("glowstone"), counts.get("weeping_vines"), counts.get("ore_magma"));
+        LOGGER.info("NDQA glow all band features attempts/placed: {}", counts);
         if (examples.size() < NetherFloorTerrainProfiles.Profile.values().length) {
             helper.fail("NDQA stop: found " + examples.size() + " of 5 biome examples");
             return;
