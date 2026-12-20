@@ -127,7 +127,7 @@ idea {
     }
 }
 
-// QA branch qa/rc-john only (never merged): put the sha512-checked FreeTerraForged jar that the
+// QA branch qa/spire-geode-* only (never merged): put the sha512-checked FreeTerraForged jar that the
 // QA workflow passes in on the game test server's runtime classpath, and pass the QA world seed. Nothing else uses them.
 if (project.hasProperty('qaFtfJar')) {
     tasks.named('runGameTestServer').configure {

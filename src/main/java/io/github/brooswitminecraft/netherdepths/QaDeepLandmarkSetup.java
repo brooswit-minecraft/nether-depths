@@ -18,7 +18,7 @@ import net.neoforged.neoforge.event.AddPackFindersEvent;
 import org.slf4j.Logger;
 
 /**
- * QA branch qa/rc-john only, never merged or shipped. Both hooks act only when the QA workflow asks:
+ * QA branch qa/spire-geode-* only, never merged or shipped. Both hooks act only when the QA workflow asks:
  * <ul>
  *   <li>the system property {@code netherdepths.qaSeed} sets the game test world's seed and turns structure
  *   generation on, as in a normal new world (vanilla's game test world has it off);</li>

@@ -1,23 +1,21 @@
-name: QA release candidate for John
+name: QA Spire room above a geode
 
-# QA-only branch workflow (never on main or pull requests). One integrated generated-world check of the release
-# candidate rc/nether-depths-john (PR #26) exactly as it stands, plus only the existing QA probes, copied unchanged:
-# QaSpireTowerGameTest (Spire route and side dungeons), QaBandOresGameTest (band deepslate ores, Basalt Deltas
-# included), QaPortalRatesGameTest (scattered intact, lit and ruined portals) and QaFortressRouteGameTest (the
-# reachable portal frame at each overlay fortress). One fresh throwaway world made from FreeTerraForged 1.0.0's deep
-# preset (floor y -256), seed 500500500, overlay depth 64, every other setting at the candidate's own default
-# (native lava off, band ores, biome terrain and lava pools on). The preset is generated exactly as Smooth Slopes
-# f3be082 generates it (its own runFtfPresetData); nothing from that repo's dedicated-server or EULA steps is used.
+# QA-only branch workflow (never on main or pull requests). One focused regression for the Spire side room a live
+# check could not reach at 1256 -220 1179 (amethyst geode seen 8 blocks below): QaSpireTowerGameTest, targeted at
+# the Spire in the region holding 1256, 1144, with a report of geode blocks in and around its side dungeons. Same
+# throwaway world as qa/rc-john: FreeTerraForged 1.0.0's deep preset (floor y -256, generated exactly as Smooth
+# Slopes f3be082 generates it), seed 500500500, overlay depth 64, every other setting at the candidate's default.
+# qa/spire-geode-rc runs it on the release candidate as it stands; qa/spire-geode-fix on the candidate with the fix.
 # Writes only the throwaway game test world.
 on:
   push:
-    branches: [qa/rc-john]
+    branches: [qa/spire-geode-rc, qa/spire-geode-fix]
 
 permissions:
   contents: read
 
 jobs:
-  rc-john:
+  spire-geode:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -104,7 +102,7 @@ jobs:
           LOG=run/logs/latest.log
           if [ ! -f "$LOG" ]; then echo "::error::no latest.log"; exit 0; fi
           {
-            echo '## QA release candidate for John (PR #26)'
+            echo '## QA Spire room above a geode'
             echo
             echo "commit: $GITHUB_SHA"
             echo
@@ -129,27 +127,6 @@ jobs:
           [ -f "$LOG" ] || exit 0
           grep -E 'NDQA (SHALLOWEST|DEEPEST|openings:|wide openings|retained rooms|side room best|waypoints|mods)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Spire walk::/"
 
-      - name: Report the band ores
-        if: always()
-        run: |
-          LOG=run/logs/latest.log
-          [ -f "$LOG" ] || exit 0
-          grep -E 'NDQA (ores|native|counters|chunkhash|comp)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Band ores::/"
-
-      - name: Report the portal rates and frames
-        if: always()
-        run: |
-          LOG=run/logs/latest.log
-          [ -f "$LOG" ] || exit 0
-          grep -E 'NDQA (rate|frame|lit|travel|report)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Portals::/"
-
-      - name: Report the fortress portal
-        if: always()
-        run: |
-          LOG=run/logs/latest.log
-          [ -f "$LOG" ] || exit 0
-          grep -E 'NDQA (fortress|counts|walk)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Fortress portal::/"
-
       - name: Report the route lines
         if: always()
         run: |
@@ -171,10 +148,24 @@ jobs:
           [ -f "$LOG" ] || exit 0
           grep -E 'netherdepths spire: ' "$LOG" | sed -E 's/^.*netherdepths spire: (.*)$/\1/' | head -10 | sed -E "s/^/::notice title=spire report::/"
 
+      - name: Print the QA lines
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA|netherdepths spire: |tests? (passed|failed)|Exception|Caused by' "$LOG" | sed -E 's/^\[[^]]*\] //' | cut -c1-4000 | head -200
+
+      - name: Report the geode lines
+        if: always()
+        run: |
+          LOG=run/logs/latest.log
+          [ -f "$LOG" ] || exit 0
+          grep -E 'NDQA (geode|column|target)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=Geode::/"
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-rc-john-logs
+          name: qa-spire-geode-logs
           path: run/logs/
           if-no-files-found: warn

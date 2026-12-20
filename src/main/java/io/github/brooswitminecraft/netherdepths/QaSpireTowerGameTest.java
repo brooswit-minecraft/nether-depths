@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -24,13 +25,13 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.slf4j.Logger;
 
 /**
- * QA branch qa/spire-branches only (#19 biome terrain + #21 tower with seeded side mini-dungeons, #19's density
- * adapter, lava off), never merged or shipped.
+ * QA branches qa/spire-geode-* only, never merged or shipped (copied from qa/spire-branches; only the site
+ * search and the geode report differ).
  *
  * <p>In the throwaway game test world, built from FreeTerraForged 1.0.0's deep preset (floor y -256) with
- * seed 500500500, the overlay on for the Overworld at depth 64 and native lava off, this finds the nearest
- * natural Nether Spire site to x 0, z 0 at the normal rarity (regions in rings, at most
- * {@value #REGION_RADIUS} out), lets normal generation build the chunks it covers (at most
+ * seed 500500500, the overlay on for the Overworld at depth 64 and native lava off, this takes the natural Nether
+ * Spire in the region holding {@value #TARGET_X}, {@value #TARGET_Z} (the one a live check found with a side room
+ * it could not reach, above an amethyst geode), lets normal generation build the chunks it covers (at most
  * {@value #MAX_CHUNKS}), and then checks on the blocks actually in the world: the stair route from the surface
  * entrance down to the lowest storey and back and up to the top storey, three clear rows over every step, every
  * storey's way up and down, that no air of the route was filled by a later pass, and that every retained
@@ -47,7 +48,11 @@ public final class QaSpireTowerGameTest {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long EXPECTED_SEED = 500500500L;
     private static final int EXPECTED_MIN_Y = -256;
-    private static final int REGION_RADIUS = 3;
+    private static final int TARGET_X = 1256;
+    private static final int TARGET_Z = 1144;
+    /** The room the live check could not reach, and the column under it where it saw a geode. */
+    private static final int ROOM_X = 1256;
+    private static final int ROOM_Z = 1179;
     private static final int MAX_CHUNKS = 100;
     private static final int NATURAL_BOX = 28;
     /** Open cells in one dungeon for its opening to count as naturally wide (about a doorway and more). */
@@ -88,36 +93,21 @@ public final class QaSpireTowerGameTest {
         double chance = NetherFloorOverlayConfig.spireChance();
         long seed = level.getSeed();
 
-        NetherFloorSpireStructure.Site site = null;
-        ChunkPos siteChunk = null;
-        search:
-        for (int ring = 0; ring <= REGION_RADIUS; ring++) {
-            for (int rx = -ring; rx <= ring; rx++) {
-                for (int rz = -ring; rz <= ring; rz++) {
-                    if (Math.max(Math.abs(rx), Math.abs(rz)) != ring
-                            || !NetherFloorSpireMath.rollPasses(seed, salt, rx, rz, chance)) {
-                        continue;
-                    }
-                    ChunkPos chunk = new ChunkPos(NetherFloorSpireMath.candidateChunkX(seed, salt, rx, rz, regionChunks),
-                            NetherFloorSpireMath.candidateChunkZ(seed, salt, rx, rz, regionChunks));
-                    NetherFloorSpireStructure.Evaluation evaluation = NetherFloorSpireStructure.evaluate(entry, generator,
-                            generator.getBiomeSource(), randomState, level, seed, chunk);
-                    if (evaluation.site() == null) {
-                        LOGGER.info("NDQA candidate region {},{} chunk {},{}: no spire ({}; {})", rx, rz, chunk.x, chunk.z,
-                                evaluation.rejection(), evaluation.detail());
-                        continue;
-                    }
-                    NetherFloorSpireShape s = evaluation.site().shape();
-                    LOGGER.info("NDQA candidate region {},{} chunk {},{}: SPIRE centre {} {}, root y {}, surface y {}, top y {}, {}",
-                            rx, rz, chunk.x, chunk.z, s.centerX(), s.centerZ(), s.rootY(), s.surfaceY(), s.topY(), s.tower());
-                    site = evaluation.site();
-                    siteChunk = chunk;
-                    break search;
-                }
-            }
-        }
+        // QA branch qa/spire-geode only: the one Spire the live check found (locate gave 1256, 1144), in its own region.
+        int rx = Math.floorDiv(SectionPos.blockToSectionCoord(TARGET_X), regionChunks);
+        int rz = Math.floorDiv(SectionPos.blockToSectionCoord(TARGET_Z), regionChunks);
+        ChunkPos siteChunk = new ChunkPos(NetherFloorSpireMath.candidateChunkX(seed, salt, rx, rz, regionChunks),
+                NetherFloorSpireMath.candidateChunkZ(seed, salt, rx, rz, regionChunks));
+        NetherFloorSpireStructure.Evaluation evaluation = NetherFloorSpireStructure.evaluate(entry, generator,
+                generator.getBiomeSource(), randomState, level, seed, siteChunk);
+        NetherFloorSpireStructure.Site site = evaluation.site();
+        LOGGER.info("NDQA target region {},{} (block {} {}) roll {} candidate chunk {},{}: {}", rx, rz, TARGET_X, TARGET_Z,
+                NetherFloorSpireMath.rollPasses(seed, salt, rx, rz, chance), siteChunk.x, siteChunk.z,
+                site == null ? "no spire (" + evaluation.rejection() + "; " + evaluation.detail() + ")"
+                        : "SPIRE centre " + site.shape().centerX() + " " + site.shape().centerZ() + ", root y " + site.shape().rootY()
+                                + ", surface y " + site.shape().surfaceY() + ", top y " + site.shape().topY() + ", " + site.shape().tower());
         if (site == null) {
-            helper.fail("NDQA stop: no valid spire site within " + REGION_RADIUS + " regions of 0,0");
+            helper.fail("NDQA stop: no spire in the target region");
             return;
         }
 
@@ -387,6 +377,57 @@ public final class QaSpireTowerGameTest {
         }
         LOGGER.info("NDQA rooms unreachable {}/{}; first: {}; dungeon blocks differing from the shape (not openings) by shape->world {}",
                 report.roomsUnreachable(), report.roomsChecked(), roomWhy, differing);
+        // QA branch qa/spire-geode only: amethyst geode blocks in and around the side dungeons, and the column under the
+        // room the live check could not reach. A geode block in a cell the dungeon builds means a geode wrote there after
+        // the spire; an opening (dungeon block missing, air in the world) next to geode blocks means a geode cavity was
+        // there before the spire and the dungeon left it open.
+        java.util.Map<String, Integer> geodeInCells = new java.util.TreeMap<>();
+        int geodeNear = 0;
+        int openingsByGeode = 0;
+        String firstGeodeCell = "none";
+        String firstGeodeOpening = "none";
+        for (NetherFloorSpireShape.Dungeon d : t.dungeons()) {
+            int[] b = shape.dungeonBox(d);
+            for (int x = b[0] - 8; x <= b[3] + 8; x++) {
+                for (int z = b[2] - 8; z <= b[5] + 8; z++) {
+                    for (int y = b[1] - 8; y <= b[4] + 8; y++) {
+                        BlockState state = level.getBlockState(check.set(x, y, z));
+                        NetherFloorSpireShape.Material material = shape.dungeonOutside(x, y, z) ? shape.materialAt(x, y, z) : null;
+                        if (geode(state)) {
+                            if (material != null) {
+                                geodeInCells.merge(material + "->" + stateName(state), 1, Integer::sum);
+                                if ("none".equals(firstGeodeCell)) {
+                                    firstGeodeCell = x + " " + y + " " + z + " " + shape.dungeonPart(x, y, z) + " " + stateName(state);
+                                }
+                            } else {
+                                geodeNear++;
+                            }
+                        } else if (material != null && material != NetherFloorSpireShape.Material.AIR && state.isAir()) {
+                            for (int side = 0; side < 6; side++) {
+                                if (geode(level.getBlockState(check.set(x + (side == 0 ? 1 : side == 1 ? -1 : 0),
+                                        y + (side == 2 ? 1 : side == 3 ? -1 : 0), z + (side == 4 ? 1 : side == 5 ? -1 : 0))))) {
+                                    openingsByGeode++;
+                                    if ("none".equals(firstGeodeOpening)) {
+                                        firstGeodeOpening = x + " " + y + " " + z + " " + shape.dungeonPart(x, y, z);
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        LOGGER.info("NDQA geode blocks in cells the dungeons build {} (first {}); geode blocks within 8 of a dungeon, not its cells {}; "
+                + "dungeon blocks left open beside a geode block {} (first {})", geodeInCells, firstGeodeCell, geodeNear,
+                openingsByGeode, firstGeodeOpening);
+        StringBuilder column = new StringBuilder();
+        for (int y = -210; y >= -236; y--) {
+            NetherFloorSpireShape.Material m = shape.materialAt(ROOM_X, y, ROOM_Z);
+            column.append(' ').append(y).append('=').append(stateName(level.getBlockState(check.set(ROOM_X, y, ROOM_Z))))
+                    .append(m == null ? "" : "(shape " + m + ")");
+        }
+        LOGGER.info("NDQA column {} {} (world block, shape block):{}", ROOM_X, ROOM_Z, column);
         NetherFloorSpireRoute.Pos room = sideRoom(level, shape);
 
         // Interior not filled: every block of the protected boxes compared with the shape, air and stairs included.
@@ -445,6 +486,14 @@ public final class QaSpireTowerGameTest {
             return;
         }
         helper.succeed();
+    }
+
+    /** Blocks an amethyst geode places. */
+    private static boolean geode(BlockState state) {
+        return state.is(net.minecraft.world.level.block.Blocks.AMETHYST_BLOCK) || state.is(net.minecraft.world.level.block.Blocks.BUDDING_AMETHYST)
+                || state.is(net.minecraft.world.level.block.Blocks.CALCITE) || state.is(net.minecraft.world.level.block.Blocks.SMOOTH_BASALT)
+                || state.is(net.minecraft.world.level.block.Blocks.SMALL_AMETHYST_BUD) || state.is(net.minecraft.world.level.block.Blocks.MEDIUM_AMETHYST_BUD)
+                || state.is(net.minecraft.world.level.block.Blocks.LARGE_AMETHYST_BUD) || state.is(net.minecraft.world.level.block.Blocks.AMETHYST_CLUSTER);
     }
 
     /** World blocks as a player walks them outside the tower: plants and other blocks with no collision count as air. */
