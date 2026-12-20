@@ -24,7 +24,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.slf4j.Logger;
 
 /**
- * QA branch qa/tower-terrain only (#19 biome terrain + #21 walkable tower), never merged or shipped.
+ * QA branch qa/tower-terrain only (#19 biome terrain + #21 walkable tower, lava off), never merged or shipped.
  *
  * <p>In the throwaway game test world, built from FreeTerraForged 1.0.0's deep preset (floor y -256) with
  * seed 500500500, the overlay on for the Overworld at depth 64 and native lava off, this finds the nearest
@@ -35,7 +35,9 @@ import org.slf4j.Logger;
  * every step, every storey's way up and down, and that no air of the route was filled by a later pass. Then it
  * walks on from the exit landing onto the natural band floor (no spire blocks under foot) at least
  * {@value #NATURAL_REACH} blocks out and back, and finds a wide storey's farthest side-room floor reachable
- * from the main route, so the player test has entrance, side-room and exit waypoints.
+ * from the main route, so the player test has entrance, side-room and exit waypoints. It also walks #25's Basalt
+ * Deltas route, then lets the exit and route chunks tick for {@value #FLUID_TICKS} game ticks (lava flows, with
+ * or without Flowing Fluids on the classpath) and walks the exit and the route again.
  */
 @GameTestHolder(NetherDepthsMod.MODID)
 @PrefixGameTestTemplate(false)
@@ -48,16 +50,22 @@ public final class QaSpireTowerGameTest {
     private static final int MAX_CHUNKS = 100;
     private static final int NATURAL_REACH = 16;
     private static final int NATURAL_BOX = 28;
+    private static final int FLUID_TICKS = 1200;
+    // #25's QA Basalt Deltas route on this seed (stand positions); support blocks are one lower.
+    private static final NetherFloorSpireRoute.Pos BASALT_FROM = new NetherFloorSpireRoute.Pos(-170, -243, 199);
+    private static final NetherFloorSpireRoute.Pos BASALT_TO = new NetherFloorSpireRoute.Pos(-132, -249, 169);
 
     private QaSpireTowerGameTest() {
     }
 
-    @GameTest(template = "qa_empty", timeoutTicks = 400)
+    @GameTest(template = "qa_empty", timeoutTicks = 2400)
     public static void naturalSpireTowerIsWalkable(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkGenerator generator = level.getChunkSource().getGenerator();
         RandomState randomState = level.getChunkSource().randomState();
         NetherFloorOverlayRegistry.Entry entry = NetherFloorOverlayFortressStructure.activeEntry(generator);
+        LOGGER.info("NDQA mods {}", net.neoforged.fml.ModList.get().getMods().stream().map(m -> m.getModId() + "@" + m.getVersion())
+                .filter(m -> !m.startsWith("minecraft@") && !m.startsWith("neoforge@")).toList());
         LOGGER.info("NDQA boot seed={} minY={} maxYExclusive={} overlayActive={} band={} nativeLava={} spire={} "
                         + "spireRegionChunks={} spireChance={} spireTestEveryRegion={}",
                 level.getSeed(), level.getMinBuildHeight(), level.getMaxBuildHeight(), entry != null,
@@ -237,13 +245,114 @@ public final class QaSpireTowerGameTest {
         LOGGER.info("NDQA waypoints entrance {} {} {}; side room {}; exit landing {} {} {}; natural floor {}", in.x(), in.y() + 1,
                 in.z(), room == null ? "none" : room.x() + " " + (room.y() + 1) + " " + room.z(), out.x(), out.y() + 1, out.z(),
                 outsideGoal == null ? "none" : outsideGoal.x() + " " + (outsideGoal.y() + 1) + " " + outsideGoal.z());
-        if (reported < 1 || !report.ok() || filledAir > 0 || outsideGoal == null || !outsideBack || room == null) {
-            helper.fail("NDQA result: not walkable end to end (reported " + reported + ", route ok " + report.ok()
-                    + ", filled air " + filledAir + ", natural floor " + (outsideGoal != null) + ", back " + outsideBack
-                    + ", side room " + (room != null) + ")");
+        if (reported < 1 || !report.ok() || filledAir > 0) {
+            helper.fail("NDQA result: tower not walkable (reported " + reported + ", route ok " + report.ok() + ", filled air "
+                    + filledAir + ")");
             return;
         }
-        helper.succeed();
+        final String earlier = (outsideGoal == null ? " natural floor not reached;" : !outsideBack ? " no way back from natural floor;" : "")
+                + (room == null ? " no side room;" : "");
+        // #25's Basalt Deltas route, and a fluid-tick pass over the exit and the route.
+        NetherFloorSpireRoute.Pos mid = new NetherFloorSpireRoute.Pos((BASALT_FROM.x() + BASALT_TO.x()) / 2, BASALT_FROM.y(),
+                (BASALT_FROM.z() + BASALT_TO.z()) / 2);
+        int boxX = Math.abs(BASALT_FROM.x() - BASALT_TO.x()) / 2 + 12;
+        int boxZ = Math.abs(BASALT_FROM.z() - BASALT_TO.z()) / 2 + 12;
+        List<ChunkPos> ticking = new ArrayList<>();
+        for (int cx = (mid.x() - boxX) >> 4; cx <= (mid.x() + boxX) >> 4; cx++) {
+            for (int cz = (mid.z() - boxZ) >> 4; cz <= (mid.z() + boxZ) >> 4; cz++) {
+                ticking.add(new ChunkPos(cx, cz));
+            }
+        }
+        int r = (NATURAL_BOX >> 4) + 1;
+        for (int cx = (out.x() >> 4) - r; cx <= (out.x() >> 4) + r; cx++) {
+            for (int cz = (out.z() >> 4) - r; cz <= (out.z() >> 4) + r; cz++) {
+                ticking.add(new ChunkPos(cx, cz));
+            }
+        }
+        for (ChunkPos c : ticking) {
+            level.getChunk(c.x, c.z);
+        }
+        boolean basaltOk = basaltRoute(level, mid, boxX, boxZ, entry, "before ticks");
+        int[] lavaBefore = {lavaNear(level, out, 8), lavaNear(level, mid, Math.max(boxX, boxZ))};
+        LOGGER.info("NDQA fluids before ticks: lava within 8 of the exit landing {}, in the basalt route box {}", lavaBefore[0],
+                lavaBefore[1]);
+        for (ChunkPos c : ticking) {
+            level.setChunkForced(c.x, c.z, true); // throwaway QA world only, so the fluids actually tick
+        }
+        final NetherFloorSpireRoute.Pos goalFinal = outsideGoal;
+        final NetherFloorSpireRoute.Pos outFinal = out;
+        final boolean basaltBefore = basaltOk;
+        helper.runAfterDelay(FLUID_TICKS, () -> {
+            int lavaExit = lavaNear(level, outFinal, 8);
+            int lavaRoute = lavaNear(level, mid, Math.max(boxX, boxZ));
+            boolean exitThere = goalFinal != null
+                    && naturalWalk(level, shape, outFinal, outFinal, entry, p -> p.equals(goalFinal)) != null;
+            boolean exitBack = goalFinal != null
+                    && naturalWalk(level, shape, goalFinal, outFinal, entry, p -> p.equals(outFinal)) != null;
+            boolean basaltAfter = basaltRoute(level, mid, boxX, boxZ, entry, "after " + FLUID_TICKS + " ticks");
+            LOGGER.info("NDQA fluids after {} ticks: lava within 8 of the exit landing {} (was {}), in the basalt route box {} (was {}); "
+                            + "exit landing to natural floor {}, back {}; basalt route {} (was {})", FLUID_TICKS, lavaExit, lavaBefore[0],
+                    lavaRoute, lavaBefore[1], exitThere ? "walkable" : "BLOCKED", exitBack ? "walkable" : "BLOCKED",
+                    basaltAfter ? "walkable" : "BLOCKED", basaltBefore ? "walkable" : "BLOCKED");
+            for (ChunkPos c : ticking) {
+                level.setChunkForced(c.x, c.z, false);
+            }
+            if (!earlier.isEmpty() || !exitThere || !exitBack || !basaltAfter || !basaltBefore) {
+                helper.fail("NDQA result:" + earlier + " after fluid ticks exit " + exitThere + "/" + exitBack + ", basalt route "
+                        + basaltBefore + "/" + basaltAfter);
+                return;
+            }
+            helper.succeed();
+        });
+    }
+
+    /** #25's Basalt Deltas route walked on this world's blocks, never standing in or on lava. */
+    private static boolean basaltRoute(ServerLevel level, NetherFloorSpireRoute.Pos mid, int boxX, int boxZ,
+            NetherFloorOverlayRegistry.Entry entry, String when) {
+        List<NetherFloorSpireRoute.Pos> path = naturalWalk(level, BASALT_FROM, mid, boxX, boxZ, entry, p -> p.equals(BASALT_TO));
+        if (path == null) {
+            NetherFloorSpireRoute.Blocks blocks = naturalBlocks(level);
+            LOGGER.info("NDQA basalt route {}: BLOCKED from {} {} {} (start support {}, head {} {}) to {} {} {}", when, BASALT_FROM.x(),
+                    BASALT_FROM.y() + 1, BASALT_FROM.z(), blocks.at(BASALT_FROM.x(), BASALT_FROM.y(), BASALT_FROM.z()),
+                    blocks.at(BASALT_FROM.x(), BASALT_FROM.y() + 1, BASALT_FROM.z()),
+                    blocks.at(BASALT_FROM.x(), BASALT_FROM.y() + 2, BASALT_FROM.z()), BASALT_TO.x(), BASALT_TO.y() + 1, BASALT_TO.z());
+            return false;
+        }
+        StringBuilder pts = new StringBuilder();
+        int nearLava = 0;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < path.size(); i++) {
+            NetherFloorSpireRoute.Pos p = path.get(i);
+            if (lavaNear(level, p, 3) > 0) {
+                nearLava++;
+            }
+            if (i % Math.max(1, path.size() / 8) == 0 || i == path.size() - 1) {
+                pts.append(' ').append(p.x()).append(' ').append(p.y() + 1).append(' ').append(p.z()).append(';');
+            }
+        }
+        String biome = level.getBiome(pos.set(mid.x(), mid.y() + 1, mid.z())).unwrapKey().map(k -> k.location().getPath()).orElse("?");
+        LOGGER.info("NDQA basalt route {}: {} steps, {} of {} places within 3 of lava, mid biome {}; stand:{}", when, path.size() - 1,
+                nearLava, path.size(), biome, pts);
+        return true;
+    }
+
+    /** Lava blocks (source or flowing) within a cube of half-size {@code r} round {@code p}. */
+    private static int lavaNear(ServerLevel level, NetherFloorSpireRoute.Pos p, int r) {
+        int n = 0;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int x = p.x() - r; x <= p.x() + r; x++) {
+            for (int z = p.z() - r; z <= p.z() + r; z++) {
+                if (level.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) {
+                    continue;
+                }
+                for (int y = p.y() - r; y <= p.y() + r; y++) {
+                    if (level.getFluidState(pos.set(x, y, z)).is(net.minecraft.tags.FluidTags.LAVA)) {
+                        n++;
+                    }
+                }
+            }
+        }
+        return n;
     }
 
     /** World blocks as a player walks them outside the tower: plants and other blocks with no collision count as air. */
@@ -270,6 +379,12 @@ public final class QaSpireTowerGameTest {
     private static List<NetherFloorSpireRoute.Pos> naturalWalk(ServerLevel level, NetherFloorSpireShape shape,
             NetherFloorSpireRoute.Pos from, NetherFloorSpireRoute.Pos landing, NetherFloorOverlayRegistry.Entry entry,
             java.util.function.Predicate<NetherFloorSpireRoute.Pos> goal) {
+        return naturalWalk(level, from, landing, NATURAL_BOX, NATURAL_BOX, entry, goal);
+    }
+
+    private static List<NetherFloorSpireRoute.Pos> naturalWalk(ServerLevel level, NetherFloorSpireRoute.Pos from,
+            NetherFloorSpireRoute.Pos landing, int boxX, int boxZ, NetherFloorOverlayRegistry.Entry entry,
+            java.util.function.Predicate<NetherFloorSpireRoute.Pos> goal) {
         NetherFloorSpireRoute.Blocks blocks = naturalBlocks(level);
         int lower = (int) Math.floor(entry.bounds().lowerY());
         int upper = (int) Math.ceil(entry.bounds().upperY());
@@ -294,7 +409,7 @@ public final class QaSpireTowerGameTest {
                 for (int dy = -1; dy <= 1; dy++) {
                     NetherFloorSpireRoute.Pos q = new NetherFloorSpireRoute.Pos(p.x() + NetherFloorSpireShape.DX[d], p.y() + dy,
                             p.z() + NetherFloorSpireShape.DZ[d]);
-                    if (Math.abs(q.x() - landing.x()) > NATURAL_BOX || Math.abs(q.z() - landing.z()) > NATURAL_BOX
+                    if (Math.abs(q.x() - landing.x()) > boxX || Math.abs(q.z() - landing.z()) > boxZ
                             || q.y() < lower || q.y() > upper + 8 || previous.containsKey(q)) {
                         continue;
                     }
@@ -324,8 +439,46 @@ public final class QaSpireTowerGameTest {
         List<NetherFloorSpireRoute.Pos> path = naturalWalk(level, shape, landing, landing, entry,
                 p -> natural(shape, p) && Math.max(Math.abs(p.x() - landing.x()), Math.abs(p.z() - landing.z())) >= NATURAL_REACH);
         if (path == null) {
-            LOGGER.info("NDQA outside from the exit landing {} {} {}: no natural floor {} blocks out within {} (BLOCKED)",
-                    landing.x(), landing.y() + 1, landing.z(), NATURAL_REACH, NATURAL_BOX);
+            // What the walk did reach, and the natural floor heights straight out from the landing.
+            int[] reach = {0, 0, 0};
+            NetherFloorSpireRoute.Pos[] farthest = {landing};
+            naturalWalk(level, shape, landing, landing, entry, p -> {
+                reach[0]++;
+                int d = Math.max(Math.abs(p.x() - landing.x()), Math.abs(p.z() - landing.z()));
+                if (natural(shape, p)) {
+                    reach[1]++;
+                }
+                if (d > reach[2]) {
+                    reach[2] = d;
+                    farthest[0] = p;
+                }
+                return false;
+            });
+            NetherFloorSpireRoute.Blocks blocks = naturalBlocks(level);
+            int dir = shape.tower().exitDir();
+            StringBuilder profile = new StringBuilder();
+            for (int d = 0; d <= 20; d += 2) {
+                int x = landing.x() + NetherFloorSpireShape.DX[dir] * d;
+                int z = landing.z() + NetherFloorSpireShape.DZ[dir] * d;
+                profile.append(" d").append(d).append(':');
+                int found = 0;
+                for (int y = landing.y() + 8; y >= entry.bounds().lowerY() && found < 3; y--) {
+                    if (blocks.at(x, y, z).support() && blocks.at(x, y + 1, z) == NetherFloorSpireRoute.Kind.AIR
+                            && blocks.at(x, y + 2, z) == NetherFloorSpireRoute.Kind.AIR) {
+                        profile.append(found == 0 ? "" : ",").append(y + 1);
+                        found++;
+                    }
+                }
+                if (found == 0) {
+                    profile.append('-');
+                }
+            }
+            NetherFloorSpireRoute.Pos f = farthest[0];
+            LOGGER.info("NDQA outside from the exit landing {} {} {}: no natural floor {} blocks out within {} (BLOCKED); landing "
+                            + "support {} head {} {}; reached {} places ({} natural), farthest {} {} {} at {}; stand heights straight out:{}",
+                    landing.x(), landing.y() + 1, landing.z(), NATURAL_REACH, NATURAL_BOX,
+                    blocks.at(landing.x(), landing.y(), landing.z()), blocks.at(landing.x(), landing.y() + 1, landing.z()),
+                    blocks.at(landing.x(), landing.y() + 2, landing.z()), reach[0], reach[1], f.x(), f.y() + 1, f.z(), reach[2], profile);
             return null;
         }
         int firstNatural = -1;
@@ -363,37 +516,49 @@ public final class QaSpireTowerGameTest {
         return goal;
     }
 
-    /** The widest storey's farthest floor place reachable from its main walkway on the same storey, inside the tower. */
+    /** Over every storey wide enough for side rooms: the farthest floor place walkable from its walkway on that storey. */
     private static NetherFloorSpireRoute.Pos sideRoom(ServerLevel level, NetherFloorSpireShape shape) {
-        int widest = shape.lowestStorey();
+        NetherFloorSpireRoute.Blocks blocks = NetherFloorSpireCommand.worldBlocks(level);
+        NetherFloorSpireRoute.Pos best = null;
+        int bestC = -1;
+        int bestPlaces = 0;
+        int storeysWithRooms = 0;
+        StringBuilder perStorey = new StringBuilder();
         for (int j = shape.lowestStorey(); j <= shape.highestStorey(); j++) {
-            if (shape.storeyRadius(j) > shape.storeyRadius(widest)) {
-                widest = j;
+            if (shape.storeyRadius(j) < NetherFloorSpireShape.ROOM_RADIUS) {
+                continue;
+            }
+            storeysWithRooms++;
+            int floorY = shape.storeyFloor(j);
+            java.util.Set<NetherFloorSpireRoute.Pos> seen = new java.util.HashSet<>();
+            NetherFloorSpireRoute.Pos[] far = {null};
+            int[] farC = {-1};
+            NetherFloorSpireRoute.walk(blocks, NetherFloorSpireRoute.storeyFloor(shape, j),
+                    (x, y, z) -> y == floorY && shape.isProtected(x, y, z), p -> {
+                        seen.add(p);
+                        int c = Math.max(Math.abs(p.x() - shape.centerX()), Math.abs(p.z() - shape.centerZ()));
+                        if (c > farC[0]) {
+                            farC[0] = c;
+                            far[0] = p;
+                        }
+                        return false;
+                    }, 20_000);
+            if (perStorey.length() < 300) {
+                perStorey.append(' ').append(floorY).append(':').append(seen.size()).append('/').append(farC[0]);
+            }
+            if (far[0] != null && (farC[0] > bestC || (farC[0] == bestC && seen.size() > bestPlaces))) {
+                best = far[0];
+                bestC = farC[0];
+                bestPlaces = seen.size();
             }
         }
-        int floorY = shape.storeyFloor(widest);
-        NetherFloorSpireRoute.Blocks blocks = NetherFloorSpireCommand.worldBlocks(level);
-        NetherFloorSpireRoute.Pos start = NetherFloorSpireRoute.storeyFloor(shape, widest);
-        java.util.Set<NetherFloorSpireRoute.Pos> seen = new java.util.HashSet<>();
-        NetherFloorSpireRoute.Pos[] far = {null};
-        NetherFloorSpireRoute.walk(blocks, start, (x, y, z) -> y == floorY && shape.isProtected(x, y, z), p -> {
-            seen.add(p);
-            int c = Math.max(Math.abs(p.x() - shape.centerX()), Math.abs(p.z() - shape.centerZ()));
-            if (far[0] == null || c > Math.max(Math.abs(far[0].x() - shape.centerX()), Math.abs(far[0].z() - shape.centerZ()))) {
-                far[0] = p;
-            }
-            return false;
-        }, 20_000);
-        if (far[0] == null) {
-            LOGGER.info("NDQA side room on storey floor y {} (radius {}): walkway not standable", floorY,
-                    String.format("%.2f", shape.storeyRadius(widest)));
+        LOGGER.info("NDQA side room storeys wide enough {} (floor y: places walkable / farthest from centre):{}", storeysWithRooms,
+                perStorey);
+        if (best == null) {
             return null;
         }
-        NetherFloorSpireRoute.Pos p = far[0];
-        int c = Math.max(Math.abs(p.x() - shape.centerX()), Math.abs(p.z() - shape.centerZ()));
-        LOGGER.info("NDQA side room widest storey floor y {} radius {}: {} floor places walkable on that storey; farthest {} {} {} "
-                        + "(stand), {} blocks from the centre; route storeys {} (entrance) and {} (exit)", floorY,
-                String.format("%.2f", shape.storeyRadius(widest)), seen.size(), p.x(), p.y() + 1, p.z(), c, 0, shape.exitStorey());
-        return c > NetherFloorSpireShape.ROOM_RING ? p : null;
+        LOGGER.info("NDQA side room best {} {} {} (stand), {} blocks from the centre, {} floor places on that storey", best.x(),
+                best.y() + 1, best.z(), bestC, bestPlaces);
+        return bestC > NetherFloorSpireShape.ROOM_RING ? best : null;
     }
 }

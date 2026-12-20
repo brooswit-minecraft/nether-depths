@@ -20,10 +20,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Check out the combined head without the QA probe
         run: |
-          git checkout --detach HEAD^
+          git checkout --detach ae7bcf01dcda50fcbf8e1f87dcf5181eeb95bd74
           echo "::notice title=NDQA player jar::built from $(git rev-parse HEAD)"
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -149,7 +149,7 @@ jobs:
         run: |
           LOG=run/logs/latest.log
           [ -f "$LOG" ] || exit 0
-          grep -E 'NDQA (outside|side room|waypoints)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
+          grep -E 'NDQA (outside|side room|waypoints|basalt|fluids|mods)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
 
       - name: Report the mod's own spire report
         if: always()
