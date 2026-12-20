@@ -53,6 +53,8 @@ class NetherFloorSpireTowerTest {
         boolean bandOpen = true;
         int lateFrom = Integer.MAX_VALUE;
         int lateTo = Integer.MIN_VALUE;
+        /** A box of Overworld noise fluid (x0, y0, z0, x1, y1, z1), such as an aquifer's lava; none by default. */
+        int[] fluidBox;
 
         FlatTerrain(int surface, int bandFloor) {
             this.surface = surface;
@@ -91,6 +93,12 @@ class NetherFloorSpireTowerTest {
         @Override
         public boolean lateCarve(int x, int y, int z) {
             return y >= lateFrom && y <= lateTo;
+        }
+
+        @Override
+        public boolean fluid(int x, int y, int z) {
+            int[] b = fluidBox;
+            return b != null && x >= b[0] && y >= b[1] && z >= b[2] && x <= b[3] && y <= b[4] && z <= b[5];
         }
 
         boolean lava(int x, int y, int z) {
@@ -623,6 +631,44 @@ class NetherFloorSpireTowerTest {
             }
             assertTrue(dungeons > 0, "dungeons still fit elsewhere");
         }
+    }
+
+    @Test
+    void aDungeonEndsWhereTheOverworldPutsAFluidInsteadOfSealingAWayThrough() {
+        int trials = 0;
+        for (int i = 0; i < 20 && trials < 6; i++) {
+            NetherFloorSpireShape dry = plannedTower(seed(i), new FlatTerrain(SURFACE, BAND_FLOOR));
+            for (NetherFloorSpireShape.Dungeon d : dry.tower().dungeons()) {
+                if (d.rects().size() < 3) {
+                    continue;
+                }
+                // Drown the dungeon's second rect (and everything past it on that side) in aquifer lava.
+                NetherFloorSpireShape.Rect drowned = d.rects().get(1);
+                FlatTerrain wet = new FlatTerrain(SURFACE, BAND_FLOOR);
+                wet.fluidBox = new int[] {CX + drowned.x0(), d.floorY() + 1, CZ + drowned.z0(), CX + drowned.x1(),
+                        d.floorY() + drowned.height(), CZ + drowned.z1()};
+                NetherFloorSpireShape shape = plannedTower(seed(i), wet);
+                trials++;
+                NetherFloorSpireRoute.Report report = NetherFloorSpireRoute.check(shape, NetherFloorSpireRoute.ofShape(shape),
+                        NetherFloorSpireRoute.protectedRegion(shape));
+                assertTrue(report.ok(), "seed " + i + ": the stairs still work both ways: " + report);
+                assertEquals(0, report.roomsUnreachable(), "seed " + i + ": every room kept is reachable: " + report.firstRoomUnreachable());
+                for (NetherFloorSpireShape.Dungeon kept : shape.tower().dungeons()) {
+                    for (NetherFloorSpireShape.Rect r : kept.rects()) {
+                        for (int x = CX + r.x0(); x <= CX + r.x1(); x++) {
+                            for (int z = CZ + r.z0(); z <= CZ + r.z1(); z++) {
+                                for (int y = kept.floorY() + 1; y <= kept.floorY() + r.height(); y++) {
+                                    assertFalse(!shape.insideOutline(x, y, z) && wet.fluid(x, y, z),
+                                            "seed " + i + ": a dungeon's space planned into the fluid at " + x + "," + y + "," + z);
+                                }
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        assertTrue(trials > 0, "some tower had a dungeon of three rects or more to drown");
     }
 
     @Test

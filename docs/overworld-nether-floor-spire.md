@@ -75,15 +75,19 @@ Every spire generated now is a hollow tower (`NetherFloorSpireShape` with a
   - *Fitting.* Rooms and passages keep a block of wall between each other (only a passage and
     the room it leaves share one) and never cross back into the shell. A room or passage is left
     out, and the dungeon simply ends there, where the planner's noise read says it would stand in
-    the lava sea, in water that reaches the surface, or in the rows the overlay carves after
+    the lava sea, in water that reaches the surface, in the rows the overlay carves after
     structures (the near-seam slice under the band's top), so a late carve never runs into a
-    dungeon wall.
+    dungeon wall, or where the Overworld's own noise puts a fluid (an aquifer's lava or water)
+    in the space the room or passage would carve, read every row on every other column. So a
+    dungeon is never planned through a fluid pocket, which the piece would have to seal and
+    which would cut off the rooms beyond it: it ends before the pocket instead.
   - *Built from rock, never into air.* Inside the shell the dungeon follows the tower's rules.
     Outside it, the piece only replaces solid terrain: it carves air where the room needs space
     and lays polished blackstone floors, blackstone and brick walls and a blackstone ceiling
     with a shroomlight in each room, but it never writes a block where the world already has
     air (or a plant or other replaceable block). A natural fluid is never drained into the
-    dungeon: where the dungeon wants air, the fluid is sealed with blackstone, and floors, walls
+    dungeon: where the dungeon wants air (only a pocket the planner's samples missed), the fluid
+    is sealed with blackstone, and floors, walls
     and ceilings replace it, so no fluid stands in or next to the dungeon's carved air. So
     where a room or passage meets a natural cave, the band's open air or the open Overworld,
     that gap stays open as a way in and out. Dead ends are fine; no bottom exit is needed.
