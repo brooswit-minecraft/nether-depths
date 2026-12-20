@@ -12,7 +12,7 @@ import java.util.Set;
  * <p>The spire skips every write inside another structure's piece box. Skipping is fine on the flanks (it
  * leaves a notch or a tunnel, and the body stays joined around it), but a box across the spire's protected
  * boxes ({@link NetherFloorSpireShape#protectedBoxes}: the tower's newel, stair and walkway, five columns
- * square from root to top, and its entrance and exit corridors; for the original solid spire the 3x3 core)
+ * square from root to top, and its entrance corridor; for the original solid spire the 3x3 core)
  * would cut the body or the route. So a spire whose protected boxes any other structure's piece box touches is
  * rejected as a whole: no chunk writes a single block of it.
  *

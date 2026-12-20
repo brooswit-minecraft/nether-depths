@@ -1,44 +1,19 @@
-name: QA tower terrain
+name: QA spire branches
 
 # QA-only branch workflow (never on main or pull requests). Boots the NeoForge game test server for the
-# QA-only combination of #19 (biome terrain) and #21 (walkable Spire tower) in a throwaway world made from FreeTerraForged 1.0.0's deep preset (floor y -256),
+# QA-only combination of #19 (biome terrain, with its density adapter in the Spire planner) and #21 at f4a040f
+# (walkable Spire tower with optional side branches) in a throwaway world made from FreeTerraForged 1.0.0's deep preset (floor y -256),
 # seed 500500500, overlay depth 64, native lava off, and runs QaSpireTowerGameTest. The preset is
 # generated exactly as Smooth Slopes f3be082 generates it (its own runFtfPresetData); nothing from that
 # repo's dedicated-server or EULA steps is used. Writes only the throwaway game test world.
 on:
   push:
-    branches: [qa/tower-terrain]
+    branches: [qa/spire-branches]
 
 permissions:
   contents: read
 
 jobs:
-  player-jar:
-    # The player build: the combined feature head (this commit's parent), without the QA probe commit.
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Check out the combined head without the QA probe
-        run: |
-          git checkout --detach ae7bcf01dcda50fcbf8e1f87dcf5181eeb95bd74
-          echo "::notice title=NDQA player jar::built from $(git rev-parse HEAD)"
-      - name: Set up JDK 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "21"
-          cache: gradle
-      - name: Build
-        run: ./gradlew build --no-daemon
-      - name: Upload the jar
-        uses: actions/upload-artifact@v4
-        with:
-          name: nether-depths-tower-terrain-qa
-          path: build/libs/*.jar
-
   spire-tower:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -126,7 +101,7 @@ jobs:
           LOG=run/logs/latest.log
           if [ ! -f "$LOG" ]; then echo "::error::no latest.log"; exit 0; fi
           {
-            echo '## QA tower terrain (#19 + #21)'
+            echo '## QA spire branches (#19 + #21 f4a040f)'
             echo
             echo "commit: $GITHUB_SHA"
             echo
@@ -142,7 +117,7 @@ jobs:
         run: |
           LOG=run/logs/latest.log
           [ -f "$LOG" ] || exit 0
-          grep -E 'NDQA (diag|tower|route|interior|summary)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10
+          grep -E 'NDQA (diag|tower|branch|route|interior|summary)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
 
       - name: Report the outside walk and waypoints
         if: always()
@@ -162,6 +137,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-tower-terrain-logs
+          name: qa-spire-branches-logs
           path: run/logs/
           if-no-files-found: warn

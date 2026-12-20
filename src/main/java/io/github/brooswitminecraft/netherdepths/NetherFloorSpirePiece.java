@@ -34,7 +34,7 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSeriali
 
 /**
  * One piece of a Nether Spire ({@link NetherFloorSpireStructure}): a vertical segment of the shell (its box is
- * the segment's rows and the widest of them) or one of the tower's two corridors. It places exactly the blocks
+ * the segment's rows and the widest of them), the tower's entrance corridor or one of its side branches. It places exactly the blocks
  * {@link NetherFloorSpireShape} gives for the columns of the chunk being decorated, air included for the
  * tower's hollow, and only the blocks its own box is the first box to hold ({@link NetherFloorSpireShape#owner}),
  * so a spire across several chunks is built piece by piece as each chunk generates, from the same numbers,
@@ -88,8 +88,7 @@ public final class NetherFloorSpirePiece extends StructurePiece {
         this.surfaceY = tag.getInt("SurfaceY");
         this.topY = tag.getInt("TopY");
         this.seed = tag.getLong("ShapeSeed");
-        int[] t = tag.contains("Tower") ? tag.getIntArray("Tower") : new int[0];
-        this.tower = t.length == 8 ? new NetherFloorSpireShape.Tower(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]) : null;
+        this.tower = tag.contains("Tower") ? NetherFloorSpireShape.Tower.fromArray(tag.getIntArray("Tower")) : null;
     }
 
     @Override
@@ -101,8 +100,7 @@ public final class NetherFloorSpirePiece extends StructurePiece {
         tag.putInt("TopY", topY);
         tag.putLong("ShapeSeed", seed);
         if (tower != null) {
-            tag.putIntArray("Tower", new int[] {tower.entranceY(), tower.entranceDir(), tower.entranceEnd(), tower.exitFloorY(),
-                    tower.exitDir(), tower.exitStairStart(), tower.exitLandingY(), tower.exitEnd()});
+            tag.putIntArray("Tower", tower.toArray());
         }
     }
 
