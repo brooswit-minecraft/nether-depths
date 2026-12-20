@@ -11,7 +11,7 @@ bump: minor
   low, too little room under the build height, band not carved, Deep Dark nearby) means no
   spire in that region. It skips other structures' pieces on its flanks, Deep Dark and bedrock, and
   writes nothing at all when another structure's piece crosses its core, so its body is never
-  cut in two; and the
+  cut in two. The
   later band passes leave its blocks alone. On by default (`netherFloorOverlaySpire`); only
   newly generated chunks get it; never in the real Nether, the preset or an overlay-off world.
   `netherFloorOverlaySpireTestEveryRegion` makes every region's roll pass, for testing.
