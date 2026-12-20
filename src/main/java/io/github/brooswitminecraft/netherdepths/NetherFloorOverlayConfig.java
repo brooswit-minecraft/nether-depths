@@ -52,6 +52,7 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.ConfigValue<List<? extends String>> ENABLED_DIMENSIONS;
     public static final ModConfigSpec.DoubleValue DEPTH;
+    public static final ModConfigSpec.BooleanValue EXPOSED_FLUID_UPDATES;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -69,6 +70,12 @@ public final class NetherFloorOverlayConfig {
                         + "within the active dimension's own real height, or the overlay disables itself for that "
                         + "dimension (logged once) rather than applying a divergent/invalid band. Default: 64.")
                 .defineInRange("netherFloorOverlayDepth", NetherFloorOverworldPreset.DEFAULT_DEPTH, 1.0, 4064.0);
+        EXPOSED_FLUID_UPDATES = builder
+                .comment("When true (default), newly generated chunks give lava or water in the original terrain one "
+                        + "normal fluid update where the overlay carve opens air next to it, so it flows instead of "
+                        + "staying frozen. Only affects chunks generated after the change; never loads chunks. "
+                        + "Set false only to reproduce the old behaviour on a disposable world.")
+                .define("netherFloorOverlayExposedFluidUpdates", true);
         SPEC = builder.build();
     }
 
@@ -127,5 +134,14 @@ public final class NetherFloorOverlayConfig {
     /** The live, configured band depth -- see {@link #DEPTH}. */
     public static double depth() {
         return DEPTH.get();
+    }
+
+    /** {@link #EXPOSED_FLUID_UPDATES}, or its default when the config is not loaded yet. */
+    public static boolean exposedFluidUpdates() {
+        try {
+            return EXPOSED_FLUID_UPDATES.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
     }
 }
