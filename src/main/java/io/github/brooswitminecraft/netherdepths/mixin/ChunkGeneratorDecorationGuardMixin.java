@@ -7,6 +7,7 @@ import io.github.brooswitminecraft.netherdepths.NetherFloorBandFeatures;
 import io.github.brooswitminecraft.netherdepths.NetherFloorFluidUpdates;
 import io.github.brooswitminecraft.netherdepths.NetherFloorNativeLava;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayTerrain;
+import io.github.brooswitminecraft.netherdepths.NetherFloorSpireReservation;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
@@ -63,7 +64,10 @@ public abstract class ChunkGeneratorDecorationGuardMixin {
     @ModifyVariable(method = "applyBiomeDecoration", at = @At("HEAD"), argsOnly = true)
     private WorldGenLevel netherdepths$guardGlowstoneDecoration(WorldGenLevel level) {
         NetherFloorOverlayRegistry.Entry entry = NetherFloorOverlayRegistry.activeFor((ChunkGenerator) (Object) this);
-        return entry == null ? level : NetherFloorGlowstoneHandler.seamGuardedLevel(level, entry.bounds());
+        // Outermost, the Nether Spire reservation: no feature and no late overlay pass writes into a spire's blocks;
+        // structure starts get the level underneath it (StructureStartFortressWritesMixin).
+        return entry == null ? level
+                : NetherFloorSpireReservation.reserving(NetherFloorGlowstoneHandler.seamGuardedLevel(level, entry.bounds()));
     }
 
     /**
