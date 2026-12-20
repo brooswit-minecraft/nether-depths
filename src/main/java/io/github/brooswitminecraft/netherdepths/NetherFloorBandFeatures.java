@@ -451,7 +451,7 @@ public final class NetherFloorBandFeatures {
                 || name.equals("destroyBlock");
     }
 
-    private static boolean allowed(
+    static boolean allowed(
             WorldGenLevel real, ChunkAccess chunk, ChunkPos home, NetherFloorOverlayRegistry.Entry entry,
             NetherFloorOverlayTerrain.CarveResult carve, BlockPos target) {
         int cx = SectionPos.blockToSectionCoord(target.getX());
