@@ -45,7 +45,10 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilde
  *       radius of the spire's underground part, is Deep Dark.</li>
  * </ul>
  * A site that fails any check gives no spire in that region; the region is never tried again elsewhere. The
- * body is continuous from the root to the top by construction ({@link NetherFloorSpireShape}).
+ * body is continuous from the root to the top by construction ({@link NetherFloorSpireShape}). Other
+ * structures are not known yet when the start is made, so the one check that needs them, whether any of
+ * their piece boxes touches the spire's core, runs before the first write ({@link NetherFloorSpirePiece#coreConflict});
+ * a spire that fails it writes nothing in any chunk, though its start still exists for {@code /locate}.
  */
 public final class NetherFloorSpireStructure extends Structure {
 
@@ -93,6 +96,7 @@ public final class NetherFloorSpireStructure extends Structure {
 
     private static final AtomicLong CONSIDERED = new AtomicLong();
     private static final AtomicLong ACCEPTED = new AtomicLong();
+    private static final AtomicLong CORE_CONFLICTS = new AtomicLong();
     private static final AtomicLong[] REJECTED = new AtomicLong[Rejection.values().length];
 
     static {
@@ -105,6 +109,11 @@ public final class NetherFloorSpireStructure extends Structure {
         super(settings);
     }
 
+    /** Counts one segment-in-one-chunk pass that wrote nothing because another structure touches the core. */
+    static void countCoreConflict() {
+        CORE_CONFLICTS.incrementAndGet();
+    }
+
     /** Start attempts since the server started, for the read-only check. */
     public static String startCounts() {
         StringBuilder text = new StringBuilder("candidate sites checked " + CONSIDERED.get() + ", started " + ACCEPTED.get()
@@ -113,6 +122,8 @@ public final class NetherFloorSpireStructure extends Structure {
             text.append(' ').append(rejection.description()).append(' ').append(REJECTED[rejection.ordinal()].get()).append(';');
         }
         text.setLength(text.length() - 1);
+        text.append("; segment passes that wrote nothing because another structure touches a started spire's core ")
+                .append(CORE_CONFLICTS.get());
         return text.toString();
     }
 

@@ -226,6 +226,11 @@ public final class NetherFloorSpireCommand {
                 + ", above the natural surface " + found[2] + "/" + expected[2]
                 + (missingChunks > 0 ? "; " + missingChunks + " segment/chunk overlaps not loaded" : "") + ".");
 
+        String conflict = NetherFloorSpirePiece.coreConflict(level, shape);
+        lines.add("  Core check (other structures' pieces across the centre " + (2 * NetherFloorSpireConflicts.CORE_HALF_WIDTH + 1)
+                + "x" + (2 * NetherFloorSpireConflicts.CORE_HALF_WIDTH + 1) + " columns, read from loaded chunks only): "
+                + (conflict == null ? "clear, so the spire is built" : conflict + ", so generation writes no spire here") + ".");
+
         LevelChunk centerChunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
         if (centerChunk == null) {
             lines.add("  Centre column not loaded.");

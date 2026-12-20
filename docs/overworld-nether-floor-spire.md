@@ -69,7 +69,25 @@ whichever chunk or thread computes it), and writes nothing outside that chunk. T
 column is part of the spire on every row from the root to the top, so the body is continuous
 by construction.
 
-Writes are skipped:
+Before the first write, the spire checks its core: the 3x3 columns around the centre, from the
+root to the top. If any piece box of another structure touches the core (for example a
+mineshaft corridor crossing the centre), the spire is rejected whole and no chunk writes a
+single block of it. Every chunk reaches the same answer whichever generates first, because it
+reads only the start chunk's structure references and the starts they point to:
+
+- the core lies inside the spire's start chunk, so any structure touching it is referenced
+  there;
+- the spire is at most 21 blocks wide each side of a centre at chunk offset 8, so every chunk
+  it spans is next to the start chunk, and those references are complete and readable from
+  each of them during decoration;
+- a referenced start more than 7 chunks from the start chunk cannot be read from every spire
+  chunk, so it counts as a conflict by itself.
+
+The structure start still exists, so `/locate` can point at a rejected spire;
+`/netherdepths spire` says so. Outside generation (a placement command), a chunk that is not
+already loaded is never loaded to check: the spire is rejected instead.
+
+Otherwise writes are skipped:
 
 - inside the piece boxes of any other structure that references the chunk (villages,
   mineshafts, strongholds, trial chambers, the overlay fortress and so on), so the spire never
@@ -142,8 +160,15 @@ Procedure:
    - **Root depth:** root Y equals the band's first carved row (5 rows above the world's min
      Y), and the live line shows rows in the band greater than 16. Go down into the band next to
      the spire and look at the basalt and magma footing on the band floor.
-   - **Continuous body:** "unbroken from root to top", and found equal to expected in all three
-     zones (any shortfall should match another structure's box, which the spire skips).
+   - **Continuous body:** "Core check ... clear", "unbroken from root to top", and found equal
+     to expected in all three zones (any shortfall should match another structure's box, which
+     the spire skips on its flanks).
+   - **Overlap cases (measured blocks, not the shape):** with every region rolling, some spires
+     meet mineshafts or other structures. For one whose core check names another structure,
+     blocks found must be 0 in all three zones and the centre column must have no spire rows:
+     nothing was written. For one with a shortfall but a clear core check, the centre column
+     must still read "unbroken from root to top"; stand in the other structure's corridor to
+     see the notch.
    - **Emergence:** above-surface blocks found greater than 0, and a screenshot from the
      ground showing the spire coming out of the terrain.
    - **Height cap:** top Y equal to the cap, the highest centre block equal to the top Y, and
@@ -162,8 +187,11 @@ Procedure:
 ## Known limits
 
 - A write inside another structure's piece box is skipped, so a village house or a mineshaft
-  corridor can leave a notch or tunnel in the spire. A structure whose box covered the whole
-  cross-section would break the body; the check command reports any gap in the centre column.
+  corridor on the flank can leave a notch or tunnel in the spire. A box across the core rejects
+  the whole spire instead, so the body is never cut in two; the cost is that such regions get
+  no spire.
+- A block entity or bedrock already in the core is left in place, so the centre column can
+  show a one-block gap there while the 3x3 core stays joined around it.
 - The record of spire blocks is in memory only, like the overlay fortress's. If a neighbour is
   reloaded from disk partway through generation, band features there could reach into the
   spire's band rows.

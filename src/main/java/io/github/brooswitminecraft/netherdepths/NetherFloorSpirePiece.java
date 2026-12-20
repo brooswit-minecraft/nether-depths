@@ -2,6 +2,15 @@ package io.github.brooswitminecraft.netherdepths;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.QuartPos;
 import net.minecraft.nbt.CompoundTag;
@@ -99,33 +108,76 @@ public final class NetherFloorSpirePiece extends StructurePiece {
         if (x0 > x1 || z0 > z1 || y0 > y1) {
             return;
         }
-        List<BoundingBox> others = otherStructureBoxes(structureManager, chunkPos,
-                new BoundingBox(x0, y0, z0, x1, y1, z1));
         NetherFloorSpireShape spire = shape();
+        String conflict = coreConflict(level, spire);
+        if (conflict != null) {
+            NetherFloorSpireStructure.countCoreConflict();
+            return;
+        }
+        List<int[]> others = new ArrayList<>();
+        for (BoundingBox other : otherStructureBoxes(structureManager, chunkPos, new BoundingBox(x0, y0, z0, x1, y1, z1))) {
+            others.add(toArray(other));
+        }
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (int x = x0; x <= x1; x++) {
-            for (int z = z0; z <= z1; z++) {
-                for (int y = y0; y <= y1; y++) {
-                    NetherFloorSpireShape.Material material = spire.materialAt(x, y, z);
-                    if (material == null) {
-                        continue;
-                    }
-                    pos.set(x, y, z);
-                    if (insideAny(others, pos)) {
-                        continue;
-                    }
+        NetherFloorSpireConflicts.plan(spire, null, x0, y0, z0, x1, y1, z1, others,
+                (x, y, z) -> {
                     if (NetherFloorOverlayBiomes.isDeepDark(level.getNoiseBiome(
                             QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z)))) {
-                        continue;
+                        return true;
                     }
-                    BlockState existing = level.getBlockState(pos);
-                    if (existing.is(Blocks.BEDROCK) || existing.hasBlockEntity()) {
-                        continue;
+                    BlockState existing = level.getBlockState(pos.set(x, y, z));
+                    return existing.is(Blocks.BEDROCK) || existing.hasBlockEntity();
+                },
+                (x, y, z, material) -> level.setBlock(pos.set(x, y, z), stateFor(material), 2));
+    }
+
+    /**
+     * Why this spire must write nothing at all, or {@code null} to build it: reads the spire start chunk's
+     * references and the starts they point to ({@link NetherFloorSpireConflicts}). During generation those are
+     * always within reach of every spire chunk, so each chunk reaches the same answer. Outside generation (a
+     * placement command) a chunk that is not already loaded is never loaded: the spire is then rejected.
+     */
+    static String coreConflict(LevelReader level, NetherFloorSpireShape spire) {
+        int startX = SectionPos.blockToSectionCoord(spire.centerX());
+        int startZ = SectionPos.blockToSectionCoord(spire.centerZ());
+        if (!level.hasChunk(startX, startZ)) {
+            return "the spire's start chunk is not available";
+        }
+        ChunkAccess startChunk = level.getChunk(startX, startZ, ChunkStatus.STRUCTURE_REFERENCES, false);
+        if (startChunk == null) {
+            return "the spire's start chunk has no structure references yet";
+        }
+        List<NetherFloorSpireConflicts.Reference> references = new ArrayList<>();
+        for (Map.Entry<Structure, LongSet> entry : startChunk.getAllReferences().entrySet()) {
+            Structure structure = entry.getKey();
+            if (structure instanceof NetherFloorSpireStructure) {
+                continue;
+            }
+            String name = String.valueOf(level.registryAccess().registryOrThrow(Registries.STRUCTURE).getKey(structure));
+            for (LongIterator it = entry.getValue().iterator(); it.hasNext(); ) {
+                ChunkPos ref = new ChunkPos(it.nextLong());
+                List<int[]> boxes = null;
+                int distance = Math.max(Math.abs(ref.x - startX), Math.abs(ref.z - startZ));
+                if (distance <= NetherFloorSpireConflicts.MAX_READ_START_DISTANCE && level.hasChunk(ref.x, ref.z)) {
+                    ChunkAccess refChunk = level.getChunk(ref.x, ref.z, ChunkStatus.STRUCTURE_STARTS, false);
+                    if (refChunk != null) {
+                        boxes = new ArrayList<>();
+                        StructureStart start = refChunk.getStartForStructure(structure);
+                        if (start != null && start.isValid()) {
+                            for (StructurePiece piece : start.getPieces()) {
+                                boxes.add(toArray(piece.getBoundingBox()));
+                            }
+                        }
                     }
-                    level.setBlock(pos, stateFor(material), 2);
                 }
+                references.add(new NetherFloorSpireConflicts.Reference(name, ref.x, ref.z, boxes));
             }
         }
+        return NetherFloorSpireConflicts.conflict(spire, references);
+    }
+
+    private static int[] toArray(BoundingBox box) {
+        return new int[] {box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()};
     }
 
     /** Piece boxes of every other structure referencing this chunk that overlap {@code area}. */
@@ -143,15 +195,6 @@ public final class NetherFloorSpirePiece extends StructurePiece {
             }
         }
         return boxes;
-    }
-
-    private static boolean insideAny(List<BoundingBox> boxes, BlockPos pos) {
-        for (BoundingBox box : boxes) {
-            if (box.isInside(pos)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** The block state for a material. */
