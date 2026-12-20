@@ -48,13 +48,29 @@ jobs:
           files=$(cd "$PACK" && find . -type f | sort)
           echo "::notice title=NDQA preset::$(echo "$files" | wc -l) files in the generated deep preset"
           { echo '## Generated deep preset files'; echo '```'; echo "$files" | head -200; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          STEM="$PACK/data/minecraft/dimension/overworld.json"
-          if [ ! -f "$STEM" ]; then
-            echo "::error title=NDQA stop::the generated preset has no data/minecraft/dimension/overworld.json"
-            exit 1
-          fi
+          dirs=$(echo "$files" | sed -E 's|/[^/]*$||' | sort | uniq -c | sort -k2)
+          echo "$dirs" | head -40 | while read -r n d; do echo "::notice title=NDQA preset dir::$d ($n files)"; done
+          for f in data/minecraft/dimension_type/overworld.json data/minecraft/worldgen/noise_settings/overworld.json \
+                   data/minecraft/worldgen/multi_noise_biome_source_parameter_list/overworld.json; do
+            if [ -f "$PACK/$f" ]; then
+              echo "::notice title=NDQA preset file::$f top keys $(jq -c 'keys' "$PACK/$f" | cut -c1-300)"
+            fi
+          done
           miny=$(jq -r '.min_y' "$PACK/data/minecraft/dimension_type/overworld.json" 2>/dev/null || echo missing)
-          echo "::notice title=NDQA preset::dimension_type overworld min_y=$miny; overworld generator $(jq -c '{type:.type,gen:.generator.type,settings:.generator.settings,biomes:.generator.biome_source.type}' "$STEM")"
+          STEM=/tmp/overworld-stem.json
+          PRESET=$(ls "$PACK"/data/minecraft/worldgen/world_preset/normal.json "$PACK"/data/*/worldgen/world_preset/*.json 2>/dev/null | head -1 || true)
+          if [ -f "$PACK/data/minecraft/dimension/overworld.json" ]; then
+            cp "$PACK/data/minecraft/dimension/overworld.json" "$STEM"; source=dimension
+          elif [ -n "$PRESET" ] && jq -e '.dimensions["minecraft:overworld"]' "$PRESET" >/dev/null; then
+            jq '.dimensions["minecraft:overworld"]' "$PRESET" > "$STEM"
+            source="world preset ${PRESET#$PACK/}"
+          else
+            # No level stem in the patch: the patch overrides the vanilla Overworld's own registry entries, so the
+            # vanilla Overworld stem picks them up.
+            printf '%s' '{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:multi_noise","preset":"minecraft:overworld"},"settings":"minecraft:overworld"}}' > "$STEM"
+            source="vanilla Overworld stem over the patched registry entries"
+          fi
+          echo "::notice title=NDQA preset::dimension_type overworld min_y=$miny; Overworld stem from $source: $(jq -c '{type:.type,gen:.generator.type,settings:.generator.settings,biomes:.generator.biome_source}' "$STEM" | cut -c1-300)"
           mkdir -p "$OUT"
           cp -r "$PACK"/. "$OUT"/
           rm -rf "$OUT/data/minecraft/dimension"
