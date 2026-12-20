@@ -113,6 +113,7 @@ public final class NetherFloorBandFeatures {
         long decorationSeed = random.setDecorationSeed(level.getSeed(), chunkPos.getMinBlockX(), chunkPos.getMinBlockZ());
         BlockPos origin = new BlockPos(chunkPos.getMinBlockX(), 0, chunkPos.getMinBlockZ());
         int steps = GenerationStep.Decoration.values().length;
+        boolean lavaOn = NetherFloorOverlayConfig.nativeLava();
         for (int step = 0; step < steps; step++) {
             Set<Holder<PlacedFeature>> features = new LinkedHashSet<>();
             for (Holder<Biome> biome : biomes) {
@@ -123,7 +124,7 @@ public final class NetherFloorBandFeatures {
                 for (Holder<PlacedFeature> feature : perStep.get(step)) {
                     ResourceKey<PlacedFeature> key = feature.unwrapKey().orElse(null);
                     if (key != null && NetherFloorFeatureInventory.placedHere(
-                            key.location().getNamespace(), key.location().getPath())) {
+                            key.location().getNamespace(), key.location().getPath(), lavaOn)) {
                         features.add(feature);
                     }
                 }

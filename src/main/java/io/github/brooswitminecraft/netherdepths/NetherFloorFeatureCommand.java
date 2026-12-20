@@ -49,7 +49,7 @@ public final class NetherFloorFeatureCommand {
             Blocks.NETHER_SPROUTS, Blocks.CRIMSON_ROOTS, Blocks.WARPED_ROOTS, Blocks.CRIMSON_FUNGUS, Blocks.WARPED_FUNGUS,
             Blocks.BASALT, Blocks.BLACKSTONE, Blocks.SOUL_SAND, Blocks.SOUL_SOIL, Blocks.GRAVEL, Blocks.FIRE, Blocks.SOUL_FIRE,
             Blocks.BROWN_MUSHROOM, Blocks.RED_MUSHROOM, Blocks.MAGMA_BLOCK, Blocks.NETHER_GOLD_ORE, Blocks.NETHER_QUARTZ_ORE,
-            Blocks.ANCIENT_DEBRIS, Blocks.GLOWSTONE);
+            Blocks.ANCIENT_DEBRIS, Blocks.GLOWSTONE, Blocks.LAVA);
 
     private NetherFloorFeatureCommand() {
     }
@@ -133,6 +133,9 @@ public final class NetherFloorFeatureCommand {
         lines.add("Band feature writes in this game process: kept " + NetherFloorBandFeatures.writesKept()
                 + ", dropped outside the carve " + NetherFloorBandFeatures.writesDropped()
                 + "; floor lava holes skipped by the surface " + NetherFloorNetherSurface.lavaHolesSkipped() + ".");
+        lines.add("Native lava " + (NetherFloorOverlayConfig.nativeLava() ? "on" : "off")
+                + ": sea blocks " + NetherFloorNativeLava.seaBlocks() + ", netherrack rim blocks " + NetherFloorNativeLava.rimBlocks()
+                + ", floor lava holes placed " + NetherFloorNetherSurface.lavaHolesPlaced() + " (since start).");
         for (String line : lines) {
             source.sendSuccess(() -> Component.literal(line), false);
             LOGGER.info("netherdepths features: {}", line);

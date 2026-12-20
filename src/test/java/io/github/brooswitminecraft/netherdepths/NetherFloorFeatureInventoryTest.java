@@ -83,6 +83,17 @@ class NetherFloorFeatureInventoryTest {
         assertFalse(allowWrite(2, true, -40, -59, -10, false));
     }
 
+    @Test
+    void lavaFeaturesArePlacedOnlyWithNativeLavaOn() {
+        assertFalse(placedHere("minecraft", "spring_open", false));
+        assertTrue(placedHere("minecraft", "spring_open", true));
+        assertTrue(placedHere("minecraft", "delta", true));
+        assertTrue(placedHere("minecraft", "crimson_fungi", false));
+        // Quartz and glowstone keep their own passes either way.
+        assertFalse(placedHere("minecraft", "ore_quartz_nether", true));
+        assertFalse(placedHere("minecraft", "glowstone", true));
+    }
+
     /**
      * Review regression: a neighbour whose smoothed carve top (-20) sits below its raw seam (-10). A feature
      * write at -15 lands in original Overworld terrain there, so it must be refused; the neighbour's recorded

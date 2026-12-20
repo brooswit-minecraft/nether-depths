@@ -86,9 +86,21 @@ public final class NetherFloorFeatureInventory {
         };
     }
 
-    /** True when the band pass should place this feature itself. */
+    /** True when the band pass should place this feature itself (decorations only). */
     public static boolean placedHere(String namespace, String featurePath) {
-        return "minecraft".equals(namespace) && classify(featurePath) == Handling.PLACED_HERE;
+        return placedHere(namespace, featurePath, false);
+    }
+
+    /**
+     * True when the band pass should place this feature itself: decorations always, and the lava features
+     * (springs, delta pools) only while native lava is on.
+     */
+    public static boolean placedHere(String namespace, String featurePath, boolean nativeLava) {
+        if (!"minecraft".equals(namespace)) {
+            return false;
+        }
+        Handling handling = classify(featurePath);
+        return handling == Handling.PLACED_HERE || (nativeLava && handling == Handling.LAVA_WORK);
     }
 
     /** Overlay band coordinate ("Nether Y") to world Y: the inverse of {@code y - offset}. */
