@@ -4,8 +4,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.QuartPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
@@ -28,6 +31,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -49,6 +53,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * seed slots of its own, so every other feature lands exactly where it did before glowstone was
  * added here.
  *
+ * <p>Last, the overlay's own deepslate ore deposits ({@link NetherFloorBandOres}, switch
+ * {@code netherFloorOverlayBandOres}) run from the mod's placed features, in seed slots of their own, through the same
+ * guarded band level and kept to the decorated chunk ({@link #homeChunkWrites}), so they never move another feature
+ * and never depend on which neighbour generated first.
+ *
  * <p>Glowstone writes stay in the decorated chunk ({@link #homeChunkOnly}). Vanilla's ore feature writes
  * straight into chunk sections; it asks {@code ensureCanWrite} for each block first, and that answer uses the
  * same guard as {@code setBlock}.
@@ -67,6 +76,7 @@ public final class NetherFloorBandFeatures {
     private static final AtomicLong WRITES_DROPPED = new AtomicLong();
     private static final AtomicLong SECTION_WRITES_REFUSED = new AtomicLong();
     private static final AtomicLong GLOWSTONE_WRITES_KEPT_HOME = new AtomicLong();
+    private static final AtomicLong ORE_WRITES_KEPT_HOME = new AtomicLong();
 
     private NetherFloorBandFeatures() {
     }
@@ -102,6 +112,11 @@ public final class NetherFloorBandFeatures {
         return GLOWSTONE_WRITES_KEPT_HOME.get();
     }
 
+    /** Band ore deposit writes refused because they left the decorated chunk, JVM-wide. */
+    public static long oreWritesKeptHome() {
+        return ORE_WRITES_KEPT_HOME.get();
+    }
+
     public static void place(
             WorldGenLevel level, ChunkGenerator generator, ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry,
             NetherFloorOverlayTerrain.CarveResult carve) {
@@ -122,7 +137,9 @@ public final class NetherFloorBandFeatures {
         if (!glowstoneOnly) {
             chunk.setData(ModAttachments.NETHER_FLOOR_CARVE_TOPS, carve.carveTops().clone());
         }
-        if (!NetherFloorOverlayConfig.nativeFeatures()) {
+        boolean nativeFeatures = NetherFloorOverlayConfig.nativeFeatures();
+        boolean bandOres = !glowstoneOnly && NetherFloorOverlayConfig.bandOres();
+        if (!nativeFeatures && !bandOres) {
             return;
         }
         int maxTop = Integer.MIN_VALUE;
@@ -149,7 +166,7 @@ public final class NetherFloorBandFeatures {
         BlockPos origin = new BlockPos(chunkPos.getMinBlockX(), 0, chunkPos.getMinBlockZ());
         int steps = GenerationStep.Decoration.values().length;
         boolean lavaOn = NetherFloorOverlayConfig.nativeLava();
-        for (int step = 0; step < steps; step++) {
+        for (int step = 0; nativeFeatures && step < steps; step++) {
             Set<Holder<PlacedFeature>> features = new LinkedHashSet<>();
             Set<Holder<PlacedFeature>> glowstone = new LinkedHashSet<>();
             for (Holder<Biome> biome : biomes) {
@@ -178,6 +195,35 @@ public final class NetherFloorBandFeatures {
             int glowIndex = NetherFloorFeatureInventory.GLOWSTONE_SEED_SLOT;
             for (Holder<PlacedFeature> feature : glowstone) {
                 placeOne(feature, glowstoneBand, generator, random, decorationSeed, glowIndex++, step, origin);
+            }
+        }
+        if (bandOres) {
+            placeOres(level, homeChunkWrites(band, chunkPos), generator, random, decorationSeed, origin);
+        }
+    }
+
+    /**
+     * The overlay's deepslate ore deposits ({@link NetherFloorBandOres#placedFeaturePaths()}), each with feature seed
+     * slot {@link NetherFloorBandOres#SEED_SLOT} + its index in step {@link NetherFloorBandOres#SEED_STEP}, after every
+     * other band feature. Each comes from the mod's data ({@code netherdepths:<path>}); one a data pack removed is
+     * skipped and the others keep their slots. Their biome filter is in the data, so the plain {@code place} is used.
+     */
+    private static void placeOres(
+            WorldGenLevel level, WorldGenLevel oreBand, ChunkGenerator generator, WorldgenRandom random,
+            long decorationSeed, BlockPos origin) {
+        Registry<PlacedFeature> registry = level.registryAccess().registryOrThrow(Registries.PLACED_FEATURE);
+        List<String> paths = NetherFloorBandOres.placedFeaturePaths();
+        for (int i = 0; i < paths.size(); i++) {
+            String path = paths.get(i);
+            Optional<Holder.Reference<PlacedFeature>> feature = registry.getHolder(ResourceKey.create(
+                    Registries.PLACED_FEATURE, ResourceLocation.fromNamespaceAndPath(NetherDepthsMod.MODID, path)));
+            if (feature.isEmpty()) {
+                continue;
+            }
+            random.setFeatureSeed(decorationSeed, NetherFloorBandOres.SEED_SLOT + i, NetherFloorBandOres.SEED_STEP);
+            ATTEMPTS.computeIfAbsent(path, n -> new AtomicLong()).incrementAndGet();
+            if (feature.get().value().place(oreBand, generator, random, origin)) {
+                PLACED.computeIfAbsent(path, n -> new AtomicLong()).incrementAndGet();
             }
         }
     }
@@ -220,13 +266,28 @@ public final class NetherFloorBandFeatures {
      * cluster would otherwise change it. The cost: a cluster that would cross a chunk border is cut there.
      */
     static WorldGenLevel homeChunkOnly(WorldGenLevel band, ChunkPos home) {
+        return homeChunk(band, home, true, GLOWSTONE_WRITES_KEPT_HOME);
+    }
+
+    /**
+     * Keeps the band ore deposits' writes to the chunk being decorated, so a vein's blocks never depend on whether
+     * a neighbour had already finished decorating (the band guard only writes into finished neighbours). Writes and
+     * {@code ensureCanWrite} outside {@code home} are refused; reads are unchanged. A vein that would cross a chunk
+     * border is cut there; the deposits read no block outside the vein's own section, since they keep ore exposed
+     * to air ({@code discard_chance_on_air_exposure} 0).
+     */
+    static WorldGenLevel homeChunkWrites(WorldGenLevel band, ChunkPos home) {
+        return homeChunk(band, home, false, ORE_WRITES_KEPT_HOME);
+    }
+
+    private static WorldGenLevel homeChunk(WorldGenLevel band, ChunkPos home, boolean hideAwayGlowstone, AtomicLong refused) {
         BlockState caveAir = Blocks.CAVE_AIR.defaultBlockState();
         InvocationHandler handler = (proxy, method, args) -> {
             String name = method.getName();
             boolean away = args != null && args.length > 0 && args[0] instanceof BlockPos p
                     && !NetherFloorFeatureInventory.inChunk(p.getX(), p.getZ(), home.x, home.z);
             if (away && (isWrite(name) || name.equals("ensureCanWrite"))) {
-                GLOWSTONE_WRITES_KEPT_HOME.incrementAndGet();
+                refused.incrementAndGet();
                 return Boolean.FALSE;
             }
             Object result;
@@ -235,7 +296,7 @@ public final class NetherFloorBandFeatures {
             } catch (InvocationTargetException e) {
                 throw e.getCause();
             }
-            if (away && name.equals("getBlockState") && args.length == 1
+            if (hideAwayGlowstone && away && name.equals("getBlockState") && args.length == 1
                     && result instanceof BlockState state && state.is(Blocks.GLOWSTONE)) {
                 return caveAir;
             }
