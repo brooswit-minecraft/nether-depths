@@ -2,9 +2,10 @@ name: QA Spire room above a geode
 
 # QA-only branch workflow (never on main or pull requests). One focused regression for the Spire side room a live
 # check could not reach at 1256 -220 1179 (amethyst geode seen 8 blocks below): QaSpireTowerGameTest, targeted at
-# the Spire in the region holding 1256, 1144, with a report of geode blocks in and around its side dungeons. Same
-# throwaway world as qa/rc-john: FreeTerraForged 1.0.0's deep preset (floor y -256, generated exactly as Smooth
-# Slopes f3be082 generates it), seed 500500500, overlay depth 64, every other setting at the candidate's default.
+# the Spire in the region holding 1256, 1144, with a report of geode blocks in and around its side dungeons. The live
+# check's world: FreeTerraForged 1.0.0's "Modern - Default with 3D Rivers" preset (floor y -256), generated with
+# Smooth Slopes f3be082's own runFtfPresetData with only its preset swapped in this run's checkout, seed 500500500,
+# overlay depth 64, every other setting at the candidate's default.
 # qa/spire-geode-rc runs it on the release candidate as it stands; qa/spire-geode-fix on the candidate with the fix.
 # Writes only the throwaway game test world.
 on:
@@ -27,6 +28,15 @@ jobs:
           repository: brooswit-minecraft/layered-slopes-smooth-terrain
           ref: f3be082997c1c4ddaa5c7f76abc3bf5f766d54b2
           path: smooth
+
+      - name: Use the live check's preset, "Modern - Default with 3D Rivers" (in this run's checkout only)
+        run: |
+          set -euo pipefail
+          F=smooth/src/ftfFixture/java/io/github/brooswitminecraft/smoothslopes/ftffixture/FreeTerraForgedPresetFixture.java
+          grep -q 'Preset preset = Presets.makeFTFDefault().copy();' "$F"
+          sed -i 's/Preset preset = Presets.makeFTFDefault().copy();/Preset preset = Presets.modernDefaultWithRivers().copy();/' "$F"
+          grep -n 'modernDefaultWithRivers' "$F"
+          echo "::notice title=NDQA preset::deep pack built from Presets.modernDefaultWithRivers() (floor y -256)"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
