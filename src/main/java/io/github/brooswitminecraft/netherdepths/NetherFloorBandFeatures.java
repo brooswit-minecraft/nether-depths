@@ -9,7 +9,10 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -110,6 +113,7 @@ public final class NetherFloorBandFeatures {
         int height = NetherFloorFeatureInventory.bandHeight(offset, entry.bounds().upperY());
         ChunkPos chunkPos = chunk.getPos();
         WorldGenLevel band = bandLevel(level, chunk, entry, carve, offset, height);
+        WorldGenLevel ceilingBand = stoneCeilingAsNetherrack(band);
 
         WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(level.getSeed()));
         long decorationSeed = random.setDecorationSeed(level.getSeed(), chunkPos.getMinBlockX(), chunkPos.getMinBlockZ());
@@ -137,13 +141,44 @@ public final class NetherFloorBandFeatures {
             }
             int index = 0;
             for (Holder<PlacedFeature> feature : features) {
-                placeOne(feature, band, generator, random, decorationSeed, index++, step, origin);
+                placeOne(feature, levelFor(feature, band, ceilingBand), generator, random, decorationSeed, index++, step, origin);
             }
             int glowIndex = NetherFloorFeatureInventory.GLOWSTONE_SEED_SLOT;
             for (Holder<PlacedFeature> feature : glowstone) {
-                placeOne(feature, band, generator, random, decorationSeed, glowIndex++, step, origin);
+                placeOne(feature, levelFor(feature, band, ceilingBand), generator, random, decorationSeed, glowIndex++, step, origin);
             }
         }
+    }
+
+    private static WorldGenLevel levelFor(Holder<PlacedFeature> feature, WorldGenLevel band, WorldGenLevel ceilingBand) {
+        ResourceKey<PlacedFeature> key = feature.unwrapKey().orElse(null);
+        return key != null && NetherFloorFeatureInventory.readsStoneCeilingAsNetherrack(
+                key.location().getNamespace(), key.location().getPath()) ? ceilingBand : band;
+    }
+
+    /**
+     * The band level, except that a block of {@code #minecraft:base_stone_overworld} reads as netherrack. Ceiling
+     * features (see {@link NetherFloorFeatureInventory#CEILING_FEATURES}) check the block above their origin for
+     * netherrack; where the band is open to the seam its ceiling is the original stone kept by the boundary blend.
+     * Writes still go through the band level's guard unchanged.
+     */
+    static WorldGenLevel stoneCeilingAsNetherrack(WorldGenLevel band) {
+        BlockState netherrack = Blocks.NETHERRACK.defaultBlockState();
+        InvocationHandler handler = (proxy, method, args) -> {
+            Object result;
+            try {
+                result = method.invoke(band, args);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+            if (method.getName().equals("getBlockState") && args != null && args.length == 1
+                    && result instanceof BlockState state && state.is(BlockTags.BASE_STONE_OVERWORLD)) {
+                return netherrack;
+            }
+            return result;
+        };
+        return (WorldGenLevel) Proxy.newProxyInstance(
+                WorldGenLevel.class.getClassLoader(), new Class<?>[] {WorldGenLevel.class}, handler);
     }
 
     private static void placeOne(

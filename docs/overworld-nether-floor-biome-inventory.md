@@ -50,6 +50,9 @@ Each biome's vanilla feature list by decoration step, and how the band gets it. 
 `NetherFloorBandFeatures` (band-relative, seeded per chunk); lava features are opt-in with native
 lava; `ore_quartz_nether` comes from the older quartz pass (`NetherFloorOverlayFeatures`).
 Glowstone (`glowstone_extra`, `glowstone`) is placed by the band pass in seed slots of its own.
+Glowstone and weeping vines hang only from Nether blocks, and the band's ceiling is mostly the
+original Overworld stone kept by the boundary blend, so those features read that stone as
+netherrack when they check the block above them.
 The lists are copied in `NetherFloorFeatureInventory.VANILLA` and checked by
 `NetherFloorFeatureInventoryTest`.
 

@@ -2,6 +2,7 @@ package io.github.brooswitminecraft.netherdepths;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What happens to each vanilla 1.21.1 placed feature of the five Nether biomes in the
@@ -110,6 +111,19 @@ public final class NetherFloorFeatureInventory {
         }
         Handling handling = classify(featurePath);
         return handling == Handling.PLACED_HERE || (nativeLava && handling == Handling.LAVA_WORK);
+    }
+
+    /**
+     * Features that hang from a ceiling and only accept a Nether block above them (glowstone: netherrack, basalt or
+     * blackstone; weeping vines: netherrack or nether wart block). Where the band is open up to the seam, its
+     * ceiling is the original Overworld stone kept by the boundary blend, so these features see that stone as
+     * netherrack when they check what is above. Only that read changes; what they may write does not.
+     */
+    public static final Set<String> CEILING_FEATURES = Set.of("glowstone_extra", "glowstone", "weeping_vines");
+
+    /** True when this feature should see the band's original stone ceiling as netherrack. */
+    public static boolean readsStoneCeilingAsNetherrack(String namespace, String featurePath) {
+        return "minecraft".equals(namespace) && CEILING_FEATURES.contains(featurePath);
     }
 
     /** True when the band pass places this feature in its own glowstone slots, after the step's other features. */
