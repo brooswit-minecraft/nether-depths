@@ -86,9 +86,10 @@ public final class NetherFloorBandOres {
     }
 
     /**
-     * The deposits, common to rare. Per chunk the band holds roughly as much coal, copper and iron as the same
-     * height of Overworld stone, gold, redstone and lapis less, a diamond vein every other chunk and an emerald
-     * vein every sixth; Basalt Deltas add as much again (three times the diamonds and emeralds).
+     * The deposits, common to rare: per chunk eight veins each of coal, copper and iron, two or three of gold,
+     * redstone and lapis, one diamond vein and an emerald vein in one chunk of three; Basalt Deltas add as much
+     * again, three times the diamonds and four times the emeralds. The band is mostly open, so a vein places far
+     * fewer blocks than its size; diamond and emerald veins are bigger than vanilla's so they still show.
      */
     public static final List<Ore> ORES = List.of(
             new Ore("coal", "minecraft:deepslate_coal_ore", 17, 8, 1, 8, 1),
@@ -97,8 +98,8 @@ public final class NetherFloorBandOres {
             new Ore("gold", "minecraft:deepslate_gold_ore", 9, 3, 1, 3, 1),
             new Ore("redstone", "minecraft:deepslate_redstone_ore", 8, 3, 1, 4, 1),
             new Ore("lapis", "minecraft:deepslate_lapis_ore", 7, 2, 1, 2, 1),
-            new Ore("diamond", "minecraft:deepslate_diamond_ore", 6, 1, 2, 1, 1),
-            new Ore("emerald", "minecraft:deepslate_emerald_ore", 3, 1, 6, 1, 3));
+            new Ore("diamond", "minecraft:deepslate_diamond_ore", 8, 1, 1, 2, 1),
+            new Ore("emerald", "minecraft:deepslate_emerald_ore", 5, 1, 3, 1, 1));
 
     private NetherFloorBandOres() {
     }
