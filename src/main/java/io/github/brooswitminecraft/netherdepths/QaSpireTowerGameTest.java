@@ -33,11 +33,12 @@ import org.slf4j.Logger;
  * {@value #REGION_RADIUS} out), lets normal generation build the chunks it covers (at most
  * {@value #MAX_CHUNKS}), and then checks on the blocks actually in the world: the stair route from the surface
  * entrance down to the lowest storey and back and up to the top storey, three clear rows over every step, every
- * storey's way up and down, and that no air of the route was filled by a later pass (these fail the test). It
- * reports, without failing, the shallowest against the deepest side dungeon (rooms, passages, floor area,
- * reach), every dungeon room's reachability from its storey, and the natural openings: dungeon floor, wall or
- * ceiling cells outside the tower that are air in the world because a cave, the band or the open Overworld was
- * there, with a walk from such a dungeon's first room out to natural floor.
+ * storey's way up and down, that no air of the route was filled by a later pass, and that every retained
+ * dungeon room is reachable from its storey (these fail the test). It reports, without failing, the shallowest
+ * against the deepest side dungeon (rooms, passages, floor area, reach) and the natural openings: dungeon
+ * floor, wall or ceiling cells outside the tower that are air in the world because a cave, the band or the open
+ * Overworld was there, with a walk from the dungeon's rect nearest the opening out to natural floor and, for a
+ * naturally wide opening, back in again.
  */
 @GameTestHolder(NetherDepthsMod.MODID)
 @PrefixGameTestTemplate(false)
@@ -49,6 +50,8 @@ public final class QaSpireTowerGameTest {
     private static final int REGION_RADIUS = 3;
     private static final int MAX_CHUNKS = 100;
     private static final int NATURAL_BOX = 28;
+    /** Open cells in one dungeon for its opening to count as naturally wide (about a doorway and more). */
+    private static final int WIDE_OPENING = 6;
     // #25's QA Basalt Deltas route on this seed (stand positions); support blocks are one lower.
 
     private QaSpireTowerGameTest() {
@@ -216,6 +219,9 @@ public final class QaSpireTowerGameTest {
         int dungeonsWalkedOut = 0;
         String firstOpening = "none";
         String firstWayOut = "none";
+        int wideOpenings = 0;
+        int wideTwoWay = 0;
+        String firstTwoWay = "none";
         java.util.Map<String, Integer> differing = new java.util.TreeMap<>();
         int fluidBesideAir = 0;
         String firstFluid = "none";
@@ -270,18 +276,52 @@ public final class QaSpireTowerGameTest {
                 firstOpening = opening.x() + " " + opening.y() + " " + opening.z() + " (" + shape.dungeonPart(opening.x(), opening.y(),
                         opening.z()) + " of the dungeon at y " + d.floorY() + ")";
             }
-            // A usable connection: from the dungeon's first room, walk to natural floor outside the dungeon and the spire.
-            NetherFloorSpireShape.Rect firstRoom = d.rects().stream().filter(NetherFloorSpireShape.Rect::room).findFirst()
-                    .orElse(d.rects().get(0));
-            NetherFloorSpireRoute.Pos startPos = NetherFloorSpireRoute.roomCentre(shape, d, firstRoom);
+            // A usable connection: from the dungeon's rect nearest the opening, walk to natural floor outside the dungeon
+            // and the spire; for a naturally wide opening, also walk back from there into that rect.
+            NetherFloorSpireShape.Rect near = d.rects().get(0);
+            int nearDist = Integer.MAX_VALUE;
+            for (NetherFloorSpireShape.Rect r : d.rects()) {
+                int ox = opening.x() - shape.centerX();
+                int oz = opening.z() - shape.centerZ();
+                int dist = Math.max(0, Math.max(r.x0() - ox, ox - r.x1())) + Math.max(0, Math.max(r.z0() - oz, oz - r.z1()));
+                if (dist < nearDist) {
+                    nearDist = dist;
+                    near = r;
+                }
+            }
+            NetherFloorSpireShape.Rect nearRect = near;
+            NetherFloorSpireRoute.Pos startPos = NetherFloorSpireRoute.roomCentre(shape, d, nearRect);
             List<NetherFloorSpireRoute.Pos> way = naturalWalk(level, startPos, startPos, NATURAL_BOX + 24, NATURAL_BOX + 24,
                     d.floorY() - 12, d.floorY() + 12, p -> natural(shape, p) && !shape.inDungeon(p.x(), p.y(), p.z()));
-            LOGGER.info("NDQA openings dungeon at y {}: {} cells left open (first {} {} {}, {}); from its first room {} {} {} to natural "
-                            + "floor outside: {}",
+            List<NetherFloorSpireRoute.Pos> back = null;
+            boolean wide = here >= WIDE_OPENING;
+            if (wide) {
+                wideOpenings++;
+                if (way != null) {
+                    NetherFloorSpireRoute.Pos outside = way.get(way.size() - 1);
+                    back = naturalWalk(level, outside, startPos, NATURAL_BOX + 24, NATURAL_BOX + 24, d.floorY() - 12, d.floorY() + 12,
+                            p -> p.y() == d.floorY() && nearRect.contains(p.x() - shape.centerX(), p.z() - shape.centerZ()));
+                }
+                if (back != null) {
+                    wideTwoWay++;
+                    if ("none".equals(firstTwoWay)) {
+                        NetherFloorSpireRoute.Pos g = way.get(way.size() - 1);
+                        firstTwoWay = "dungeon at y " + d.floorY() + ", " + here + " open cells, " + (way.size() - 1) + " steps out to "
+                                + g.x() + " " + (g.y() + 1) + " " + g.z() + ", " + (back.size() - 1) + " steps back in to "
+                                + back.get(back.size() - 1).x() + " " + (back.get(back.size() - 1).y() + 1) + " " + back.get(back.size() - 1).z();
+                    }
+                }
+            }
+            LOGGER.info("NDQA openings dungeon at y {}: {} cells left open (first {} {} {}, {}); from its {} nearest the opening {} {} {} "
+                            + "to natural floor outside: {}{}",
                     d.floorY(), here, opening.x(), opening.y(), opening.z(), shape.dungeonPart(opening.x(), opening.y(), opening.z()),
-                    startPos.x(), startPos.y() + 1, startPos.z(), way == null ? "no walk found (reported only)"
+                    nearRect.room() ? "room" : "passage", startPos.x(), startPos.y() + 1, startPos.z(),
+                    way == null ? "no walk found (reported only)"
                             : "walkable in " + (way.size() - 1) + " steps to " + way.get(way.size() - 1).x() + " "
-                                    + (way.get(way.size() - 1).y() + 1) + " " + way.get(way.size() - 1).z());
+                                    + (way.get(way.size() - 1).y() + 1) + " " + way.get(way.size() - 1).z(),
+                    !wide ? " (narrow opening, no walk back checked)"
+                            : back != null ? "; wide opening, walk back in " + (back.size() - 1) + " steps: TWO-WAY"
+                                    : "; wide opening, no two-way walk (reported only)");
             if (way != null) {
                 dungeonsWalkedOut++;
                 if ("none".equals(firstWayOut)) {
@@ -295,6 +335,12 @@ public final class QaSpireTowerGameTest {
                         + "(first {})",
                 dungeonMatching, dungeonCells, openings, dungeonsWithOpenings, t.dungeons().size(), firstOpening, dungeonsWalkedOut,
                 fluidBesideAir, firstFluid);
+        LOGGER.info("NDQA wide openings (at least {} open cells): {} of {} dungeons; with a two-way walk to natural floor and back {} "
+                        + "(first {}); reported only, a tower need not have one",
+                WIDE_OPENING, wideOpenings, t.dungeons().size(), wideTwoWay, firstTwoWay);
+        LOGGER.info("NDQA retained rooms reachable from their storey on world blocks {}/{} in {} dungeons (unreachable {})",
+                report.roomsChecked() - report.roomsUnreachable(), report.roomsChecked(), report.dungeonsChecked(),
+                report.roomsUnreachable());
         // Why a room is not reachable on the world's blocks: the first such room's centre and what fills its space.
         String roomWhy = "none";
         NetherFloorSpireRoute.Pos stuck = report.firstRoomUnreachable();
@@ -383,19 +429,19 @@ public final class QaSpireTowerGameTest {
                 .withPosition(Vec3.atCenterOf(new BlockPos(shape.centerX(), shape.topY() + 2, shape.centerZ())));
         int reported = NetherFloorSpireCommand.run(source, Math.max(maxCx - minCx, maxCz - minCz) + 1);
         LOGGER.info("NDQA summary reported={} routeOk={} downSteps={} upSteps={} filledAir={} dungeons={} roomsUnreachable={}/{} "
-                        + "openings={} walkedOut={} tp entrance {} {} {}",
+                        + "openings={} walkedOut={} wideOpenings={} wideTwoWay={} tp entrance {} {} {}",
                 reported, report.ok(), report.down() == null ? -1 : report.down().size() - 1,
                 report.up() == null ? -1 : report.up().size() - 1, filledAir, t.dungeons().size(), report.roomsUnreachable(),
-                report.roomsChecked(), openings, dungeonsWalkedOut, in.x(), in.y() + 1, in.z());
+                report.roomsChecked(), openings, dungeonsWalkedOut, wideOpenings, wideTwoWay, in.x(), in.y() + 1, in.z());
         LOGGER.info("NDQA waypoints entrance {} {} {}; lowest storey {} {} {}; side room {}; shallowest dungeon room {}; deepest dungeon "
                         + "room {}; first opening {}; natural floor reached through an opening {}",
                 in.x(), in.y() + 1, in.z(), bottom.x(), bottom.y() + 1, bottom.z(),
                 room == null ? "none" : room.x() + " " + (room.y() + 1) + " " + room.z(),
                 shallow == null ? "none" : firstRoomStand(shape, shallow), deep == null ? "none" : firstRoomStand(shape, deep),
                 firstOpening, firstWayOut);
-        if (reported < 1 || !report.ok() || filledAir > 0) {
+        if (reported < 1 || !report.ok() || filledAir > 0 || report.roomsUnreachable() > 0) {
             helper.fail("NDQA result: tower not walkable (reported " + reported + ", route ok " + report.ok() + ", filled air "
-                    + filledAir + ")");
+                    + filledAir + ", rooms unreachable " + report.roomsUnreachable() + "/" + report.roomsChecked() + ")");
             return;
         }
         helper.succeed();
