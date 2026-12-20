@@ -216,6 +216,7 @@ public final class QaSpireTowerGameTest {
         int dungeonsWalkedOut = 0;
         String firstOpening = "none";
         String firstWayOut = "none";
+        java.util.Map<String, Integer> differing = new java.util.TreeMap<>();
         for (NetherFloorSpireShape.Dungeon d : t.dungeons()) {
             int[] b = shape.dungeonBox(d);
             NetherFloorSpireRoute.Pos opening = null;
@@ -240,6 +241,8 @@ public final class QaSpireTowerGameTest {
                             if (opening == null) {
                                 opening = new NetherFloorSpireRoute.Pos(x, y, z);
                             }
+                        } else {
+                            differing.merge(material + "->" + stateName(state), 1, Integer::sum);
                         }
                     }
                 }
@@ -275,6 +278,52 @@ public final class QaSpireTowerGameTest {
         LOGGER.info("NDQA openings: dungeon blocks outside the tower matching the shape {}/{}, natural openings left as air {} in {} of {} "
                         + "dungeons (first {}); dungeons with a walk from a room to natural floor outside {}",
                 dungeonMatching, dungeonCells, openings, dungeonsWithOpenings, t.dungeons().size(), firstOpening, dungeonsWalkedOut);
+        // Why a room is not reachable on the world's blocks: the first such room's centre and what fills its space.
+        String roomWhy = "none";
+        NetherFloorSpireRoute.Pos stuck = report.firstRoomUnreachable();
+        if (stuck != null) {
+            StringBuilder why = new StringBuilder();
+            why.append("centre ").append(stuck.x()).append(' ').append(stuck.y() + 1).append(' ').append(stuck.z()).append(" floor ")
+                    .append(stateName(level.getBlockState(check.set(stuck.x(), stuck.y(), stuck.z())))).append(" feet ")
+                    .append(stateName(level.getBlockState(check.set(stuck.x(), stuck.y() + 1, stuck.z())))).append(" head ")
+                    .append(stateName(level.getBlockState(check.set(stuck.x(), stuck.y() + 2, stuck.z())))).append(" above ")
+                    .append(stateName(level.getBlockState(check.set(stuck.x(), stuck.y() + 3, stuck.z()))));
+            for (NetherFloorSpireShape.Dungeon d : t.dungeons()) {
+                for (NetherFloorSpireShape.Rect r : d.rects()) {
+                    if (!r.room() || d.floorY() != stuck.y() || !r.contains(stuck.x() - shape.centerX(), stuck.z() - shape.centerZ())) {
+                        continue;
+                    }
+                    java.util.Map<String, Integer> fill = new java.util.TreeMap<>();
+                    for (int x = r.x0(); x <= r.x1(); x++) {
+                        for (int z = r.z0(); z <= r.z1(); z++) {
+                            for (int y = d.floorY() + 1; y <= d.floorY() + NetherFloorSpireShape.DUNGEON_ROOM_HEIGHT; y++) {
+                                fill.merge(stateName(level.getBlockState(check.set(shape.centerX() + x, y, shape.centerZ() + z))), 1,
+                                        Integer::sum);
+                            }
+                        }
+                    }
+                    why.append("; room space ").append(fill);
+                    // Its doorway side: the rect before it in the chain, at the shared edge.
+                    int i = d.rects().indexOf(r);
+                    if (i > 0) {
+                        NetherFloorSpireShape.Rect prev = d.rects().get(i - 1);
+                        java.util.Map<String, Integer> hall = new java.util.TreeMap<>();
+                        for (int x = prev.x0(); x <= prev.x1(); x++) {
+                            for (int z = prev.z0(); z <= prev.z1(); z++) {
+                                for (int y = d.floorY(); y <= d.floorY() + NetherFloorSpireShape.DUNGEON_PASSAGE_HEIGHT; y++) {
+                                    hall.merge((y == d.floorY() ? "floor " : "") + stateName(level.getBlockState(check.set(
+                                            shape.centerX() + x, y, shape.centerZ() + z))), 1, Integer::sum);
+                                }
+                            }
+                        }
+                        why.append("; the passage before it ").append(hall);
+                    }
+                }
+            }
+            roomWhy = why.toString();
+        }
+        LOGGER.info("NDQA rooms unreachable {}/{}; first: {}; dungeon blocks differing from the shape (not openings) by shape->world {}",
+                report.roomsUnreachable(), report.roomsChecked(), roomWhy, differing);
         NetherFloorSpireRoute.Pos room = sideRoom(level, shape);
 
         // Interior not filled: every block of the protected boxes compared with the shape, air and stairs included.
@@ -404,6 +453,10 @@ public final class QaSpireTowerGameTest {
             }
         }
         return null;
+    }
+
+    private static String stateName(BlockState state) {
+        return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
     }
 
     /** One dungeon in one line: storey, side, rooms, passages, floor area, reach and its first room's stand position. */

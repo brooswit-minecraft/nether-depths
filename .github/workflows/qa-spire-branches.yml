@@ -117,14 +117,14 @@ jobs:
         run: |
           LOG=run/logs/latest.log
           [ -f "$LOG" ] || exit 0
-          grep -E 'NDQA (diag|tower|branch|route|interior|summary)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
+          grep -E 'NDQA (diag|tower|rooms|route|interior|summary)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
 
       - name: Report the outside walk and waypoints
         if: always()
         run: |
           LOG=run/logs/latest.log
           [ -f "$LOG" ] || exit 0
-          grep -E 'NDQA (outside|side room|waypoints|basalt|fluids|mods)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
+          grep -E 'NDQA (SHALLOWEST|DEEPEST|openings:|side room best|waypoints|mods)' "$LOG" | sed -E 's/^.*(NDQA .*)$/\1/' | head -10 | sed -E "s/^/::notice title=NDQA::/"
 
       - name: Report the mod's own spire report
         if: always()
