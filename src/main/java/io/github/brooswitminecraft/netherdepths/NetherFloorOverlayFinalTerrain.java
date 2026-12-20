@@ -110,7 +110,7 @@ public final class NetherFloorOverlayFinalTerrain {
         private final WorldGenLevel level;
         private final NetherFloorOverlayRegistry.Entry entry;
         private final RandomState randomState;
-        private final DensityFunction density;
+        private final NetherFloorProfiledDensity density;
         private final int firstCarvedY;
         private final Long2ObjectOpenHashMap<NetherFloorOverlayFortressFit.CarveTops> topsByChunk = new Long2ObjectOpenHashMap<>();
 
@@ -118,7 +118,7 @@ public final class NetherFloorOverlayFinalTerrain {
             this.level = level;
             this.entry = entry;
             this.randomState = randomState;
-            this.density = entry.netherRandomState().router().finalDensity();
+            this.density = NetherFloorProfiledDensity.of(entry);
             this.firstCarvedY = NetherFloorOverlayFortressStructure.firstCarvedY(level.getMinBuildHeight());
         }
 

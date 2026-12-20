@@ -158,7 +158,7 @@ public final class NetherFloorOverlayPortalFrameStructure extends Structure impl
         int firstCarvedY = NetherFloorOverlayFortressStructure.firstCarvedY(minBuildHeight);
         int start = NetherFloorOverlayPortalFrameFit.floorSearchStart(rawSeamFloor, NetherFloorBoundarySmoothing.SEAM_TAPER_BLOCKS);
         int lowest = NetherFloorOverlayPortalFrameFit.lowestFloorY(firstCarvedY);
-        DensityFunction density = entry.netherRandomState().router().finalDensity();
+        NetherFloorProfiledDensity density = NetherFloorProfiledDensity.of(entry);
         int floorY = start <= lowest ? Integer.MIN_VALUE
                 : NetherFloorOverlayStructureFit.fossilFloor(probe.floorColumnX(), probe.floorColumnZ(), start, lowest - 1,
                         (bx, by, bz) -> NetherFloorOverlayTerrain.netherDensityAt(density, bx, by, bz, lowerY)

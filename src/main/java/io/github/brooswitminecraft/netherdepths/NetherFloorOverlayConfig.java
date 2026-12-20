@@ -62,6 +62,7 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.BooleanValue RUINED_PORTAL;
     public static final ModConfigSpec.BooleanValue PORTAL_FRAME;
     public static final ModConfigSpec.BooleanValue LIT_PORTAL;
+    public static final ModConfigSpec.BooleanValue BIOME_TERRAIN;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -138,6 +139,14 @@ public final class NetherFloorOverlayConfig {
                         + "netherFloorOverlayPortalFrame. Never in the real Nether. Only affects chunks generated "
                         + "after the change.")
                 .define("netherFloorOverlayLitPortal", true);
+        BIOME_TERRAIN = builder
+                .comment("On by default. When true, each of the five Nether biomes in the overlay band gets its own "
+                        + "terrain shape (Nether wastes raised and rugged with pillars, crimson forests on rolling hills, "
+                        + "warped forests under a lower domed ceiling, soul sand valleys as valleys with raised banks), blended smoothly between biomes; basalt deltas "
+                        + "keep the band's earlier shape exactly. Set false to give every biome the earlier shape, e.g. "
+                        + "so that new chunks of a world made before this change match its old ones. "
+                        + "Never in the real Nether. Only affects chunks generated after the change.")
+                .define("netherFloorOverlayBiomeTerrain", true);
         SPEC = builder.build();
     }
 
@@ -220,6 +229,15 @@ public final class NetherFloorOverlayConfig {
     public static boolean nativeFeatures() {
         try {
             return NATIVE_FEATURES.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #BIOME_TERRAIN}, or its default (on) when the config is not loaded yet. */
+    public static boolean biomeTerrain() {
+        try {
+            return BIOME_TERRAIN.get();
         } catch (IllegalStateException notLoaded) {
             return true;
         }
