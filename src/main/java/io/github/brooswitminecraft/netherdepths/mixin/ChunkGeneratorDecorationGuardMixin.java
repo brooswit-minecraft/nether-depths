@@ -3,6 +3,9 @@ package io.github.brooswitminecraft.netherdepths.mixin;
 import io.github.brooswitminecraft.netherdepths.NetherFloorGlowstoneHandler;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayFeatures;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayRegistry;
+import io.github.brooswitminecraft.netherdepths.NetherFloorBandFeatures;
+import io.github.brooswitminecraft.netherdepths.NetherFloorFluidUpdates;
+import io.github.brooswitminecraft.netherdepths.NetherFloorNativeLava;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayTerrain;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.world.level.StructureManager;
@@ -134,7 +137,11 @@ public abstract class ChunkGeneratorDecorationGuardMixin {
             return;
         }
         RandomState randomState = ((ServerChunkCache) level.getChunkSource()).randomState();
-        NetherFloorOverlayTerrain.applyMarginOverlay(entry, randomState, chunk);
+        NetherFloorOverlayTerrain.CarveResult carve =
+                NetherFloorOverlayTerrain.applyMarginOverlay(entry, randomState, generator.getBiomeSource(), chunk);
+        NetherFloorNativeLava.sealEdges(level, chunk, entry, carve);
+        NetherFloorFluidUpdates.scheduleAcrossEdges(level, chunk, entry, randomState);
         NetherFloorOverlayFeatures.dispatch(level, generator, chunk.getPos(), entry);
+        NetherFloorBandFeatures.place(level, generator, chunk, entry, carve);
     }
 }

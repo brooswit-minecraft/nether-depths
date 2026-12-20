@@ -50,6 +50,41 @@ other vanilla placement check NaturalSpawner performs afterward (light
 level, space, per-category spawn caps, ...) still applies unchanged.
 Non-MONSTER categories, and positions at/above Y=0, are left untouched.
 
+**Spawn parity follow-up (Overworld overlay, Dec 2026):** since this
+handler was written, the preset and the Overworld overlay both put the real
+vanilla Nether biomes below the seam (Deep Dark cells excepted). NaturalSpawner
+already builds its list from the biome at the spawn position, so in the band
+it uses that Nether biome's own monsters, plus structure overrides such as the
+fortress's blazes. Adding `nether_wastes` on top duplicated every
+`nether_wastes` entry there, and put ghasts, zombified piglins and piglins
+into Crimson Forest, Warped Forest, Soul Sand Valley, Basalt Deltas,
+fortresses and preserved Deep Dark (roughly a 36% blaze share in a fortress
+fell to about 5%). The handler now adds the list only where the biome at the
+position is not tagged `#minecraft:is_nether` and is not Deep Dark, which
+leaves the real Nether biome lists untouched.
+
+Things this does not change, deliberately:
+
+- Light: Overworld rules still apply in the band, so monsters that need
+  darkness in the Overworld (endermen and skeletons, for example) need block
+  light 0. The Nether lets most spawn at up to light 11.
+  Lit areas of the band, glowstone clusters included, can spawn fewer of them
+  than the Nether would.
+- Striders spawn only on lava, so they need the opt-in native lava.
+- `NetherFloorMobConversionHandler` (MINECRAFT-637) turns every zombified
+  piglin in the band into a piglin, natural Nether spawns included, so
+  zombified piglins from Nether Wastes and Crimson Forest become piglins in
+  the band. That is the ticket's rule and is left as is here.
+
+Checking it on a fresh world (for the reviewer; nothing here was run in
+game): FreeTerraForged, seed `500500500`, overlay on, native lava at its
+default. In each of the five Nether biomes in the band, and in a fortress
+from the overlay fortress branch, spend a few minutes in a dark spot and note
+which monsters appear. Expected: each biome's own vanilla monster set only,
+for example no ghasts or zombified piglins in Warped Forest or Basalt
+Deltas, and blazes clearly the most common in a fortress. Above the band and
+in the real Nether, nothing changes.
+
 ## Glowstone
 
 `NetherFloorGlowstoneHandler` places natural glowstone clusters by
