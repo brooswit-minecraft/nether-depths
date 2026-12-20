@@ -170,6 +170,11 @@ public final class NetherFloorFeatureInventory {
         return carveTops[relZ * 16 + relX];
     }
 
+    /** Whether block column {@code x, z} lies in chunk {@code chunkX, chunkZ}. */
+    public static boolean inChunk(int x, int z, int chunkX, int chunkZ) {
+        return (x >> 4) == chunkX && (z >> 4) == chunkZ;
+    }
+
     /**
      * Whether a band feature may write a block.
      *
