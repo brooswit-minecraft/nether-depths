@@ -15,21 +15,23 @@ Per chunk, as veins × vein size (OreFeature `size`):
 | `deepslate_iron_ore` | 8 × 9 | 8 × 9 |
 | `deepslate_gold_ore` | 3 × 9 | 3 × 9 |
 | `deepslate_redstone_ore` | 3 × 8 | 4 × 8 |
-| `deepslate_lapis_ore` | 2 × 7 | 2 × 7 |
-| `deepslate_diamond_ore` | 1 × 6 in one chunk of 2 | 1 × 6 every chunk |
-| `deepslate_emerald_ore` | 1 × 3 in one chunk of 6 | 1 × 3 in one chunk of 3 |
+| `deepslate_lapis_ore` | 2 × 7 | 3 × 7 |
+| `deepslate_diamond_ore` | 1 × 10 | 2 × 10 |
+| `deepslate_emerald_ore` | 1 × 6 in one chunk of 3 | 1 × 6 |
 
-So Basalt Deltas hold about twice as much in all, and three times the diamonds and emeralds.
-The size is how many blocks a vein tries; it places fewer where the band is open or the block
-is not stone the deposit may replace. Veins are spread evenly over the band's height (band
+So Basalt Deltas hold about twice as much in all, three times the diamonds and four times the
+emeralds. The size is how many blocks a vein tries; it places far fewer, because the band is
+mostly open and a vein only replaces the stone listed below. Small veins suffer most, so the
+diamond and emerald veins are bigger than vanilla's and fewer. Veins are spread evenly over the band's height (band
 Y 0 to its top, the same band-relative anchors as the Nether's own features), and each vein's
 biome is the biome at its own position.
 
 ## Where they may go
 
-- Only into the band's generated Nether stone: netherrack, basalt and blackstone (block tag
-  `netherdepths:band_ore_replaceable`). Never bedrock, deepslate, sculk, stone, soul sand or soul
-  soil, air, lava or water, structure blocks, or the Nether's own ores.
+- Only into the band's generated Nether stone: netherrack, basalt, blackstone and soul soil (block
+  tag `netherdepths:band_ore_replaceable`; soul soil is most of a soul sand valley's solid ground in
+  the band). Never bedrock, deepslate, sculk, stone, soul sand, air, lava or water, structure
+  blocks, or the Nether's own ores.
 - Every block goes through the band's write guard, the same one as every other band feature
   (see `overworld-nether-floor-native-features.md`): at or above the floor rows, below that
   column's carve top, never in a preserved Deep Dark cell, and never into a block an overlay
