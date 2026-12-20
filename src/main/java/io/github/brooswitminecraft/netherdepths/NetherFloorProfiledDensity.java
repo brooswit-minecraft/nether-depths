@@ -36,6 +36,7 @@ import java.util.WeakHashMap;
 public final class NetherFloorProfiledDensity {
 
     private static final int MAX_FIELDS = 64;
+    private static final NetherFloorTerrainProfiles.Noise3D NO_ROUGH = (x, y, z) -> 0.0;
     private static final Map<RandomState, Noises> NOISES = Collections.synchronizedMap(new WeakHashMap<>());
 
     private final NetherFloorOverlayRegistry.Entry entry;
@@ -71,7 +72,7 @@ public final class NetherFloorProfiledDensity {
 
     /** Density at a block. */
     public double at(int x, int y, int z) {
-        return column(x, z).density(sampler, x, y, z, lowerY);
+        return density(column(x, z), x, y, z);
     }
 
     /** True when the block is solid Nether terrain before any boundary blending. */
@@ -81,7 +82,7 @@ public final class NetherFloorProfiledDensity {
 
     /** Density at {@code y} in an already resolved column (see {@link #column}). */
     public double density(NetherFloorTerrainProfiles.Column column, int x, int y, int z) {
-        return column.density(sampler, x, y, z, lowerY);
+        return column.density(sampler, noises == null ? NO_ROUGH : noises.rough, x, y, z, lowerY);
     }
 
     /** The resolved profile of column (x, z). */
@@ -145,15 +146,18 @@ public final class NetherFloorProfiledDensity {
     }
 
     /** Seeded 2D noises for rolling floors and pillars, made once per Nether random state. */
-    private record Noises(NetherFloorTerrainProfiles.Noise2D roll, NetherFloorTerrainProfiles.Noise2D pillar) {
+    private record Noises(NetherFloorTerrainProfiles.Noise2D roll, NetherFloorTerrainProfiles.Noise2D pillar,
+            NetherFloorTerrainProfiles.Noise3D rough) {
         static Noises create(RandomState state) {
             PositionalRandomFactory factory = state.getOrCreateRandomFactory(
                     ResourceLocation.fromNamespaceAndPath(NetherDepthsMod.MODID, "terrain_profiles"));
             NormalNoise roll = NormalNoise.create(factory.fromHashOf("roll"), new NormalNoise.NoiseParameters(-6, 1.0, 0.5));
             NormalNoise pillar = NormalNoise.create(factory.fromHashOf("pillar"), new NormalNoise.NoiseParameters(-3, 1.0, 0.5));
+            NormalNoise rough = NormalNoise.create(factory.fromHashOf("rough"), new NormalNoise.NoiseParameters(-4, 1.0, 0.5, 0.25));
             return new Noises(
                     (x, z) -> roll.getValue(x, 0.0, z),
-                    (x, z) -> pillar.getValue(x, 0.0, z));
+                    (x, z) -> pillar.getValue(x, 0.0, z),
+                    (x, y, z) -> rough.getValue(x, y, z));
         }
     }
 

@@ -4,6 +4,7 @@ import io.github.brooswitminecraft.netherdepths.NetherFloorTerrainProfiles.Colum
 import io.github.brooswitminecraft.netherdepths.NetherFloorTerrainProfiles.Field;
 import io.github.brooswitminecraft.netherdepths.NetherFloorTerrainProfiles.NetherSampler;
 import io.github.brooswitminecraft.netherdepths.NetherFloorTerrainProfiles.Noise2D;
+import io.github.brooswitminecraft.netherdepths.NetherFloorTerrainProfiles.Noise3D;
 import io.github.brooswitminecraft.netherdepths.NetherFloorTerrainProfiles.Profile;
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +26,8 @@ class NetherFloorTerrainProfilesTest {
 
     private static final Noise2D ROLL = (x, z) -> Math.sin(x * 0.02) * Math.cos(z * 0.017);
     private static final Noise2D PILLAR = (x, z) -> Math.sin(x * 0.4 + z * 0.3);
+    private static final Noise3D ROUGH = (x, y, z) -> Math.sin(x * 0.3 + y * 0.5) * Math.cos(z * 0.21);
+    private static final int P = NetherFloorTerrainProfiles.PARAM_COUNT;
 
     /** The band's density exactly as NetherFloorOverlayTerrain#netherDensityAt computed it before profiles. */
     private static double oldDensity(int x, int y, int z) {
@@ -60,7 +63,7 @@ class NetherFloorTerrainProfilesTest {
             for (int z = -33; z <= 50; z += 9) {
                 for (int y = -64; y < 0; y++) {
                     assertEquals(Double.doubleToRawLongBits(oldDensity(x, y, z)),
-                            Double.doubleToRawLongBits(Column.IDENTITY.density(SAMPLER, x, y, z, LOWER_Y)));
+                            Double.doubleToRawLongBits(Column.IDENTITY.density(SAMPLER, ROUGH, x, y, z, LOWER_Y)));
                     assertEquals(Double.doubleToRawLongBits(oldDensity(x, y, z)),
                             Double.doubleToRawLongBits(NetherFloorTerrainProfiles.referenceDensity(SAMPLER, x, y, z, LOWER_Y)));
                 }
@@ -89,7 +92,7 @@ class NetherFloorTerrainProfilesTest {
                         assertTrue(column.identity());
                         for (int y = -64; y < 0; y += 3) {
                             assertEquals(Double.doubleToRawLongBits(oldDensity(x, y, z)),
-                                    Double.doubleToRawLongBits(column.density(SAMPLER, x, y, z, LOWER_Y)));
+                                    Double.doubleToRawLongBits(column.density(SAMPLER, ROUGH, x, y, z, LOWER_Y)));
                         }
                         checkedColumns++;
                     }
@@ -147,13 +150,13 @@ class NetherFloorTerrainProfilesTest {
                         24, REGIONS);
                 for (int x = (cx << 4) - 4; x < (cx << 4) + 24; x++) {
                     for (int z = (cz << 4) - 4; z < (cz << 4) + 24; z++) {
-                        double[] pa = a.covers(x, z) ? a.paramsAt(x, z, new double[6]) : null;
+                        double[] pa = a.covers(x, z) ? a.paramsAt(x, z, new double[P]) : null;
                         for (Field other : new Field[] {east, south, wide}) {
                             if (pa == null || !other.covers(x, z)) {
                                 continue;
                             }
-                            double[] po = other.paramsAt(x, z, new double[6]);
-                            for (int k = 0; k < 6; k++) {
+                            double[] po = other.paramsAt(x, z, new double[P]);
+                            for (int k = 0; k < P; k++) {
                                 assertEquals(Double.doubleToRawLongBits(pa[k] + 0.0), Double.doubleToRawLongBits(po[k] + 0.0),
                                         "param " + k + " at " + x + "," + z);
                             }
@@ -184,9 +187,9 @@ class NetherFloorTerrainProfilesTest {
     void adjacentColumnsNeverJump() {
         int n = 24 * 16;
         int base = -12 * 16;
-        double[][] shift = new double[n][n];
         double[][] top = new double[n][n];
         double[][] bias = new double[n][n];
+        double[][] rough = new double[n][n];
         Noise2D noRoll = (x, z) -> 0.0;
         Noise2D noPillar = (x, z) -> 0.0;
         for (int cx = 0; cx < 24; cx++) {
@@ -196,71 +199,75 @@ class NetherFloorTerrainProfilesTest {
                     for (int dz = 0; dz < 16; dz++) {
                         int x = base + (cx << 4) + dx;
                         int z = base + (cz << 4) + dz;
-                        Column c = Column.of(field.paramsAt(x, z, new double[6]), noRoll, noPillar, x, z);
+                        Column c = Column.of(field.paramsAt(x, z, new double[P]), noRoll, noPillar, x, z);
                         int ix = (cx << 4) + dx;
                         int iz = (cz << 4) + dz;
-                        shift[ix][iz] = c.shift();
-                        top[ix][iz] = NetherFloorTerrainProfiles.sampleHeight(64.0, c.shift(), c.stretch());
+                        top[ix][iz] = NetherFloorTerrainProfiles.sampleHeight(64.0, c.stretch());
                         bias[ix][iz] = c.bias();
+                        rough[ix][iz] = c.rough();
                     }
                 }
             }
         }
-        double maxShift = 0;
         double maxTop = 0;
         double maxBias = 0;
+        double maxRough = 0;
         for (int ix = 0; ix < n; ix++) {
             for (int iz = 0; iz < n; iz++) {
-                if (ix + 1 < n) {
-                    maxShift = Math.max(maxShift, Math.abs(shift[ix + 1][iz] - shift[ix][iz]));
-                    maxTop = Math.max(maxTop, Math.abs(top[ix + 1][iz] - top[ix][iz]));
-                    maxBias = Math.max(maxBias, Math.abs(bias[ix + 1][iz] - bias[ix][iz]));
-                }
-                if (iz + 1 < n) {
-                    maxShift = Math.max(maxShift, Math.abs(shift[ix][iz + 1] - shift[ix][iz]));
-                    maxTop = Math.max(maxTop, Math.abs(top[ix][iz + 1] - top[ix][iz]));
-                    maxBias = Math.max(maxBias, Math.abs(bias[ix][iz + 1] - bias[ix][iz]));
+                for (int[] d : new int[][] {{1, 0}, {0, 1}}) {
+                    int jx = ix + d[0];
+                    int jz = iz + d[1];
+                    if (jx >= n || jz >= n) {
+                        continue;
+                    }
+                    maxTop = Math.max(maxTop, Math.abs(top[jx][jz] - top[ix][iz]));
+                    maxBias = Math.max(maxBias, Math.abs(bias[jx][jz] - bias[ix][iz]));
+                    maxRough = Math.max(maxRough, Math.abs(rough[jx][jz] - rough[ix][iz]));
                 }
             }
         }
-        assertTrue(maxShift <= 0.25, "floor shift jumps " + maxShift + " blocks between neighbouring columns");
         assertTrue(maxTop <= 1.5, "band-top sample height jumps " + maxTop + " between neighbouring columns");
         assertTrue(maxBias <= 0.005, "bias jumps " + maxBias + " between neighbouring columns");
+        assertTrue(maxRough <= 0.01, "roughness jumps " + maxRough + " between neighbouring columns");
     }
 
     @Test
     void sampleHeightIsContinuousAndIdentityAtZero() {
         for (double t = 0; t < 80; t += 0.25) {
-            assertEquals(t, NetherFloorTerrainProfiles.sampleHeight(t, 0.0, 0.0), 0.0);
+            assertEquals(t, NetherFloorTerrainProfiles.sampleHeight(t, 0.0), 0.0);
         }
-        double below = NetherFloorTerrainProfiles.sampleHeight(NetherFloorTerrainProfiles.PIVOT - 1e-9, 2.0, -0.4);
-        double at = NetherFloorTerrainProfiles.sampleHeight(NetherFloorTerrainProfiles.PIVOT, 2.0, -0.4);
+        double below = NetherFloorTerrainProfiles.sampleHeight(NetherFloorTerrainProfiles.PIVOT - 1e-9, -0.4);
+        double at = NetherFloorTerrainProfiles.sampleHeight(NetherFloorTerrainProfiles.PIVOT, -0.4);
         assertEquals(below, at, 1e-6);
         // Taller caverns: a negative stretch samples less of the Nether above the pivot.
-        assertTrue(NetherFloorTerrainProfiles.sampleHeight(64, 0.0, -0.45) < 64);
-        assertTrue(NetherFloorTerrainProfiles.sampleHeight(64, 0.0, 0.40) > 64);
+        assertTrue(NetherFloorTerrainProfiles.sampleHeight(64, -0.45) < 64);
+        assertTrue(NetherFloorTerrainProfiles.sampleHeight(64, 0.40) > 64);
+        // The floor ramp itself is never moved by stretch.
+        assertEquals(10.0, NetherFloorTerrainProfiles.sampleHeight(10.0, 0.4), 0.0);
     }
 
     @Test
-    void totalShiftKeepsFloorsOutOfThePreservedRows() {
-        assertEquals(NetherFloorTerrainProfiles.MAX_SHIFT, NetherFloorTerrainProfiles.totalShift(2.0, 5.0, 1.0), 0.0);
-        assertEquals(NetherFloorTerrainProfiles.MIN_SHIFT, NetherFloorTerrainProfiles.totalShift(-2.0, 50.0, -1.0), 0.0);
-        assertEquals(-2.0 + 5.0 * 0.2, NetherFloorTerrainProfiles.totalShift(-2.0, 5.0, 0.2), 1e-12);
-    }
-
-    @Test
-    void flattenAndPillarShapesAreBoundedAndContinuous() {
-        double previous = NetherFloorTerrainProfiles.flattenShape(0.0);
-        for (double s = 0.0; s < 20.0; s += 0.01) {
-            double v = NetherFloorTerrainProfiles.flattenShape(s);
-            assertTrue(v >= -1.0 && v <= 1.0);
-            assertTrue(Math.abs(v - previous) < 0.01);
-            previous = v;
-        }
-        assertTrue(NetherFloorTerrainProfiles.flattenShape(NetherFloorTerrainProfiles.FLOOR_LINE - 2.0) > 0.0);
-        assertTrue(NetherFloorTerrainProfiles.flattenShape(NetherFloorTerrainProfiles.FLOOR_LINE + 2.0) < 0.0);
+    void columnBiasAddsFloorRollAndPillars() {
+        assertEquals(0.03, NetherFloorTerrainProfiles.columnBias(0.03, 0.0, 0.7, 0.0, 0.9), 1e-12);
+        assertEquals(0.03 + 0.1, NetherFloorTerrainProfiles.columnBias(0.03, 0.1, 5.0, 0.0, 0.0), 1e-12);
+        assertEquals(0.95, NetherFloorTerrainProfiles.columnBias(0.0, 0.0, 0.0, 0.95, 0.9), 1e-12);
         assertEquals(0.0, NetherFloorTerrainProfiles.pillarMask(0.5), 0.0);
         assertEquals(1.0, NetherFloorTerrainProfiles.pillarMask(0.9), 0.0);
+        double previous = NetherFloorTerrainProfiles.pillarMask(0.0);
+        for (double v = 0.0; v < 1.2; v += 0.001) {
+            double m = NetherFloorTerrainProfiles.pillarMask(v);
+            assertTrue(m >= previous && m - previous < 0.01);
+            previous = m;
+        }
+    }
+
+    @Test
+    void roughnessOnlyReadsTheNoiseWhereItHasAmplitude() {
+        Noise3D exploding = (x, y, z) -> {
+            throw new AssertionError("rough noise read with zero amplitude");
+        };
+        double d = NetherFloorTerrainProfiles.profiledDensity(SAMPLER, exploding, 3, -40, 5, LOWER_Y, 0.2, 0.01, 0.0);
+        assertEquals(SAMPLER.at(3, 24, 5) + 0.01, d, 0.0);
     }
 
     @Test
@@ -274,7 +281,7 @@ class NetherFloorTerrainProfilesTest {
             }
             int differing = 0;
             for (int y = -59; y < 0; y++) {
-                if (column.density(SAMPLER, 8, y, 8, LOWER_Y) != oldDensity(8, y, 8)) {
+                if (column.density(SAMPLER, ROUGH, 8, y, 8, LOWER_Y) != oldDensity(8, y, 8)) {
                     differing++;
                 }
             }
@@ -288,9 +295,9 @@ class NetherFloorTerrainProfilesTest {
         Field b = NetherFloorTerrainProfiles.forChunk(160, -320, REGIONS);
         for (int x = 160; x < 176; x++) {
             for (int z = -320; z < -304; z++) {
-                double[] pa = a.paramsAt(x, z, new double[6]);
-                double[] pb = b.paramsAt(x, z, new double[6]);
-                for (int k = 0; k < 6; k++) {
+                double[] pa = a.paramsAt(x, z, new double[P]);
+                double[] pb = b.paramsAt(x, z, new double[P]);
+                for (int k = 0; k < P; k++) {
                     assertEquals(pa[k], pb[k], 0.0);
                 }
             }

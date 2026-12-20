@@ -6,35 +6,44 @@ and called solid above 0.390625. Only the surface blocks, features and mobs told
 apart. Now each of the five Nether biomes has its own height and shape profile, blended
 smoothly where biomes meet. Basalt Deltas keeps the old shape exactly and is the reference.
 
-| Biome | Shape | floorShift | stretch | openBias | pillar | roll | flatten |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Basalt Deltas | the band's earlier shape, unchanged | 0 | 0 | 0 | 0 | 0 | 0 |
-| Nether Wastes | rugged and layered, thicker floors, many floor-to-ceiling pillars | -1 | +0.40 | +0.04 | 0.95 | 2 | 0 |
-| Crimson Forest | tall canopy room over strongly rolling floors | -2 | -0.20 | -0.01 | 0 | 5 | 0 |
-| Warped Forest | the tallest, most open forest room over gently rolling, flatter floors | 0 | -0.35 | -0.015 | 0 | 3 | 0.10 |
-| Soul Sand Valley | low, wide, flat floors under tall open space | +2 | -0.45 | -0.02 | 0 | 0.5 | 0.25 |
+| Biome | Shape | floorBias | roll | stretch | pillar | rough |
+| --- | --- | --- | --- | --- | --- | --- |
+| Basalt Deltas | the band's earlier shape, unchanged: a flat floor about 7 blocks up, open above | 0 | 0 | 0 | 0 | 0 |
+| Nether Wastes | rugged and varied: uneven floors with pockets, ledges and overhangs, many floor-to-ceiling pillars, layered where the band is deep | +0.03 | 0.06 | +0.40 | 0.95 | 0.22 |
+| Crimson Forest | strongly rolling floors, hills and hollows of several blocks, taller caverns where the band is deep | 0 | 0.10 | -0.20 | 0 | 0.05 |
+| Warped Forest | lower, gently rolling floors under the tallest, most open forest room | -0.02 | 0.05 | -0.35 | 0 | 0.02 |
+| Soul Sand Valley | the lowest, flattest, widest floors and the most open space | -0.05 | 0 | -0.45 | 0 | 0 |
 
 Any other biome a data pack adds to the Nether parameter list uses the reference shape.
 
+Vanilla itself gives every Nether biome the same terrain density (the Nether's `final_density`
+does not read the biome); its biomes differ by surface blocks and features. These profiles are
+this mod's own addition on top, so the band's biomes also differ in shape.
+
 ## What the parameters do
 
-All of them act on the Nether density before the band's thresholds and boundary blending, so
+All of them act on the Nether density before the band's threshold and boundary blending, so
 the seam, the Deep Dark blend and the preserved bottom rows work exactly as before
 (`NetherFloorTerrainProfiles`, `NetherFloorProfiledDensity`).
 
-- **floorShift, roll**: blocks added to the sample height. Vanilla's floor ramp runs from
-  Nether y -8 (solid) to 24 (open noise), so a positive shift samples higher in the ramp and the
-  floor sits lower; a negative one raises it. `roll` is the amplitude of a slow seeded noise
-  (wavelength about 64 blocks) added to the shift, which makes rolling floors. The total is
-  clamped to [-8, +3] so floors never sink into the five preserved bottom rows.
+With the band's threshold (0.390625, above vanilla's 0) the reference terrain is a flat floor
+where the Nether's floor ramp crosses the threshold, about 7 blocks above the band's bottom, and
+mostly open space above it up to the seam's taper. The parameters work with that:
+
+- **floorBias**: added to the density everywhere. Near the floor ramp this moves the floor,
+  about 2.3 blocks up per +0.05; negative values lower it towards the five preserved bottom rows
+  (it cannot go below them). Higher up the density is far below the threshold, so the space
+  above stays open.
+- **roll**: amplitude of a slow seeded 2D noise (wavelength about 64 blocks) added like
+  `floorBias`, which makes rolling floors: 0.10 gives hills and hollows of roughly +-4 blocks.
 - **stretch**: above band-relative height 24 (the top of the floor ramp) the sample height
-  grows by `1 + stretch` per block. Below 0 the caverns are taller and more open; above 0 they
-  are compressed and more layered.
-- **openBias**: added to the density everywhere; negative opens the terrain a little.
-- **pillar**: added to the density where a seeded pillar noise (wavelength about 8 blocks) is
-  high, which makes solid columns from floor to the carve top.
-- **flatten**: pushes the density up just below and down just above the floor line (sample
-  height 9 +- 4), which makes floors flatter and wider.
+  grows by `1 + stretch` per block. Below 0 the Nether's caverns are taller and more open;
+  above 0 they are compressed and more layered. This only shows where the seam is high enough
+  for the band to reach above height 24.
+- **pillar**: added where a seeded pillar noise (wavelength about 8 blocks) is high, which
+  makes solid columns from the floor to the carve top.
+- **rough**: amplitude of a seeded 3D noise (wavelength about 16 blocks) added to the density,
+  which makes rugged floors with pockets, ledges and overhangs, and a few blobs above them.
 
 ## Blending and determinism
 
@@ -69,7 +78,8 @@ borders.
 
 Per chunk and carve pass: one Nether-climate biome lookup per quart column of a 20 by 20 grid
 (cached per worker thread, so neighbouring chunks mostly reuse them), a small blur, and two
-noise reads per non-reference column. Basalt Deltas-only chunks skip the noises and use the old
+noise reads per non-reference column, plus one 3D noise read per block where `rough` is not zero.
+Basalt Deltas-only chunks skip the noises and use the old
 density call.
 
 ## Checking
@@ -78,9 +88,9 @@ density call.
 density bits as the old formula at every height, that every block of every Basalt Deltas cell
 in a mixed five-biome layout is the reference, that neighbouring chunks (and a wider, differently
 aligned field) give identical parameters where they overlap, that no two neighbouring columns in
-a 384 by 384 area (every chunk border included) differ by more than 0.25 blocks of floor shift,
-1.5 blocks of band-top sample height or 0.005 of bias, and that each other biome really changes
-the density.
+a 384 by 384 area (every chunk border included) differ by more than 1.5 blocks of band-top
+sample height, 0.005 of bias or 0.01 of roughness, and that each other biome really changes the
+density.
 
 On a disposable world (never an existing save), compare the floor and headroom of the five
 biomes in the band with the setting on and off at the same coordinates.

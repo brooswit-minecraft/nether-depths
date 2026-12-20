@@ -6,22 +6,22 @@ import java.util.function.IntBinaryOperator;
  * Per-biome terrain shapes for the overlay band (no Minecraft imports, so the math is unit-testable).
  *
  * <p>The band's terrain is vanilla Nether {@code final_density} sampled at a band-relative height
- * {@code t = y - bandLowerY} and thresholded at {@link NetherFloorOverlayTerrain#SOLID_THRESHOLD}. Before this
- * change every biome got that same shape. Now each of the five Nether biomes has a {@link Profile} that changes
- * where the density is sampled and adds a small bias:
+ * {@code t = y - bandLowerY} and called solid above {@link NetherFloorOverlayTerrain#SOLID_THRESHOLD}. With that
+ * threshold the reference shape is a flat floor where the Nether's floor ramp crosses it (about 7 blocks up) and
+ * mostly open space above, up to the seam's taper. Before this change every biome got that shape. Now each of
+ * the five Nether biomes has a {@link Profile} that adds to the density and stretches where it is sampled:
  *
  * <ul>
- *   <li>{@code floorShift} and {@code roll}: blocks added to the sample height (a positive shift samples higher
- *       in the Nether's floor ramp, so the floor sits lower; {@code roll} is a slow noise of that amplitude,
- *       which makes rolling floors). The total shift is clamped to {@code [MIN_SHIFT, MAX_SHIFT]} so floors never
- *       sink into the preserved bottom rows.</li>
+ *   <li>{@code floorBias}: added everywhere. Near the floor ramp this moves the floor: about +2.3 blocks per
+ *       +0.05, down to the preserved bottom rows for negative values.</li>
+ *   <li>{@code roll}: amplitude of a slow seeded 2D noise (wavelength about 64 blocks) added like
+ *       {@code floorBias}, which makes rolling floors.</li>
  *   <li>{@code stretch}: above {@link #PIVOT} (the top of the Nether's floor ramp) the sample height grows by
- *       {@code 1 + stretch} per block: below 0 the caverns are taller and more open, above 0 more layered.</li>
- *   <li>{@code openBias}: added to the density everywhere (negative is more open).</li>
- *   <li>{@code pillar}: added to the density where a pillar noise is high, which makes floor-to-ceiling
- *       columns.</li>
- *   <li>{@code flatten}: pushes the density up just below and down just above the floor line
- *       ({@link #FLOOR_LINE}), which makes floors flatter and wider.</li>
+ *       {@code 1 + stretch} per block: below 0 the Nether's caverns are taller and more open, above 0 more
+ *       layered. Only reaches bands whose seam is high.</li>
+ *   <li>{@code pillar}: added where a seeded pillar noise is high, which makes floor-to-ceiling columns.</li>
+ *   <li>{@code rough}: amplitude of a seeded 3D noise (wavelength about 16 blocks) added to the density, which
+ *       makes rugged floors with pockets, ledges and overhangs and a few blobs above them.</li>
  * </ul>
  *
  * <p><b>Basalt Deltas is the reference.</b> Its profile is all zeros, and {@link #build} keeps every block in a
@@ -40,26 +40,17 @@ public final class NetherFloorTerrainProfiles {
 
     /** Top of vanilla Nether's floor ramp ({@code y_clamped_gradient} from -8 to 24) in band-relative blocks. */
     public static final double PIVOT = 24.0;
-    /** Band-relative sample height around which the reference floor is half solid. */
-    public static final double FLOOR_LINE = 9.0;
-    /** Half-width, in sample blocks, of the {@code flatten} push around {@link #FLOOR_LINE}. */
-    public static final double FLATTEN_HALF_WIDTH = 4.0;
-    /** Lowest total shift (floors raised by at most this much). */
-    public static final double MIN_SHIFT = -8.0;
-    /** Highest total shift, so a shifted floor stays above the five preserved bottom rows. */
-    public static final double MAX_SHIFT = 3.0;
     /** Box-blur radius in quart cells (12 blocks each side). */
     public static final int BLUR_CELLS = 3;
     /** Basalt Deltas is dilated by this many cells before blurring, which keeps the blend off its cells. */
     public static final int DILATE_CELLS = BLUR_CELLS + 1;
     /** Number of blended parameters. */
-    static final int PARAM_COUNT = 6;
-    static final int FLOOR_SHIFT = 0;
-    static final int STRETCH = 1;
-    static final int OPEN_BIAS = 2;
+    static final int PARAM_COUNT = 5;
+    static final int FLOOR_BIAS = 0;
+    static final int ROLL = 1;
+    static final int STRETCH = 2;
     static final int PILLAR = 3;
-    static final int ROLL = 4;
-    static final int FLATTEN = 5;
+    static final int ROUGH = 4;
 
     private NetherFloorTerrainProfiles() {
     }
@@ -70,41 +61,38 @@ public final class NetherFloorTerrainProfiles {
      * shape the band had before.
      */
     public enum Profile {
-        /** The reference: the overlay's shape before per-biome profiles. */
-        BASALT_DELTAS(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-        /** Rugged and layered: compressed vertically, slightly more solid, thicker floors, many pillars. */
-        NETHER_WASTES(-1.0, 0.40, 0.04, 0.95, 2.0, 0.0),
-        /** Tall canopy room over strongly rolling floors. */
-        CRIMSON_FOREST(-2.0, -0.20, -0.01, 0.0, 5.0, 0.0),
-        /** The tallest forest room, more open, over gently rolling, flatter floors. */
-        WARPED_FOREST(0.0, -0.35, -0.015, 0.0, 3.0, 0.10),
-        /** Low, wide, flat floors under tall open space. */
-        SOUL_SAND_VALLEY(2.0, -0.45, -0.02, 0.0, 0.5, 0.25);
+        /** The reference: the overlay's shape before per-biome profiles (flat floor, open above). */
+        BASALT_DELTAS(0.0, 0.0, 0.0, 0.0, 0.0),
+        /** Rugged and varied: uneven floors with pockets and overhangs, many pillars, layered when deep. */
+        NETHER_WASTES(0.03, 0.06, 0.40, 0.95, 0.22),
+        /** Strongly rolling floors (hills and hollows of several blocks), taller caverns when deep. */
+        CRIMSON_FOREST(0.0, 0.10, -0.20, 0.0, 0.05),
+        /** Lower, gently rolling floors under the tallest, most open forest room. */
+        WARPED_FOREST(-0.02, 0.05, -0.35, 0.0, 0.02),
+        /** The lowest, flattest, widest floors and the most open space. */
+        SOUL_SAND_VALLEY(-0.05, 0.0, -0.45, 0.0, 0.0);
 
-        final double floorShift;
-        final double stretch;
-        final double openBias;
-        final double pillar;
+        final double floorBias;
         final double roll;
-        final double flatten;
+        final double stretch;
+        final double pillar;
+        final double rough;
 
-        Profile(double floorShift, double stretch, double openBias, double pillar, double roll, double flatten) {
-            this.floorShift = floorShift;
-            this.stretch = stretch;
-            this.openBias = openBias;
-            this.pillar = pillar;
+        Profile(double floorBias, double roll, double stretch, double pillar, double rough) {
+            this.floorBias = floorBias;
             this.roll = roll;
-            this.flatten = flatten;
+            this.stretch = stretch;
+            this.pillar = pillar;
+            this.rough = rough;
         }
 
         double param(int index) {
             return switch (index) {
-                case FLOOR_SHIFT -> floorShift;
-                case STRETCH -> stretch;
-                case OPEN_BIAS -> openBias;
-                case PILLAR -> pillar;
+                case FLOOR_BIAS -> floorBias;
                 case ROLL -> roll;
-                case FLATTEN -> flatten;
+                case STRETCH -> stretch;
+                case PILLAR -> pillar;
+                case ROUGH -> rough;
                 default -> throw new IllegalArgumentException("param " + index);
             };
         }
@@ -131,6 +119,12 @@ public final class NetherFloorTerrainProfiles {
         double at(int x, int z);
     }
 
+    /** A 3D noise in roughly {@code [-1, 1]}. */
+    @FunctionalInterface
+    public interface Noise3D {
+        double at(int x, int y, int z);
+    }
+
     /**
      * The band's density before per-biome profiles, exactly as {@code NetherFloorOverlayTerrain#netherDensityAt}
      * always computed it: the Nether density at the rounded band-relative height.
@@ -140,25 +134,20 @@ public final class NetherFloorTerrainProfiles {
     }
 
     /**
-     * Band-relative height at which the Nether density is sampled for a block at band-relative height {@code t},
-     * given the column's total shift and stretch. Continuous in all arguments; identity for shift 0, stretch 0.
+     * Band-relative height at which the Nether density is sampled for a block at band-relative height {@code t}.
+     * Continuous; identity for stretch 0.
      */
-    public static double sampleHeight(double t, double shift, double stretch) {
+    public static double sampleHeight(double t, double stretch) {
         if (t < PIVOT) {
-            return t + shift;
+            return t;
         }
-        return PIVOT + shift + (1.0 + stretch) * (t - PIVOT);
+        return PIVOT + (1.0 + stretch) * (t - PIVOT);
     }
 
-    /** The total shift for a column: blended floor shift plus blended roll amplitude times the roll noise. */
-    public static double totalShift(double floorShift, double rollAmplitude, double rollNoise) {
-        double shift = floorShift + rollAmplitude * clamp(rollNoise, -1.0, 1.0);
-        return clamp(shift, MIN_SHIFT, MAX_SHIFT);
-    }
-
-    /** The density bias for a column: open bias plus pillar amplitude where the pillar noise is high. */
-    public static double columnBias(double openBias, double pillarAmplitude, double pillarNoise) {
-        return openBias + pillarAmplitude * pillarMask(pillarNoise);
+    /** The 2D density bias for a column: floor bias, roll amplitude times the roll noise, pillars. */
+    public static double columnBias(double floorBias, double rollAmplitude, double rollNoise, double pillarAmplitude,
+            double pillarNoise) {
+        return floorBias + rollAmplitude * clamp(rollNoise, -1.0, 1.0) + pillarAmplitude * pillarMask(pillarNoise);
     }
 
     /** 0 below 0.55, 1 above 0.8, smooth between: where pillars stand. */
@@ -166,46 +155,34 @@ public final class NetherFloorTerrainProfiles {
         return smoothstep((pillarNoise - 0.55) / 0.25);
     }
 
-    /**
-     * The {@code flatten} push at a sample height: +1 just below the floor line, -1 just above it, 0 farther than
-     * {@link #FLATTEN_HALF_WIDTH} away. Continuous.
-     */
-    public static double flattenShape(double sampleHeight) {
-        double u = (sampleHeight - FLOOR_LINE) / FLATTEN_HALF_WIDTH;
-        if (u <= -1.0 || u >= 1.0) {
-            return 0.0;
-        }
-        return -Math.sin(Math.PI * u);
-    }
-
-    /**
-     * Profiled density for one block of a non-reference column. {@code shift}, {@code stretch}, {@code bias} and
-     * {@code flatten} come from {@link Field#paramsAt} and the noises; see {@link Column}.
-     */
+    /** Profiled density for one block of a non-reference column (see {@link Column}). */
     public static double profiledDensity(
-            NetherSampler sampler, int x, int y, int z, double bandLowerY,
-            double shift, double stretch, double bias, double flatten) {
-        double sample = sampleHeight(y - bandLowerY, shift, stretch);
-        double density = sampler.at(x, (int) Math.round(sample), z);
-        return density + bias + flatten * flattenShape(sample);
+            NetherSampler sampler, Noise3D roughNoise, int x, int y, int z, double bandLowerY,
+            double stretch, double bias, double rough) {
+        double sample = sampleHeight(y - bandLowerY, stretch);
+        double density = sampler.at(x, (int) Math.round(sample), z) + bias;
+        if (rough != 0.0) {
+            density += rough * clamp(roughNoise.at(x, y, z), -1.0, 1.0);
+        }
+        return density;
     }
 
-    /** One column's resolved profile. {@link #identity()} columns must use {@link #referenceDensity}. */
-    public record Column(boolean identity, double shift, double stretch, double bias, double flatten) {
+    /** One column's resolved profile. {@link #identity()} columns use {@link #referenceDensity}. */
+    public record Column(boolean identity, double stretch, double bias, double rough) {
 
-        static final Column IDENTITY = new Column(true, 0.0, 0.0, 0.0, 0.0);
+        static final Column IDENTITY = new Column(true, 0.0, 0.0, 0.0);
 
         /** Density at {@code y} in this column. */
-        public double density(NetherSampler sampler, int x, int y, int z, double bandLowerY) {
+        public double density(NetherSampler sampler, Noise3D roughNoise, int x, int y, int z, double bandLowerY) {
             if (identity) {
                 return referenceDensity(sampler, x, y, z, bandLowerY);
             }
-            return profiledDensity(sampler, x, y, z, bandLowerY, shift, stretch, bias, flatten);
+            return profiledDensity(sampler, roughNoise, x, y, z, bandLowerY, stretch, bias, rough);
         }
 
         /**
-         * Resolves column (x, z) from its blended parameters and the two noises. The noises are only read for a
-         * non-reference column, and only when their amplitude is non-zero.
+         * Resolves column (x, z) from its blended parameters and the 2D noises. A noise is only read when its
+         * amplitude is non-zero, and none is read for a reference column.
          */
         public static Column of(double[] params, Noise2D roll, Noise2D pillar, int x, int z) {
             if (allZero(params)) {
@@ -213,11 +190,9 @@ public final class NetherFloorTerrainProfiles {
             }
             double rollNoise = params[ROLL] != 0.0 ? roll.at(x, z) : 0.0;
             double pillarNoise = params[PILLAR] != 0.0 ? pillar.at(x, z) : 0.0;
-            return new Column(false,
-                    totalShift(params[FLOOR_SHIFT], params[ROLL], rollNoise),
-                    params[STRETCH],
-                    columnBias(params[OPEN_BIAS], params[PILLAR], pillarNoise),
-                    params[FLATTEN]);
+            return new Column(false, params[STRETCH],
+                    columnBias(params[FLOOR_BIAS], params[ROLL], rollNoise, params[PILLAR], pillarNoise),
+                    params[ROUGH]);
         }
     }
 
