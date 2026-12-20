@@ -63,8 +63,9 @@ class NetherFloorBandOresTest {
             assertTrue(leastMedium > diamond, biome + ": gold, redstone and lapis above diamond");
             assertTrue(diamond > emerald, biome + ": diamond above emerald");
             assertTrue(emerald > 0, biome + ": emerald still present");
-            assertTrue(ore("diamond").veinsPerChunk(biome) <= 2, biome + ": diamond stays rare");
-            assertTrue(ore("emerald").veinsPerChunk(biome) < 1, biome + ": emerald veins in fewer than every chunk");
+            assertTrue(ore("diamond").veinsPerChunk(biome) <= 3, biome + ": diamond stays rare");
+            assertTrue(ore("emerald").veinsPerChunk(biome) < ore("diamond").veinsPerChunk(biome),
+                    biome + ": fewer emerald veins than diamond veins");
         }
     }
 

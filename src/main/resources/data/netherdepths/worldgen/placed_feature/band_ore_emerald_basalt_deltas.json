@@ -2,10 +2,6 @@
   "feature": "netherdepths:band_ore_emerald",
   "placement": [
     {
-      "type": "minecraft:rarity_filter",
-      "chance": 3
-    },
-    {
       "type": "minecraft:count",
       "count": 1
     },
