@@ -1,0 +1,12 @@
+{
+  "placement": {
+    "type": "netherdepths:nether_floor_spire_region",
+    "salt": 1630487213
+  },
+  "structures": [
+    {
+      "structure": "netherdepths:nether_floor_overlay_spire",
+      "weight": 1
+    }
+  ]
+}

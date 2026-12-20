@@ -41,6 +41,8 @@ public class NetherDepthsMod {
         NeoForge.EVENT_BUS.register(NetherFloorOverlayStructuresCommand.class);
         NeoForge.EVENT_BUS.register(NetherFloorOverlayPortalFrameCommand.class);
         NeoForge.EVENT_BUS.register(NetherFloorOverlayPortalFramePoi.class);
+
+        NeoForge.EVENT_BUS.register(NetherFloorSpireCommand.class);
         NeoForge.EVENT_BUS.register(NetherPortalRestrictionHandler.class);
         NeoForge.EVENT_BUS.register(NetherReturnPortalHandler.class);
     }
