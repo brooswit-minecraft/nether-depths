@@ -38,7 +38,7 @@ depend on a missing dimension rule, the Nether's monster light rule, noted where
 | Thing | Vanilla | Overlay | Status | Where |
 | --- | --- | --- | --- | --- |
 | Terrain shape | one `final_density` for all five biomes | a shape per biome; basalt deltas keep the band's earlier shape | Present | `NetherFloorTerrainProfiles`, `overworld-nether-floor-biome-terrain.md` |
-| Surface blocks | per-biome Nether surface rule | copy of the vanilla rule, per biome | Present | `NetherFloorNetherSurface`, `overworld-nether-floor-native-surface.md` |
+| Surface blocks | per-biome Nether surface rule | copy of the vanilla rule, per biome; forest nylium at any height while there is no lava sea (vanilla only above its lava sea) | Present | `NetherFloorNetherSurface`, `overworld-nether-floor-native-surface.md` |
 | Floor lava holes | surface rule below Nether Y 32 | with native lava on | Opt-in | `overworld-nether-floor-lava-and-structures.md` |
 | Lava sea below Nether Y 32 | noise settings fluid level | with native lava on | Opt-in | same |
 | Bedrock roof | Nether roof | none: the band ends at the seam into the Overworld | By design | `overworld-nether-floor-terrain.md` |
@@ -80,8 +80,21 @@ called every listed feature, but vanilla's `ore` feature type (`ore_magma`,
 calls), because it reads and writes through section access with the band's Y. That is fixed
 on this branch. `brown_mushroom_normal` and `red_mushroom_normal` also place nothing; in the
 Nether they grow on top of the bedrock roof (their placement uses the surface heightmap), which
-the band does not have, so that matches vanilla's underground. Placed counts per feature are in
-the pull request.
+the band does not have, so that matches vanilla's underground.
+
+Crimson and warped fungi, `crimson_forest_vegetation` and `nether_sprouts` also placed nothing
+(0 of 16, 0 of 25), because the overlay's copy of the surface rule gave forest floors nylium only
+at Nether Y 31 and above. With native lava off the band has no lava sea, so that limit is now
+dropped (see the native-surface doc).
+
+After both fixes (QA GameTest, seed 500500500, attempts/placed over the probed chunks):
+`ore_magma` 250/76, `ore_blackstone` 234/141, `ore_gold_nether` 234/128, `ore_gravel_nether`
+234/110, `ore_soul_sand` 16/5, `crimson_fungi` 16/16, `crimson_forest_vegetation` 16/16,
+`warped_fungi` 25/23, `warped_forest_vegetation` 25/23, `nether_sprouts` 25/21,
+`twisting_vines` 25/4, `weeping_vines` 16/2, `glowstone` 250/29, `glowstone_extra` 250/6.
+`ore_gold_deltas` and `ore_quartz_deltas` placed 0 of 16; both replace only netherrack, and the
+probed basalt-delta chunks' band floor is basalt and blackstone, so this is expected but not
+confirmed over a larger area.
 
 Before this branch glowstone came from a load-time handler with a few unseeded attempts per
 chunk (`NetherFloorGlowstoneHandler`), an approximation rather than vanilla's two placed
