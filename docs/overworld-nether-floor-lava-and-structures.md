@@ -14,6 +14,11 @@ Four kinds of Nether lava exist in vanilla. None of them was in the overlay befo
 | Lava springs | `spring_open`, `spring_closed`, `spring_closed_double`, `spring_delta`, `spring_lava` | Native lava on: placed by the band feature pass, band-relative; open springs flow |
 | Delta lava pools | `delta` in basalt deltas (lava with a magma rim) | Native lava on: placed by the band feature pass |
 
+Separately, the band has natural lava pools, wall springs and ceiling lava falls of its own, on by
+default in new worlds and richest in basalt deltas; they are not a lava sea and have their own
+switch (`netherFloorOverlayLavaPools`). See `overworld-nether-floor-lava-pools.md`, which also says
+how to keep a band fully lava-free.
+
 Native lava is **off by default** (`netherFloorOverlayNativeLava = false` in
 `netherdepths-overlay-server.toml`) because it changes how the band plays: half of the band's
 height is below Nether Y 32. Turn it on for newly generated chunks only.

@@ -41,6 +41,7 @@ depend on a missing dimension rule, the Nether's monster light rule, noted where
 | Surface blocks | per-biome Nether surface rule | copy of the vanilla rule, per biome; forest nylium at any height while there is no lava sea (vanilla only above its lava sea) | Present | `NetherFloorNetherSurface`, `overworld-nether-floor-native-surface.md` |
 | Floor lava holes | surface rule below Nether Y 32 | with native lava on | Opt-in | `overworld-nether-floor-lava-and-structures.md` |
 | Lava sea below Nether Y 32 | noise settings fluid level | with native lava on | Opt-in | same |
+| Natural lava pools, wall springs, ceiling falls | (no single vanilla source; stands in for the Nether's visible lava) | own pass, on by default in new worlds (`netherFloorOverlayLavaPools`), basalt deltas richest; not a sea | Present | `NetherFloorBandLava`, `overworld-nether-floor-lava-pools.md` |
 | Bedrock roof | Nether roof | none: the band ends at the seam into the Overworld | By design | `overworld-nether-floor-terrain.md` |
 | Bedrock floor | Nether floor gradient | the Overworld's own bottom rows are kept | By design | same |
 

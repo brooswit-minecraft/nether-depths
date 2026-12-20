@@ -164,6 +164,17 @@ public final class ModAttachments {
                     "nether_floor_fortress_writes",
                     () -> AttachmentType.builder(() -> new java.util.BitSet()).build());
 
+    /**
+     * Set on the Overworld (a level attachment, saved with the world) when a brand-new world first loads with the
+     * band's natural lava pass available ({@link NetherFloorBandLava#onLevelLoad}). Under the default
+     * {@code netherFloorOverlayLavaPools = "NEW_WORLDS"} only a world with this marker gets the pass, so a world
+     * made before this version keeps generating new chunks without it. Never written into an existing world.
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<Boolean>> NETHER_FLOOR_LAVA_POOLS_WORLD =
+            ATTACHMENT_TYPES.register(
+                    "nether_floor_lava_pools_world",
+                    () -> AttachmentType.builder(() -> Boolean.FALSE).serialize(Codec.BOOL).build());
+
     private ModAttachments() {
     }
 

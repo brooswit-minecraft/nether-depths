@@ -4,6 +4,7 @@ import io.github.brooswitminecraft.netherdepths.NetherFloorGlowstoneHandler;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayFeatures;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayRegistry;
 import io.github.brooswitminecraft.netherdepths.NetherFloorBandFeatures;
+import io.github.brooswitminecraft.netherdepths.NetherFloorBandLava;
 import io.github.brooswitminecraft.netherdepths.NetherFloorFluidUpdates;
 import io.github.brooswitminecraft.netherdepths.NetherFloorNativeLava;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayTerrain;
@@ -143,5 +144,7 @@ public abstract class ChunkGeneratorDecorationGuardMixin {
         NetherFloorFluidUpdates.scheduleAcrossEdges(level, chunk, entry, randomState);
         NetherFloorOverlayFeatures.dispatch(level, generator, chunk.getPos(), entry);
         NetherFloorBandFeatures.place(level, generator, chunk, entry, carve);
+        // Natural lava pools and springs last, so every feature above keeps exactly what it placed.
+        NetherFloorBandLava.place(level, generator, chunk, entry, carve);
     }
 }
