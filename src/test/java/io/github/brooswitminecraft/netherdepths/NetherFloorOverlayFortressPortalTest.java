@@ -31,6 +31,9 @@ class NetherFloorOverlayFortressPortalTest {
 
     private static final NetherFloorOverlayFortressPortal.LandingSite NO_LANDING = (probe, from, to) -> OptionalInt.empty();
     private static final NetherFloorOverlayFortressPortal.AlcoveCheck ANY_ALCOVE = layout -> true;
+    /** Every landing that fits has a 12-step route from the walkway. */
+    private static final NetherFloorOverlayFortressPortal.RouteCheck ROUTED = (layout, lit) -> OptionalInt.of(12);
+    private static final NetherFloorOverlayFortressPortal.RouteCheck NO_ROUTE = (layout, lit) -> OptionalInt.empty();
 
     private static boolean between(int value, int low, int high) {
         return value >= low && value <= high;
@@ -122,10 +125,12 @@ class NetherFloorOverlayFortressPortalTest {
             windows.add(new int[] {from, to});
             return windows.size() == 3 ? OptionalInt.of(walkway - 2) : OptionalInt.empty();
         };
-        Choice choice = NetherFloorOverlayFortressPortal.choose(PIECES, START, 42L, 0.25, landing, ANY_ALCOVE).orElseThrow();
+        Choice choice = NetherFloorOverlayFortressPortal.choose(PIECES, START, 42L, 0.25, landing, ROUTED, ANY_ALCOVE).orElseThrow();
         assertEquals(Kind.LANDING, choice.kind());
         assertEquals(3, choice.landingsChecked());
         assertEquals(walkway - 2, choice.layout().y());
+        assertEquals(12, choice.routeSteps());
+        assertEquals(0, choice.landingsWithoutRoute());
         for (int[] window : windows) {
             assertEquals(walkway + NetherFloorOverlayFortressPortal.LANDING_WINDOW, window[0]);
             assertEquals(walkway - NetherFloorOverlayFortressPortal.LANDING_WINDOW, window[1]);
@@ -143,6 +148,7 @@ class NetherFloorOverlayFortressPortalTest {
                     landingCalls.incrementAndGet();
                     return OptionalInt.empty();
                 },
+                ROUTED,
                 layout -> alcoveCalls.incrementAndGet() >= 3);
         assertTrue(choice.isPresent());
         assertEquals(Kind.ALCOVE, choice.get().kind());
@@ -158,6 +164,7 @@ class NetherFloorOverlayFortressPortalTest {
                     calls.incrementAndGet();
                     return OptionalInt.empty();
                 },
+                ROUTED,
                 layout -> {
                     calls.incrementAndGet();
                     return false;
@@ -167,7 +174,46 @@ class NetherFloorOverlayFortressPortalTest {
 
         // A start piece that is not a crossing gets no alcove options.
         Box odd = new Box(0, -230, 0, 12, -221, 12);
-        assertTrue(NetherFloorOverlayFortressPortal.choose(List.of(odd), odd, 7L, 0.25, NO_LANDING, ANY_ALCOVE).isEmpty());
+        assertTrue(NetherFloorOverlayFortressPortal.choose(List.of(odd), odd, 7L, 0.25, NO_LANDING, ROUTED, ANY_ALCOVE).isEmpty());
+    }
+
+    @Test
+    void aLandingThatFitsButHasNoRouteLosesToTheAlcove() {
+        // Every landing fits geometrically, none can be walked to: the connected alcove wins.
+        AtomicInteger routeCalls = new AtomicInteger();
+        Choice choice = NetherFloorOverlayFortressPortal.choose(PIECES, START, 11L, 0.25,
+                (probe, from, to) -> OptionalInt.of(from - 4),
+                (layout, lit) -> {
+                    routeCalls.incrementAndGet();
+                    return OptionalInt.empty();
+                },
+                ANY_ALCOVE).orElseThrow();
+        assertEquals(Kind.ALCOVE, choice.kind());
+        assertEquals(-1, choice.routeSteps());
+        assertEquals(choice.landingsChecked(), choice.landingsWithoutRoute(), "every fitting landing was turned down");
+        assertEquals(choice.landingsChecked(), routeCalls.get(), "one route search per fitting landing, no more");
+        assertTrue(NetherFloorOverlayFortressPortal.alcoveCandidates(START).contains(choice.layout()));
+
+        // Only the third fitting landing can be walked to: it wins, after two turned down.
+        AtomicInteger calls = new AtomicInteger();
+        Choice third = NetherFloorOverlayFortressPortal.choose(PIECES, START, 11L, 0.25,
+                (probe, from, to) -> OptionalInt.of(from - 4),
+                (layout, lit) -> calls.incrementAndGet() == 3 ? OptionalInt.of(31) : OptionalInt.empty(),
+                ANY_ALCOVE).orElseThrow();
+        assertEquals(Kind.LANDING, third.kind());
+        assertEquals(31, third.routeSteps());
+        assertEquals(2, third.landingsWithoutRoute());
+
+        // A landing whose site fails is never route-searched.
+        AtomicInteger never = new AtomicInteger();
+        NetherFloorOverlayFortressPortal.choose(PIECES, START, 11L, 0.25, NO_LANDING,
+                (layout, lit) -> {
+                    never.incrementAndGet();
+                    return OptionalInt.of(1);
+                }, ANY_ALCOVE);
+        assertEquals(0, never.get());
+        assertEquals(Kind.ALCOVE, NetherFloorOverlayFortressPortal.choose(PIECES, START, 11L, 0.25,
+                (probe, from, to) -> OptionalInt.of(from - 4), NO_ROUTE, ANY_ALCOVE).orElseThrow().kind());
     }
 
     @Test
@@ -175,15 +221,15 @@ class NetherFloorOverlayFortressPortalTest {
         Set<Layout> alcovesSeen = new HashSet<>();
         Set<Layout> firstLandingsSeen = new HashSet<>();
         for (long seed = 0; seed < 400; seed++) {
-            Choice a = NetherFloorOverlayFortressPortal.choose(PIECES, START, seed, 0.25, NO_LANDING, ANY_ALCOVE).orElseThrow();
-            Choice b = NetherFloorOverlayFortressPortal.choose(PIECES, START, seed, 0.25, NO_LANDING, ANY_ALCOVE).orElseThrow();
+            Choice a = NetherFloorOverlayFortressPortal.choose(PIECES, START, seed, 0.25, NO_LANDING, ROUTED, ANY_ALCOVE).orElseThrow();
+            Choice b = NetherFloorOverlayFortressPortal.choose(PIECES, START, seed, 0.25, NO_LANDING, ROUTED, ANY_ALCOVE).orElseThrow();
             assertEquals(a, b, "same seed, same frame");
             alcovesSeen.add(a.layout());
             List<Layout> first = new ArrayList<>();
             NetherFloorOverlayFortressPortal.choose(PIECES, START, seed, 0.25, (probe, from, to) -> {
                 first.add(probe);
                 return OptionalInt.of(from - 3);
-            }, ANY_ALCOVE);
+            }, ROUTED, ANY_ALCOVE);
             assertEquals(1, first.size());
             firstLandingsSeen.add(first.get(0));
         }
@@ -198,7 +244,7 @@ class NetherFloorOverlayFortressPortalTest {
         for (long seed = 0; seed < n; seed++) {
             boolean roll = NetherFloorOverlayFortressPortal.lit(seed * 0x9E3779B97F4A7C15L, NetherFloorOverlayFortressPortal.DEFAULT_LIT_CHANCE);
             Choice choice = NetherFloorOverlayFortressPortal.choose(PIECES, START, seed * 0x9E3779B97F4A7C15L,
-                    NetherFloorOverlayFortressPortal.DEFAULT_LIT_CHANCE, NO_LANDING, ANY_ALCOVE).orElseThrow();
+                    NetherFloorOverlayFortressPortal.DEFAULT_LIT_CHANCE, NO_LANDING, ROUTED, ANY_ALCOVE).orElseThrow();
             assertEquals(roll, choice.lit());
             if (roll) {
                 lit++;
@@ -261,8 +307,8 @@ class NetherFloorOverlayFortressPortalTest {
             }
         }
         // The choice itself depends on the fortress and its seed only, never on a chunk.
-        assertEquals(NetherFloorOverlayFortressPortal.choose(PIECES, START, 99L, 0.25, NO_LANDING, ANY_ALCOVE),
-                NetherFloorOverlayFortressPortal.choose(new ArrayList<>(PIECES), START, 99L, 0.25, NO_LANDING, ANY_ALCOVE));
+        assertEquals(NetherFloorOverlayFortressPortal.choose(PIECES, START, 99L, 0.25, NO_LANDING, ROUTED, ANY_ALCOVE),
+                NetherFloorOverlayFortressPortal.choose(new ArrayList<>(PIECES), START, 99L, 0.25, NO_LANDING, ROUTED, ANY_ALCOVE));
     }
 
     private static List<List<int[]>> permutations(List<int[]> items) {

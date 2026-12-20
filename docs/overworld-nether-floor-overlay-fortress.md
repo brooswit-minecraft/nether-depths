@@ -39,7 +39,8 @@ unless all of these hold:
 
 Starts considered, accepted and rejected (by band, biome, Deep Dark or portal room) are counted
 since the server started, with how many frames went to a landing, to an alcove and how many are
-lit, and `/netherdepths fortress` prints them.
+lit, and how many landings fitted but had no walkable route, and `/netherdepths fortress` prints
+them.
 
 ## Its portal frame
 
@@ -56,12 +57,15 @@ of headroom, and its one-block shell). It is added to the fortress's own start, 
 
 Where it goes, in order (`NetherFloorOverlayFortressPortal`):
 
-1. **A landing just outside the fortress.** Twelve fixed places around the fortress's whole box,
-   three on each side, each write box 2 blocks out from it and running along that side, tried in
-   an order shuffled by the seed. A place is used when the stand-alone frames' own site rule
-   passes there (a real floor on the band's pure Nether terrain, every write below Y 0, inside the
-   band's unblended rows, clear of Deep Dark) with the floor no more than 6 rows above or below
-   the start crossing's walkway floor, so the landing is near the fortress's main level.
+1. **A landing just outside the fortress, with a walkable route to it.** Twelve fixed places around
+   the fortress's whole box, three on each side, each write box 2 blocks out from it and running
+   along that side, tried in an order shuffled by the seed. A place is used only when both hold:
+   - the stand-alone frames' own site rule passes there (a real floor on the band's pure Nether
+     terrain, every write below Y 0, inside the band's unblended rows, clear of Deep Dark) with the
+     floor no more than 6 rows above or below the start crossing's walkway floor;
+   - a player on the start crossing's walkway can walk to the frame's pocket
+     (`NetherFloorOverlayFortressRoute`, below). A pocket that fits but is sealed behind rock, or a
+     ledge with no way up or across to it, fails this, and the next place is tried.
 2. **The guaranteed fallback: an alcove off the start crossing.** The start piece is always
    vanilla's bridge crossing (19 by 19, a plus-shaped bridge with open corners, walkway floor on
    piece row 4). The frame stands in one of the four open corners with its floor level with the
@@ -70,7 +74,36 @@ Where it goes, in order (`NetherFloorOverlayFortressPortal`):
    tried in an order shuffled by the seed. The fortress fit already keeps the crossing in the band
    and clear of Deep Dark, and the base cap keeps the alcove below Y 0, so the first option passes.
 
-At most 12 landing checks and 8 alcove checks are made, all on noise.
+At most 12 landing checks (each with at most one route search, made only once its site passes)
+and 8 alcove checks are made, all on noise.
+
+**The route to a landing.** The walk starts on the start crossing's walkway: it is the one
+fortress walkway whose blocks are known exactly when the fortress starts, and every other piece
+connects to it, so a route from it is a route from the fortress. Its openings to the cave are its
+unconnected arm ends (vanilla leaves the start crossing's back arm without a child) and its
+one-block brick railings, which a player can hop into an open corner. The search is a fixed-order
+breadth-first walk over blocks:
+
+- a player stands where the block underneath is solid and the feet and head blocks are clear;
+- each step goes to a horizontal neighbour, level, one block up (with a clear block over the head
+  first) or one block down, so every route can also be walked back;
+- the band's terrain is read from the same noise the carve uses: solid where the pure Nether
+  terrain is solid, clear only where it is open and at or above the band's lava sea level (band
+  Y 32), so a route never crosses a block the lava sea fills when native lava is on, whatever the
+  current setting; rows near the seam, cells near the Deep Dark blend and anything outside the band
+  are treated as not known and are never walked on or through;
+- inside the frame's own box, the blocks the frame writes (its shell keeps cave air as air and
+  closes everything else); inside the crossing, its walkway, floor and railing; inside any other
+  piece's box, or under its footprint where its pillars drop, nothing is walked: the route never
+  claims a way through a piece it does not model block by block;
+- it stays within 8 blocks around the crossing and the frame, 4 rows below and 6 above the
+  lower and higher of the walkway and the pocket, and stops after 4096 standing places.
+
+What it cannot see: blocks that later passes add, such as native band features (basalt columns,
+delta lava pools and lava springs from features) and fluids that flow in later. Surface blocks
+(soul sand, nylium, basalt and the like) stay solid floors. When no landing has a route, the
+alcove is used: its connection is its layout, a pocket floor level with the walkway and a doorway
+where its railing was.
 
 **Lit or unlit.** Unlit is preferred: a frame is lit when the seed's roll falls under
 `netherFloorOverlayFortressPortalLitChance` (default 0.25, so about one fortress in four) and

@@ -19,18 +19,28 @@ import java.util.SplittableRandom;
  * generate in, and recorded like the fortress's other blocks. The choice reads only the fortress's own pieces,
  * a seed drawn from the fortress's own random and noise, so it is the same for every chunk:
  * <ol>
- *   <li><b>A landing just outside the footprint.</b> {@value #LANDING_CANDIDATES} fixed places around the fortress's
- *       whole box (three on each side, {@value #LANDING_GAP} blocks out, facing along that side), tried in an order
- *       shuffled by the seed. A place is taken when the stand-alone site rule passes there with the floor no more
- *       than {@value #LANDING_WINDOW} rows above or below the start crossing's walkway: a real floor on the band's
- *       pure Nether terrain, every write below Y 0, inside the band's unblended rows and clear of Deep Dark.</li>
+ *   <li><b>A landing just outside the footprint, reachable on foot from the fortress.</b> {@value #LANDING_CANDIDATES}
+ *       fixed places around the fortress's whole box (three on each side, {@value #LANDING_GAP} blocks out, facing
+ *       along that side), tried in an order shuffled by the seed. A place is taken only when both hold:
+ *       <ul>
+ *         <li>the stand-alone site rule passes there with the floor no more than {@value #LANDING_WINDOW} rows above
+ *             or below the start crossing's walkway: a real floor on the band's pure Nether terrain, every write
+ *             below Y 0, inside the band's unblended rows and clear of Deep Dark;</li>
+ *         <li>a walkable route leads from the start crossing's walkway out through one of its openings to the
+ *             frame's pocket ({@link NetherFloorOverlayFortressRoute}): steps of at most one block up or down, two
+ *             clear blocks for feet and head, never through fluid or a block not known at generation time, inside a
+ *             small search box and a fixed limit of standing places. A pocket that fits but is sealed behind rock, or
+ *             a ledge with no way to it, fails here.</li>
+ *       </ul></li>
  *   <li><b>The guaranteed fallback: an alcove in the start crossing.</b> The fortress's start piece is always
  *       vanilla's bridge crossing, a plus-shaped bridge 19 by 19 with open corners. The frame stands in one of
  *       its four open corners with its pocket floor level with the walkway (piece row {@value #WALKWAY_FLOOR}). One
  *       column of the pocket replaces a stretch of the arm's one-block brick railing, so the pocket opens straight
  *       onto the walkway. The eight corner and facing options are tried in an order shuffled by the seed; the
  *       fortress's own fit already keeps the crossing in the band and clear of Deep Dark, and the fortress base is
- *       capped ({@link #highestBaseForAlcove}) so the alcove's every write is below Y 0, so the first option passes.</li>
+ *       capped ({@link #highestBaseForAlcove}) so the alcove's every write is below Y 0, so the first option passes.
+ *       The alcove's connection is part of its layout: its pocket floor is the walkway's floor row and its doorway
+ *       is the railing it replaces.</li>
  * </ol>
  * The frame is unlit unless the seed's lit roll falls under the lit chance (and lit portals are switched on).
  */
@@ -61,8 +71,13 @@ public final class NetherFloorOverlayFortressPortal {
         LANDING, ALCOVE
     }
 
-    /** The chosen frame: where, which kind of place, lit or not, and how many landing places were checked. */
-    public record Choice(Layout layout, Kind kind, boolean lit, int landingsChecked) {
+    /**
+     * The chosen frame: where, which kind of place, lit or not, how many landing places were checked, how many of
+     * those fitted but had no walkable route from the fortress, and the route's length in steps for a landing
+     * ({@code -1} for an alcove, whose connection is its layout).
+     */
+    public record Choice(Layout layout, Kind kind, boolean lit, int landingsChecked, int landingsWithoutRoute,
+            int routeSteps) {
     }
 
     /**
@@ -72,6 +87,15 @@ public final class NetherFloorOverlayFortressPortal {
     @FunctionalInterface
     public interface LandingSite {
         OptionalInt floor(Layout probe, int fromY, int downToY);
+    }
+
+    /**
+     * The walkable route from the start crossing's walkway to a landing's pocket ({@link NetherFloorOverlayFortressRoute#find}):
+     * its length in steps, or empty when there is none.
+     */
+    @FunctionalInterface
+    public interface RouteCheck {
+        OptionalInt steps(Layout landing, boolean lit);
     }
 
     /** Whether an alcove layout passes its checks (every write below Y 0, clear of Deep Dark). */
@@ -172,17 +196,19 @@ public final class NetherFloorOverlayFortressPortal {
     }
 
     /**
-     * The fortress's frame: the first landing place that passes, else the first alcove option that passes, both
-     * in orders shuffled by {@code seed}. At most {@value #LANDING_CANDIDATES} landing checks and
-     * {@value #ALCOVE_CANDIDATES} alcove checks are made. Empty only when no alcove option passes, which the
+     * The fortress's frame: the first landing place that passes its site rule and has a walkable route from the
+     * fortress, else the first alcove option that passes, both in orders shuffled by {@code seed}. At most
+     * {@value #LANDING_CANDIDATES} landing checks (each with at most one route search, only once its site passes)
+     * and {@value #ALCOVE_CANDIDATES} alcove checks are made. Empty only when no alcove option passes, which the
      * fortress's fit and base cap rule out for a crossing start piece; the fortress then does not start, so every
-     * fortress that generates has its frame.
+     * fortress that generates has its frame. A landing never wins without a route: with a start piece that is not
+     * the crossing there is no walkway to start from, so no landing is taken either.
      *
      * @param pieces the fortress's placed piece boxes, the frame not among them
      * @param start  the start piece's box (the bridge crossing)
      */
     public static Optional<Choice> choose(List<Box> pieces, Box start, long seed, double litChance,
-            LandingSite landing, AlcoveCheck alcove) {
+            LandingSite landing, RouteCheck route, AlcoveCheck alcove) {
         SplittableRandom random = new SplittableRandom(seed);
         boolean lit = random.nextDouble() < litChance;
         List<Layout> landings = landingCandidates(union(pieces));
@@ -190,20 +216,28 @@ public final class NetherFloorOverlayFortressPortal {
         List<Layout> alcoves = isCrossing(start) ? alcoveCandidates(start) : new ArrayList<>();
         shuffle(alcoves, random);
         int walkway = alcoveFloorY(start);
+        boolean crossing = isCrossing(start);
         int checked = 0;
+        int withoutRoute = 0;
         for (Layout probe : landings) {
             if (touchesAny(probe.writeBox(), pieces)) {
                 continue;
             }
             checked++;
             OptionalInt floor = landing.floor(probe, walkway + LANDING_WINDOW, walkway - LANDING_WINDOW);
-            if (floor.isPresent()) {
-                return Optional.of(new Choice(probe.atFloor(floor.getAsInt()), Kind.LANDING, lit, checked));
+            if (floor.isEmpty()) {
+                continue;
             }
+            Layout placed = probe.atFloor(floor.getAsInt());
+            OptionalInt steps = crossing ? route.steps(placed, lit) : OptionalInt.empty();
+            if (steps.isPresent()) {
+                return Optional.of(new Choice(placed, Kind.LANDING, lit, checked, withoutRoute, steps.getAsInt()));
+            }
+            withoutRoute++;
         }
         for (Layout option : alcoves) {
             if (alcove.passes(option)) {
-                return Optional.of(new Choice(option, Kind.ALCOVE, lit, checked));
+                return Optional.of(new Choice(option, Kind.ALCOVE, lit, checked, withoutRoute, -1));
             }
         }
         return Optional.empty();
