@@ -5,6 +5,7 @@ import com.mojang.serialization.MapCodec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -49,6 +50,11 @@ import net.minecraft.world.level.levelgen.structure.structures.NetherFortressPie
  * holds Nether biomes under the overlay, so this structure replaces it with the overlay biome check above.
  * Its {@code biomes} field lists the Overworld biomes only so the structure set survives the generator's
  * possible-biome filter. Every check reads noise only; no chunk is loaded.
+ *
+ * <p>Every fortress that starts carries exactly one complete portal frame, chosen by
+ * {@link NetherFloorOverlayFortressPortal} from a seed the fortress draws from its own random after its pieces are
+ * placed (so the pieces are exactly as before) and added to the start as a {@link NetherFloorOverlayPortalFramePiece}.
+ * The fortress base is capped so the guaranteed alcove fits below Y 0; a fortress where no frame fits does not start.
  */
 public final class NetherFloorOverlayFortressStructure extends Structure implements NetherFloorOverlayStructure {
 
@@ -62,6 +68,10 @@ public final class NetherFloorOverlayFortressStructure extends Structure impleme
     private static final AtomicLong REJECTED_BAND = new AtomicLong();
     private static final AtomicLong REJECTED_BIOME = new AtomicLong();
     private static final AtomicLong REJECTED_DEEP_DARK = new AtomicLong();
+    private static final AtomicLong REJECTED_PORTAL = new AtomicLong();
+    private static final AtomicLong PORTAL_LANDING = new AtomicLong();
+    private static final AtomicLong PORTAL_ALCOVE = new AtomicLong();
+    private static final AtomicLong PORTAL_LIT = new AtomicLong();
     private static final AtomicLong ACCEPTED = new AtomicLong();
 
     public NetherFloorOverlayFortressStructure(Structure.StructureSettings settings) {
@@ -73,7 +83,10 @@ public final class NetherFloorOverlayFortressStructure extends Structure impleme
         return "considered " + CONSIDERED.get() + ", started " + ACCEPTED.get()
                 + ", rejected: did not fit the band " + REJECTED_BAND.get()
                 + ", start not in a fortress biome " + REJECTED_BIOME.get()
-                + ", near Deep Dark " + REJECTED_DEEP_DARK.get();
+                + ", near Deep Dark " + REJECTED_DEEP_DARK.get()
+                + ", no room for its portal frame below Y 0 " + REJECTED_PORTAL.get()
+                + "; portal frames: on a landing outside " + PORTAL_LANDING.get() + ", in a crossing alcove "
+                + PORTAL_ALCOVE.get() + ", lit " + PORTAL_LIT.get();
     }
 
     /**
@@ -131,6 +144,15 @@ public final class NetherFloorOverlayFortressStructure extends Structure impleme
             REJECTED_BAND.incrementAndGet();
             return Optional.empty();
         }
+        boolean portal = NetherFloorOverlayConfig.fortressPortal();
+        if (portal) {
+            int startAboveBase = startPiece.getBoundingBox().minY() - NetherFloorOverlayFortressFit.baseOf(boxes);
+            highestBase = Math.min(highestBase, NetherFloorOverlayFortressPortal.highestBaseForAlcove(startAboveBase));
+            if (highestBase < firstCarvedY) {
+                REJECTED_PORTAL.incrementAndGet();
+                return Optional.empty();
+            }
+        }
         int base = firstCarvedY + random.nextInt(highestBase - firstCarvedY + 1);
         int dy = base - NetherFloorOverlayFortressFit.baseOf(boxes);
         for (StructurePiece piece : pieces) {
@@ -152,8 +174,47 @@ public final class NetherFloorOverlayFortressStructure extends Structure impleme
             REJECTED_DEEP_DARK.incrementAndGet();
             return Optional.empty();
         }
+        if (portal) {
+            Optional<NetherFloorOverlayFortressPortal.Choice> frame = choosePortal(entry, randomState, biomeSource,
+                    context.heightAccessor().getMinBuildHeight(), placed, boxOf(startPiece.getBoundingBox()), random.nextLong());
+            if (frame.isEmpty()) {
+                REJECTED_PORTAL.incrementAndGet();
+                return Optional.empty();
+            }
+            NetherFloorOverlayFortressPortal.Choice choice = frame.get();
+            builder.addPiece(new NetherFloorOverlayPortalFramePiece(choice.layout(), choice.lit(), choice.kind()));
+            (choice.kind() == NetherFloorOverlayFortressPortal.Kind.LANDING ? PORTAL_LANDING : PORTAL_ALCOVE).incrementAndGet();
+            if (choice.lit()) {
+                PORTAL_LIT.incrementAndGet();
+            }
+        }
         ACCEPTED.incrementAndGet();
         return Optional.of(new Structure.GenerationStub(center, Either.right(builder)));
+    }
+
+    /**
+     * The fortress's portal frame ({@link NetherFloorOverlayFortressPortal#choose}) for its placed piece boxes
+     * {@code placed} and start piece box {@code start}, from {@code portalSeed}: a landing place passes the
+     * stand-alone site rule ({@link NetherFloorOverlayPortalFrameStructure#siteAt}) within the walkway window; an
+     * alcove passes when its every write is below Y 0, at or above the band's first carved row and clear of Deep
+     * Dark. Lit when the seed's roll falls under the fortress lit chance and lit portals are on. Reads noise only.
+     */
+    public static Optional<NetherFloorOverlayFortressPortal.Choice> choosePortal(NetherFloorOverlayRegistry.Entry entry,
+            RandomState randomState, BiomeSource biomeSource, int minBuildHeight, List<NetherFloorOverlayFortressFit.Box> placed,
+            NetherFloorOverlayFortressFit.Box start, long portalSeed) {
+        int firstCarvedY = firstCarvedY(minBuildHeight);
+        Climate.Sampler sampler = randomState.sampler();
+        NetherFloorOverlayFortressFit.DeepDarkCells deepDark =
+                (qx, qy, qz) -> NetherFloorOverlayBiomes.isDeepDark(biomeSource.getNoiseBiome(qx, qy, qz, sampler));
+        double litChance = NetherFloorOverlayConfig.litPortal() ? NetherFloorOverlayConfig.fortressPortalLitChance() : 0.0;
+        return NetherFloorOverlayFortressPortal.choose(placed, start, portalSeed, litChance,
+                (probe, fromY, downToY) -> NetherFloorOverlayPortalFrameStructure.siteAt(entry, randomState, biomeSource,
+                                minBuildHeight, probe, fromY, downToY, null)
+                        .map(layout -> OptionalInt.of(layout.y()))
+                        .orElse(OptionalInt.empty()),
+                layout -> layout.belowPortalLimit() && layout.writeBox().minY() >= firstCarvedY
+                        && NetherFloorOverlayFortressFit.avoidsDeepDark(List.of(layout.writeBox()), firstCarvedY,
+                                NetherFloorBoundarySmoothing.DEEP_DARK_BLUR_CELLS, deepDark));
     }
 
     /** The pieces' bounding boxes as fit boxes. */

@@ -164,6 +164,21 @@ public final class ModAttachments {
                     "nether_floor_fortress_writes",
                     () -> AttachmentType.builder(() -> new java.util.BitSet()).build());
 
+    /**
+     * Portal blocks a generated lit portal frame wrote in this chunk ({@code BlockPos#asLong}), waiting to be
+     * registered as portal points of interest when the chunk first loads as a full chunk
+     * ({@link NetherFloorOverlayPortalFramePoi}). Vanilla does not register portal blocks that world generation
+     * places. Saved with the chunk (and copied from {@code ProtoChunk} to {@code LevelChunk} on promotion), so a
+     * frame split across chunks, like an overlay fortress's, is registered whichever chunk loads first; removed
+     * once used. Only set while a chunk generates, so an existing chunk never carries it.
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<long[]>> NETHER_FLOOR_PENDING_PORTAL_POI =
+            ATTACHMENT_TYPES.register(
+                    "nether_floor_pending_portal_poi",
+                    () -> AttachmentType.builder(() -> new long[0])
+                            .serialize(Codec.LONG_STREAM.xmap(java.util.stream.LongStream::toArray, java.util.Arrays::stream))
+                            .build());
+
     private ModAttachments() {
     }
 

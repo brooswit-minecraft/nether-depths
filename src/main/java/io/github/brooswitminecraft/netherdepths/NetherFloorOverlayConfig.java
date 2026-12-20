@@ -57,6 +57,8 @@ public final class NetherFloorOverlayConfig {
     public static final ModConfigSpec.BooleanValue NATIVE_FEATURES;
     public static final ModConfigSpec.BooleanValue NATIVE_LAVA;
     public static final ModConfigSpec.BooleanValue FORTRESS;
+    public static final ModConfigSpec.BooleanValue FORTRESS_PORTAL;
+    public static final ModConfigSpec.DoubleValue FORTRESS_PORTAL_LIT_CHANCE;
     public static final ModConfigSpec.BooleanValue BASTION_REMNANT;
     public static final ModConfigSpec.BooleanValue NETHER_FOSSIL;
     public static final ModConfigSpec.BooleanValue RUINED_PORTAL;
@@ -110,6 +112,17 @@ public final class NetherFloorOverlayConfig {
                         + "where every piece fits the carved band and stays clear of Deep Dark. Never in the real "
                         + "Nether. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayFortress", true);
+        FORTRESS_PORTAL = builder
+                .comment("On by default. When true, every overlay fortress that generates gets exactly one complete "
+                        + "obsidian portal frame: on a safe landing just outside the fortress where one fits, otherwise "
+                        + "in an alcove opening off the start bridge crossing's walkway. Always below Y 0 where Overworld "
+                        + "portals work and clear of Deep Dark. Only affects fortresses generated after the change.")
+                .define("netherFloorOverlayFortressPortal", true);
+        FORTRESS_PORTAL_LIT_CHANCE = builder
+                .comment("Share of overlay fortress portal frames that generate already lit (0 to 1; default 0.25, so "
+                        + "unlit frames are preferred). Decided per fortress from its own seed. Lit frames also need "
+                        + "netherFloorOverlayLitPortal on. Only affects fortresses generated after the change.")
+                .defineInRange("netherFloorOverlayFortressPortalLitChance", NetherFloorOverlayFortressPortal.DEFAULT_LIT_CHANCE, 0.0, 1.0);
         BASTION_REMNANT = builder
                 .comment("On by default. When true, the overlay band can hold bastion remnants: vanilla bastion pieces, "
                         + "loot chests and piglins, placed only where every piece fits the carved band and stays clear of "
@@ -242,6 +255,24 @@ public final class NetherFloorOverlayConfig {
             return FORTRESS.get();
         } catch (IllegalStateException notLoaded) {
             return true;
+        }
+    }
+
+    /** {@link #FORTRESS_PORTAL}, or its default (on) when the config is not loaded yet. */
+    public static boolean fortressPortal() {
+        try {
+            return FORTRESS_PORTAL.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #FORTRESS_PORTAL_LIT_CHANCE}, or its default when the config is not loaded yet. */
+    public static double fortressPortalLitChance() {
+        try {
+            return FORTRESS_PORTAL_LIT_CHANCE.get();
+        } catch (IllegalStateException notLoaded) {
+            return NetherFloorOverlayFortressPortal.DEFAULT_LIT_CHANCE;
         }
     }
 

@@ -185,6 +185,18 @@ public final class NetherFloorOverlayPortalFrameStructure extends Structure impl
             ChunkPos chunkPos, int along, int across, boolean alongX, Counts counts) {
         NetherFloorOverlayPortalFrameFit.Layout probe = NetherFloorOverlayPortalFrameFit.Layout.inChunk(
                 chunkPos.getMinBlockX(), chunkPos.getMinBlockZ(), along, across, 0, alongX);
+        return siteAt(entry, randomState, biomeSource, minBuildHeight, probe, Integer.MAX_VALUE, Integer.MIN_VALUE, counts);
+    }
+
+    /**
+     * The same site rule for a frame at {@code probe}'s columns and facing (its {@code y} is ignored), with the
+     * floor also kept between {@code windowBottom} and {@code windowTop} inclusive (pass {@link Integer#MAX_VALUE}
+     * and {@link Integer#MIN_VALUE} for no window). Used for the stand-alone frames and for an overlay fortress's
+     * landing places ({@link NetherFloorOverlayFortressPortal}).
+     */
+    public static Optional<NetherFloorOverlayPortalFrameFit.Layout> siteAt(
+            NetherFloorOverlayRegistry.Entry entry, RandomState randomState, BiomeSource biomeSource, int minBuildHeight,
+            NetherFloorOverlayPortalFrameFit.Layout probe, int windowTop, int windowBottom, Counts counts) {
         NetherFloorOverlayFortressFit.Box footprint = probe.writeBox();
         int rawSeamFloor = Integer.MAX_VALUE;
         int[][] corners = {
@@ -198,7 +210,10 @@ public final class NetherFloorOverlayPortalFrameStructure extends Structure impl
         double lowerY = entry.bounds().lowerY();
         int firstCarvedY = NetherFloorOverlayFortressStructure.firstCarvedY(minBuildHeight);
         int start = NetherFloorOverlayPortalFrameFit.floorSearchStart(rawSeamFloor, NetherFloorBoundarySmoothing.SEAM_TAPER_BLOCKS);
-        int lowest = NetherFloorOverlayPortalFrameFit.lowestFloorY(firstCarvedY);
+        if (windowTop != Integer.MAX_VALUE) {
+            start = Math.min(start, windowTop + 1);
+        }
+        int lowest = Math.max(NetherFloorOverlayPortalFrameFit.lowestFloorY(firstCarvedY), windowBottom);
         DensityFunction density = entry.netherRandomState().router().finalDensity();
         int floorY = start <= lowest ? Integer.MIN_VALUE
                 : NetherFloorOverlayStructureFit.fossilFloor(probe.floorColumnX(), probe.floorColumnZ(), start, lowest - 1,

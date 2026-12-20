@@ -8,7 +8,9 @@ band. They are not ruined portals: the frame is whole, with no ruin, loot or net
 | Unlit frame | `netherdepths:nether_floor_overlay_portal_frame` | `netherFloorOverlayPortalFrame` | random spread, spacing 16, separation 4, salt 1624013387 |
 | Lit portal | `netherdepths:nether_floor_overlay_lit_portal` | `netherFloorOverlayLitPortal` | random spread, spacing 24, separation 6, salt 906452291 |
 
-Both structure sets keep an exclusion zone of 8 chunks around the overlay fortress's set. The
+Both structure sets keep an exclusion zone of 8 chunks around the overlay fortress's set. Every
+overlay fortress also carries one frame of its own, unlit by default, on a landing just outside it
+or in an alcove off its start crossing; see `overworld-nether-floor-overlay-fortress.md`. The
 real Nether, the `nether_floor_overworld` preset and the other overlay structures are
 unchanged. Turning a switch off only affects chunks generated afterwards.
 
@@ -89,9 +91,12 @@ the sea's netherrack rim closes in that side of the pocket.
 
 Vanilla registers a portal block as a portal point of interest when a player lights it, or when
 a saved chunk is read back, but not when world generation places it. The return trip finds
-existing portals through those points of interest. So when a chunk with a lit portal start
-loads, `NetherFloorOverlayPortalFramePoi` registers that frame's portal blocks if they are not
-registered yet. It writes no blocks and loads no chunks.
+existing portals through those points of interest. So a generated lit frame notes each portal
+block it writes on that block's chunk while the chunk generates, and when the chunk first loads
+as a full chunk `NetherFloorOverlayPortalFramePoi` registers the noted blocks that are still
+portal blocks and not registered yet, then drops the note. That covers an overlay fortress's lit
+frame, which can span two chunks; a stand-alone lit portal start is also checked directly, as
+before. It writes no blocks and loads no chunks, and registering twice is impossible.
 
 The round trip then follows the existing below-zero rules unchanged:
 

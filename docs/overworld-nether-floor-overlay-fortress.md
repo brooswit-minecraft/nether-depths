@@ -31,8 +31,57 @@ unless all of these hold:
    carved row up to two cells above each piece, and two cells out on each side, is checked
    against the Overworld biome source; one Deep Dark cell rejects the fortress.
 
-Starts considered, accepted and rejected (by band, biome or Deep Dark) are counted since the
-server started, and `/netherdepths fortress` prints them.
+6. **Its portal frame fits** (with `netherFloorOverlayFortressPortal` on, the default). The
+   fortress base is capped so the guaranteed alcove below has every write below Y 0; with the
+   default band in a -256 floor world the cap never binds, and in a -64 floor world it only
+   lowers the highest allowed base by a row or so. A fortress where no frame fits does not
+   start, so every fortress that generates has one.
+
+Starts considered, accepted and rejected (by band, biome, Deep Dark or portal room) are counted
+since the server started, with how many frames went to a landing, to an alcove and how many are
+lit, and `/netherdepths fortress` prints them.
+
+## Its portal frame
+
+Every overlay fortress that generates gets exactly one complete portal frame: the same piece as
+the stand-alone frames in `overworld-nether-floor-portal-frames.md` (14 obsidian around a 2 by 3
+interior, a blackstone floor, a landing pocket with two clear blocks in front and behind and five
+of headroom, and its one-block shell). It is added to the fortress's own start, so:
+
+- it is written by the fortress start, each chunk writing only its own part, exactly once
+  whatever order the chunks generate in, and no chunk is ever loaded for it;
+- its blocks are recorded like the fortress's, so the later overlay passes leave it alone;
+- its place is fixed when the fortress starts, from a seed the fortress draws from its own random
+  after its pieces are placed, so the pieces themselves are exactly as before.
+
+Where it goes, in order (`NetherFloorOverlayFortressPortal`):
+
+1. **A landing just outside the fortress.** Twelve fixed places around the fortress's whole box,
+   three on each side, each write box 2 blocks out from it and running along that side, tried in
+   an order shuffled by the seed. A place is used when the stand-alone frames' own site rule
+   passes there (a real floor on the band's pure Nether terrain, every write below Y 0, inside the
+   band's unblended rows, clear of Deep Dark) with the floor no more than 6 rows above or below
+   the start crossing's walkway floor, so the landing is near the fortress's main level.
+2. **The guaranteed fallback: an alcove off the start crossing.** The start piece is always
+   vanilla's bridge crossing (19 by 19, a plus-shaped bridge with open corners, walkway floor on
+   piece row 4). The frame stands in one of the four open corners with its floor level with the
+   walkway; the pocket's column next to the arm replaces five blocks of the arm's one-block brick
+   railing, so the alcove opens straight onto the walkway. The eight corner and facing options are
+   tried in an order shuffled by the seed. The fortress fit already keeps the crossing in the band
+   and clear of Deep Dark, and the base cap keeps the alcove below Y 0, so the first option passes.
+
+At most 12 landing checks and 8 alcove checks are made, all on noise.
+
+**Lit or unlit.** Unlit is preferred: a frame is lit when the seed's roll falls under
+`netherFloorOverlayFortressPortalLitChance` (default 0.25, so about one fortress in four) and
+`netherFloorOverlayLitPortal` is on. A lit frame's portal blocks are noted on the chunk they are
+written in and registered as portal points of interest when that chunk loads
+(`NetherFloorOverlayPortalFramePoi`), so travel works both ways under the existing below-zero
+rules, exactly as for a stand-alone lit portal. An unlit frame can be lit with flint and steel.
+
+`/netherdepths fortress` lists the frame with each fortress (where, lit or not, obsidian, interior
+or portal blocks, pocket, Y limit, band and Deep Dark, and portal registration), and
+`/netherdepths portalframe` lists fortress frames after the stand-alone ones.
 
 ## Keeping the pieces after later passes
 
@@ -54,7 +103,10 @@ a fresh disposable world for each run and never an existing save.
 2. Teleport into the band and run `/locate structure netherdepths:nether_floor_overlay_fortress`.
    Go to it so its chunks load, then run `/netherdepths fortress 8`.
 3. Expect: at least one start; pieces inside the band and clear of Deep Dark both equal to
-   the piece count; nether bricks above 0; at least one `CastleStalkRoom` with wart and soul
+   the piece count; "Portal frames: 1" with obsidian 14/14, interior air 6/6 (or, lit, portal
+   blocks 6/6 and 6/6 registered), pocket clear and floor solid equal to their totals, highest
+   write below 0 and clear of Deep Dark; walk to it from the walkway (an alcove) or from the
+   fortress's edge (a landing); nether bricks above 0; at least one `CastleStalkRoom` with wart and soul
    sand, or a loot chest; at least one `MonsterThrone` with a blaze spawner; and "fortress
    list, blazes included". Then stand in the throne room in survival at night and watch the
    spawner and the corridors for blazes.
@@ -68,6 +120,11 @@ Ghasts are expected in the band's Nether biomes from their spawn lists but are n
 until someone sees one.
 
 ## Known limits
+
+- Only fortresses generated after this change get a frame; a fortress whose start was already
+  saved keeps its pieces as they were.
+- The frame piece is part of the fortress, so its box counts as fortress for the fortress's
+  spawn list (blazes can spawn on a landing or in the alcove).
 
 - With native lava on, a neighbour chunk decorated before the fortress reached it cannot rim
   its lava next to the fortress's later air.
