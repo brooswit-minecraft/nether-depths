@@ -109,4 +109,28 @@ class NetherFloorSurfaceRulesTest {
             assertTrue(seen.contains(expected), expected.name());
         }
     }
+
+    @Test
+    void lowForestFloorsGetNyliumOnlyWithoutALavaSea() {
+        Sample low = floor(12, 0.0, 0.0, 0.0, -1.0, -1.0);
+        // Vanilla (and the band with native lava on): below Nether Y 31 is lava sea, so the floor stays netherrack.
+        assertEquals(Material.NETHERRACK, apply(NetherBiome.CRIMSON_FOREST, low));
+        assertEquals(Material.NETHERRACK, apply(NetherBiome.CRIMSON_FOREST, low, true));
+        assertEquals(Material.NETHERRACK, apply(NetherBiome.WARPED_FOREST, low, true));
+        // The band without a lava sea: nylium and wart blocks at any height, same noise conditions as vanilla.
+        assertEquals(Material.CRIMSON_NYLIUM, apply(NetherBiome.CRIMSON_FOREST, low, false));
+        assertEquals(Material.WARPED_NYLIUM, apply(NetherBiome.WARPED_FOREST, low, false));
+        assertEquals(Material.NETHER_WART_BLOCK, apply(NetherBiome.CRIMSON_FOREST, floor(12, 0.0, 0.0, 1.5, -1.0, -1.0), false));
+        assertEquals(Material.WARPED_WART_BLOCK, apply(NetherBiome.WARPED_FOREST, floor(12, 0.0, 0.0, 1.5, -1.0, -1.0), false));
+        assertEquals(Material.NETHERRACK, apply(NetherBiome.CRIMSON_FOREST, floor(12, 0.0, 0.9, 0.0, -1.0, -1.0), false),
+                "netherrack patches stay");
+        // Other biomes and high floors are unchanged by the flag.
+        for (NetherBiome biome : NetherBiome.values()) {
+            Sample high = floor(40, 0.2, 0.0, 0.0, 0.5, 0.5);
+            assertEquals(apply(biome, high, true), apply(biome, high, false), biome.name());
+        }
+        assertEquals(apply(NetherBiome.NETHER_WASTES, low, true), apply(NetherBiome.NETHER_WASTES, low, false));
+        assertEquals(apply(NetherBiome.BASALT_DELTAS, low, true), apply(NetherBiome.BASALT_DELTAS, low, false));
+        assertEquals(apply(NetherBiome.SOUL_SAND_VALLEY, low, true), apply(NetherBiome.SOUL_SAND_VALLEY, low, false));
+    }
 }

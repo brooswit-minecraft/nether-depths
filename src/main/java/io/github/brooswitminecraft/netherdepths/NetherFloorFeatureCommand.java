@@ -33,7 +33,8 @@ import java.util.TreeMap;
  * feature was tried and placed in this game process (every world opened since launch, so not a
  * per-world result). Stems, vines, sprouts, roots, fungi,
  * shroomlight, fire and mushrooms can only come from features; basalt, blackstone, soul sand and
- * gravel also come from the surface blocks.
+ * gravel also come from the surface blocks. Deepslate ores come from the band's ore deposits, except for
+ * Overworld ores left in original stone between a column's carve top and the seam.
  *
  * <p>Reads only chunks that are already loaded ({@code getChunkNow}) and writes nothing.
  * Requires permission level 2; radius 0 to 8 chunks.
@@ -49,7 +50,9 @@ public final class NetherFloorFeatureCommand {
             Blocks.NETHER_SPROUTS, Blocks.CRIMSON_ROOTS, Blocks.WARPED_ROOTS, Blocks.CRIMSON_FUNGUS, Blocks.WARPED_FUNGUS,
             Blocks.BASALT, Blocks.BLACKSTONE, Blocks.SOUL_SAND, Blocks.SOUL_SOIL, Blocks.GRAVEL, Blocks.FIRE, Blocks.SOUL_FIRE,
             Blocks.BROWN_MUSHROOM, Blocks.RED_MUSHROOM, Blocks.MAGMA_BLOCK, Blocks.NETHER_GOLD_ORE, Blocks.NETHER_QUARTZ_ORE,
-            Blocks.ANCIENT_DEBRIS, Blocks.GLOWSTONE, Blocks.LAVA);
+            Blocks.ANCIENT_DEBRIS, Blocks.GLOWSTONE, Blocks.LAVA,
+            Blocks.DEEPSLATE_COAL_ORE, Blocks.DEEPSLATE_COPPER_ORE, Blocks.DEEPSLATE_IRON_ORE, Blocks.DEEPSLATE_GOLD_ORE,
+            Blocks.DEEPSLATE_REDSTONE_ORE, Blocks.DEEPSLATE_LAPIS_ORE, Blocks.DEEPSLATE_DIAMOND_ORE, Blocks.DEEPSLATE_EMERALD_ORE);
 
     private NetherFloorFeatureCommand() {
     }
@@ -133,6 +136,8 @@ public final class NetherFloorFeatureCommand {
         lines.add("Band feature writes in this game process: kept " + NetherFloorBandFeatures.writesKept()
                 + ", dropped outside the carve " + NetherFloorBandFeatures.writesDropped()
                 + "; floor lava holes skipped by the surface " + NetherFloorNetherSurface.lavaHolesSkipped() + ".");
+        lines.add("Band deepslate ore deposits " + (NetherFloorOverlayConfig.bandOres() ? "on" : "off")
+                + ": vein blocks refused at a chunk border " + NetherFloorBandFeatures.oreWritesKeptHome() + " (since start).");
         lines.add("Native lava " + (NetherFloorOverlayConfig.nativeLava() ? "on" : "off")
                 + ": sea blocks " + NetherFloorNativeLava.seaBlocks() + ", netherrack rim blocks " + NetherFloorNativeLava.rimBlocks()
                 + ", floor lava holes placed " + NetherFloorNetherSurface.lavaHolesPlaced() + " (since start).");

@@ -72,6 +72,7 @@ public final class NetherFloorOverlayConfig {
     /** Default chance that a region's one candidate site is tried at all. */
     public static final double DEFAULT_SPIRE_CHANCE = 0.2;
     public static final ModConfigSpec.BooleanValue BIOME_TERRAIN;
+    public static final ModConfigSpec.BooleanValue BAND_ORES;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -179,6 +180,15 @@ public final class NetherFloorOverlayConfig {
                         + "so that new chunks of a world made before this change match its old ones. "
                         + "Never in the real Nether. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayBiomeTerrain", true);
+        BAND_ORES = builder
+                .comment("On by default. When true, newly generated chunks get deposits of the Overworld's deepslate ores "
+                        + "in the overlay's carved band: coal, copper and iron common, gold, redstone and lapis less so, "
+                        + "diamond rare and emerald rarest, in all five Nether biomes, with Basalt Deltas the richest. "
+                        + "They replace only the band's generated netherrack, basalt, blackstone and soul soil, never bedrock, Deep "
+                        + "Dark, structures or anything outside the band, and leave the Nether's own ores where they were. "
+                        + "Set false for a band with only the Nether's own ores. Never in the real Nether. Only affects "
+                        + "chunks generated after the change.")
+                .define("netherFloorOverlayBandOres", true);
         SPEC = builder.build();
     }
 
@@ -270,6 +280,15 @@ public final class NetherFloorOverlayConfig {
     public static boolean biomeTerrain() {
         try {
             return BIOME_TERRAIN.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** {@link #BAND_ORES}, or its default (on) when the config is not loaded yet. */
+    public static boolean bandOres() {
+        try {
+            return BAND_ORES.get();
         } catch (IllegalStateException notLoaded) {
             return true;
         }
