@@ -254,6 +254,50 @@ public final class NetherFloorSpirePiece extends StructurePiece {
         return NetherFloorSpireConflicts.decide(spire, references);
     }
 
+    /**
+     * The spire as decoration must leave it ({@link NetherFloorSpireConflicts#reserves}): the spire as built when this
+     * level reads everything {@link #coreDecision} reads, {@code null} when it then finds the spire is not built, and
+     * the whole spire, every side dungeon included, when this level cannot read all of it (a chunk next to the spire's
+     * chunks can be too far from a start on its far side), so a feature from there never writes into a block the
+     * spire may build.
+     */
+    static NetherFloorSpireShape reserved(LevelReader level, NetherFloorSpireShape spire) {
+        if (!decisionReadable(level, spire)) {
+            return spire;
+        }
+        NetherFloorSpireConflicts.Decision decision = coreDecision(level, spire);
+        return decision.conflict() == null ? decision.shape() : null;
+    }
+
+    /** Whether {@link #coreDecision} can read every chunk and every start it reads, from {@code level}. */
+    private static boolean decisionReadable(LevelReader level, NetherFloorSpireShape spire) {
+        int startX = SectionPos.blockToSectionCoord(spire.centerX());
+        int startZ = SectionPos.blockToSectionCoord(spire.centerZ());
+        int readLimit = NetherFloorSpireConflicts.maxReadStartDistance(spire);
+        for (int[] chunkXZ : NetherFloorSpireConflicts.referenceChunks(spire)) {
+            if (!level.hasChunk(chunkXZ[0], chunkXZ[1])) {
+                return false;
+            }
+            ChunkAccess chunk = level.getChunk(chunkXZ[0], chunkXZ[1], ChunkStatus.STRUCTURE_STARTS, false);
+            if (chunk == null || !chunk.getPersistedStatus().isOrAfter(ChunkStatus.STRUCTURE_REFERENCES)) {
+                return false;
+            }
+            for (Map.Entry<Structure, LongSet> entry : chunk.getAllReferences().entrySet()) {
+                if (entry.getKey() instanceof NetherFloorSpireStructure) {
+                    continue;
+                }
+                for (LongIterator it = entry.getValue().iterator(); it.hasNext(); ) {
+                    ChunkPos ref = new ChunkPos(it.nextLong());
+                    if (Math.max(Math.abs(ref.x - startX), Math.abs(ref.z - startZ)) <= readLimit
+                            && (!level.hasChunk(ref.x, ref.z) || level.getChunk(ref.x, ref.z, ChunkStatus.STRUCTURE_STARTS, false) == null)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     private static NetherFloorSpireConflicts.Decision rejected(NetherFloorSpireShape spire, String why) {
         return new NetherFloorSpireConflicts.Decision(why, spire);
     }
