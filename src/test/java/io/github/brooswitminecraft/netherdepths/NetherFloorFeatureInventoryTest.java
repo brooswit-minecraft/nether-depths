@@ -41,8 +41,13 @@ class NetherFloorFeatureInventoryTest {
         }
         assertEquals(Handling.EXISTING_QUARTZ_PASS, classify("ore_quartz_nether"));
         assertEquals(Handling.PLACED_HERE, classify("ore_quartz_deltas"), "deltas quartz is not covered by the quartz pass");
-        assertEquals(Handling.EXISTING_GLOWSTONE_PASS, classify("glowstone"));
-        assertEquals(Handling.EXISTING_GLOWSTONE_PASS, classify("glowstone_extra"));
+        assertEquals(Handling.GLOWSTONE, classify("glowstone"));
+        assertEquals(Handling.GLOWSTONE, classify("glowstone_extra"));
+        assertTrue(placedAsGlowstone("minecraft", "glowstone"));
+        assertTrue(placedAsGlowstone("minecraft", "glowstone_extra"));
+        assertFalse(placedAsGlowstone("othermod", "glowstone"));
+        assertFalse(placedAsGlowstone("minecraft", "ore_magma"));
+        assertFalse(placedHere("minecraft", "glowstone", true), "glowstone has its own slots, never the shared ones");
         assertFalse(placedHere("othermod", "crimson_fungi"));
         assertTrue(placedHere("minecraft", "crimson_fungi"));
     }
@@ -59,7 +64,19 @@ class NetherFloorFeatureInventoryTest {
         }
         assertTrue(counts.get(Handling.PLACED_HERE) > counts.get(Handling.LAVA_WORK));
         assertEquals(4, counts.get(Handling.EXISTING_QUARTZ_PASS), "ore_quartz_nether in four biomes");
-        assertEquals(10, counts.get(Handling.EXISTING_GLOWSTONE_PASS), "two glowstone features in five biomes");
+        assertEquals(10, counts.get(Handling.GLOWSTONE), "two glowstone features in five biomes");
+    }
+
+    @Test
+    void glowstoneSeedSlotsNeverMeetTheSharedOnes() {
+        // The shared slots of a step run 0, 1, 2, ... over the union of the step's features in the chunk's biomes.
+        for (int step = 0; step < 11; step++) {
+            Set<String> union = new java.util.HashSet<>();
+            for (Map<Integer, List<String>> steps : VANILLA.values()) {
+                union.addAll(steps.getOrDefault(step, List.of()));
+            }
+            assertTrue(union.size() + 10 < GLOWSTONE_SEED_SLOT, "step " + step + " has " + union.size() + " features");
+        }
     }
 
     @Test

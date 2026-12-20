@@ -14,7 +14,10 @@ import java.util.Map;
  *   <li>{@link Handling#LAVA_WORK}: lava springs and the delta lava pools. They are lava, not
  *       decoration, and are handled by the separate lava work.</li>
  *   <li>{@link Handling#EXISTING_QUARTZ_PASS}: already placed by {@code NetherFloorOverlayFeatures}.</li>
- *   <li>{@link Handling#EXISTING_GLOWSTONE_PASS}: already placed by {@code NetherFloorGlowstoneHandler}.</li>
+ *   <li>{@link Handling#GLOWSTONE}: placed by {@code NetherFloorBandFeatures} too, band-relative, but after the
+ *       other features of its step and with seed slots of its own ({@link #GLOWSTONE_SEED_SLOT}), so that adding it
+ *       did not move any other feature. It used to come from {@code NetherFloorGlowstoneHandler}, which now only
+ *       does this for the preset and for overlay worlds with the band feature pass switched off.</li>
  * </ul>
  */
 public final class NetherFloorFeatureInventory {
@@ -23,8 +26,14 @@ public final class NetherFloorFeatureInventory {
         PLACED_HERE,
         LAVA_WORK,
         EXISTING_QUARTZ_PASS,
-        EXISTING_GLOWSTONE_PASS
+        GLOWSTONE
     }
+
+    /**
+     * First feature-seed slot of the glowstone features in their decoration step. The other features of a step use
+     * slots 0, 1, 2, ... in order; glowstone uses this slot and the next, far past any step's feature count.
+     */
+    public static final int GLOWSTONE_SEED_SLOT = 1000;
 
     /**
      * The vanilla 1.21.1 feature lists of the five Nether biomes, by decoration step index
@@ -81,7 +90,7 @@ public final class NetherFloorFeatureInventory {
             case "spring_open", "spring_closed", "spring_closed_double", "spring_delta", "spring_lava", "delta" ->
                     Handling.LAVA_WORK;
             case "ore_quartz_nether" -> Handling.EXISTING_QUARTZ_PASS;
-            case "glowstone", "glowstone_extra" -> Handling.EXISTING_GLOWSTONE_PASS;
+            case "glowstone", "glowstone_extra" -> Handling.GLOWSTONE;
             default -> Handling.PLACED_HERE;
         };
     }
@@ -101,6 +110,11 @@ public final class NetherFloorFeatureInventory {
         }
         Handling handling = classify(featurePath);
         return handling == Handling.PLACED_HERE || (nativeLava && handling == Handling.LAVA_WORK);
+    }
+
+    /** True when the band pass places this feature in its own glowstone slots, after the step's other features. */
+    public static boolean placedAsGlowstone(String namespace, String featurePath) {
+        return "minecraft".equals(namespace) && classify(featurePath) == Handling.GLOWSTONE;
     }
 
     /** Overlay band coordinate ("Nether Y") to world Y: the inverse of {@code y - offset}. */
