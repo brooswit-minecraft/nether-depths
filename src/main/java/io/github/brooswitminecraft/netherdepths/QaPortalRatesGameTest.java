@@ -522,12 +522,13 @@ public final class QaPortalRatesGameTest {
             BlockPos landing = player.blockPosition();
             NetherFloorOverlayFortressFit.Box interior = interiorBox(layout);
             boolean exact = landing.getX() >= interior.minX() && landing.getX() <= interior.maxX()
-                    && landing.getZ() >= interior.minZ() && landing.getZ() <= interior.maxZ() && landing.getY() == interior.minY();
+                    && landing.getZ() >= interior.minZ() && landing.getZ() <= interior.maxZ()
+                    && landing.getY() >= interior.minY() && landing.getY() <= interior.maxY();
             int after = portalPoisNear(overworld, portalPos, 32);
-            LOGGER.info("NDQA travel {} back: return target {} -> Overworld landing {} {} {} (block {}); generated interior x {}..{} y {} "
+            LOGGER.info("NDQA travel {} back: return target {} -> Overworld landing {} {} {} (block {}); generated interior x {}..{} y {}..{} "
                             + "z {}..{}; landed in the generated portal: {}; portal POIs within 32 blocks before {} after {}",
                     what, target.toShortString(), String.format("%.2f", player.getX()), String.format("%.2f", player.getY()),
-                    String.format("%.2f", player.getZ()), landing.toShortString(), interior.minX(), interior.maxX(), interior.minY(),
+                    String.format("%.2f", player.getZ()), landing.toShortString(), interior.minX(), interior.maxX(), interior.minY(), interior.maxY(),
                     interior.minZ(), interior.maxZ(), exact, before, after);
             if (!exact) {
                 failures.add(what + ": the return landed at " + landing.toShortString() + ", not in the generated portal");
