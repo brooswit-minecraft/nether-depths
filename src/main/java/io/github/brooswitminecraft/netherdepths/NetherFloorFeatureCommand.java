@@ -141,6 +141,9 @@ public final class NetherFloorFeatureCommand {
         lines.add("Native lava " + (NetherFloorOverlayConfig.nativeLava() ? "on" : "off")
                 + ": sea blocks " + NetherFloorNativeLava.seaBlocks() + ", netherrack rim blocks " + NetherFloorNativeLava.rimBlocks()
                 + ", floor lava holes placed " + NetherFloorNetherSurface.lavaHolesPlaced() + " (since start).");
+        lines.add("Band lava pools and springs (" + NetherFloorOverlayConfig.lavaPools() + ", "
+                + (NetherFloorBandLava.activeFor(level.getChunkSource().getGenerator()) ? "on" : "off")
+                + " in this world), since start: " + NetherFloorBandLava.counts());
         for (String line : lines) {
             source.sendSuccess(() -> Component.literal(line), false);
             LOGGER.info("netherdepths features: {}", line);
