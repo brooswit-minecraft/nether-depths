@@ -36,6 +36,48 @@ Standalone Nether worldgen and underground portal rules for NeoForge
   scope for this mod. Vanilla Eyes of Ender, the End, and End portals are
   entirely untouched.
 
+## Quick start: the Nether floor under your own Overworld (overlay)
+
+The overlay puts the Nether floor at the bottom of the Overworld generator
+you already use, such as vanilla's or a data-driven one like
+FreeTerraForged's presets, without picking a special World Type. It works
+with any Overworld that uses vanilla's own noise generator. It is **off
+until you turn it on**: `netherFloorOverlayDimensions` is empty by default.
+
+1. Set this line in `netherdepths-overlay-server.toml`:
+
+   ```toml
+   netherFloorOverlayDimensions = ["minecraft:overworld"]
+   ```
+
+   For a new world, put the file in the game's `defaultconfigs/` folder
+   before you create the world, and NeoForge copies it into the world's
+   `serverconfig/` folder. For a world that already exists, edit the file
+   in that world's own `serverconfig/` folder while the game is closed.
+   The band is the bottom 64 blocks of the world (`netherFloorOverlayDepth`).
+2. Generate fresh chunks. The overlay only changes chunks generated after
+   it is turned on. Chunks that already exist keep what they have. New
+   chunks get the five Nether biomes' terrain shapes, Nether Spires, the
+   band's deepslate ore deposits (richest in Basalt Deltas), the scattered
+   intact, lit and ruined portals, and Nether fortresses, each with one
+   reachable portal frame.
+
+Lava in the band comes from two separate settings:
+
+- `netherFloorOverlayLavaPools` (lava pools and springs) defaults to
+  `NEW_WORLDS`. Worlds created with this version or later get them; a
+  world made before keeps generating new chunks without them, so its new
+  chunks match its old ones. Set `ON` or `OFF` to choose for every world.
+- `netherFloorOverlayNativeLava` (the Nether's own lava sea) is off by
+  default and does not depend on the setting above.
+
+The overlay never runs in the real Nether. Each feature has its own
+on/off line in the same file.
+
+The **"Overworld (Nether Floor Preview)"** world preset described above is
+the older, separate way to get a Nether floor. It is a World Type you pick
+when creating a world, and does not need this setting.
+
 ## Building
 
 Requires a JDK 21 with `javac` on `JAVA_HOME`.
