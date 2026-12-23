@@ -46,10 +46,8 @@ final class NetherToOverworldReturnResolver {
     }
 
     public static DimensionTransition resolve(ServerLevel nether, ServerLevel overworld, ServerPlayer player) {
-        double scale = DimensionType.getTeleportationScale(nether.dimensionType(), overworld.dimensionType());
         WorldBorder worldBorder = overworld.getWorldBorder();
-        int forcedY = forcedBelowBoundaryY(overworld.getMinBuildHeight());
-        BlockPos target = worldBorder.clampToBounds(player.getX() * scale, forcedY, player.getZ() * scale);
+        BlockPos target = returnTarget(nether, overworld, player.getX(), player.getZ());
 
         Optional<BlockPos> existing = overworld.getPortalForcer()
                 .findClosestPortalPosition(target, false, worldBorder)
@@ -69,6 +67,17 @@ final class NetherToOverworldReturnResolver {
             rect = carveBelowBoundaryPortal(overworld, target, axis);
         }
         return buildTransition(player, overworld, rect);
+    }
+
+    /**
+     * Where the return trip searches from (and carves at, when nothing suitable is found) for a player at
+     * ({@code x}, {@code z}) in the Nether: the scaled X/Z at {@link #forcedBelowBoundaryY}, inside the world
+     * border. Shared with the read-only {@code /netherdepths portalframe returnpick} check.
+     */
+    static BlockPos returnTarget(ServerLevel nether, ServerLevel overworld, double x, double z) {
+        double scale = DimensionType.getTeleportationScale(nether.dimensionType(), overworld.dimensionType());
+        int forcedY = forcedBelowBoundaryY(overworld.getMinBuildHeight());
+        return overworld.getWorldBorder().clampToBounds(x * scale, forcedY, z * scale);
     }
 
     /**

@@ -3,7 +3,12 @@ package io.github.brooswitminecraft.netherdepths.mixin;
 import io.github.brooswitminecraft.netherdepths.NetherFloorGlowstoneHandler;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayFeatures;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayRegistry;
+import io.github.brooswitminecraft.netherdepths.NetherFloorBandFeatures;
+import io.github.brooswitminecraft.netherdepths.NetherFloorBandLava;
+import io.github.brooswitminecraft.netherdepths.NetherFloorFluidUpdates;
+import io.github.brooswitminecraft.netherdepths.NetherFloorNativeLava;
 import io.github.brooswitminecraft.netherdepths.NetherFloorOverlayTerrain;
+import io.github.brooswitminecraft.netherdepths.NetherFloorSpireReservation;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
@@ -60,7 +65,10 @@ public abstract class ChunkGeneratorDecorationGuardMixin {
     @ModifyVariable(method = "applyBiomeDecoration", at = @At("HEAD"), argsOnly = true)
     private WorldGenLevel netherdepths$guardGlowstoneDecoration(WorldGenLevel level) {
         NetherFloorOverlayRegistry.Entry entry = NetherFloorOverlayRegistry.activeFor((ChunkGenerator) (Object) this);
-        return entry == null ? level : NetherFloorGlowstoneHandler.seamGuardedLevel(level, entry.bounds());
+        // Outermost, the Nether Spire reservation: no feature and no late overlay pass writes into a spire's blocks;
+        // structure starts get the level underneath it (StructureStartFortressWritesMixin).
+        return entry == null ? level
+                : NetherFloorSpireReservation.reserving(NetherFloorGlowstoneHandler.seamGuardedLevel(level, entry.bounds()));
     }
 
     /**
@@ -134,7 +142,13 @@ public abstract class ChunkGeneratorDecorationGuardMixin {
             return;
         }
         RandomState randomState = ((ServerChunkCache) level.getChunkSource()).randomState();
-        NetherFloorOverlayTerrain.applyMarginOverlay(entry, randomState, chunk);
+        NetherFloorOverlayTerrain.CarveResult carve =
+                NetherFloorOverlayTerrain.applyMarginOverlay(entry, randomState, generator.getBiomeSource(), chunk);
+        NetherFloorNativeLava.sealEdges(level, chunk, entry, carve);
+        NetherFloorFluidUpdates.scheduleAcrossEdges(level, chunk, entry, randomState);
         NetherFloorOverlayFeatures.dispatch(level, generator, chunk.getPos(), entry);
+        NetherFloorBandFeatures.place(level, generator, chunk, entry, carve);
+        // Natural lava pools and springs last, so every feature above keeps exactly what it placed.
+        NetherFloorBandLava.place(level, generator, chunk, entry, carve);
     }
 }

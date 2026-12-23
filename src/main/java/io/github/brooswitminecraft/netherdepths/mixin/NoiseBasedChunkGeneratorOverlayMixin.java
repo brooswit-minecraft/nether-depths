@@ -97,7 +97,8 @@ public abstract class NoiseBasedChunkGeneratorOverlayMixin {
             // carve runs here now -- the thin near-seam slice is deferred to ChunkGeneratorDecorationGuardMixin's
             // own TAIL injection on applyBiomeDecoration, so native decoration near the seam sees this slice's
             // still-original terrain. See NetherFloorOverlayTerrain's own class Javadoc for the full rationale.
-            NetherFloorOverlayTerrain.applyDeepOverlay(entry, randomState, result);
+            NetherFloorOverlayTerrain.applyDeepOverlay(
+                    entry, randomState, ((ChunkGenerator) (Object) this).getBiomeSource(), result);
             return result;
         }));
     }

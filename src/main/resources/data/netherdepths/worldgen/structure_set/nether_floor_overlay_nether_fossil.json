@@ -1,0 +1,14 @@
+{
+  "placement": {
+    "type": "minecraft:random_spread",
+    "salt": 588213907,
+    "separation": 1,
+    "spacing": 2
+  },
+  "structures": [
+    {
+      "structure": "netherdepths:nether_floor_overlay_nether_fossil",
+      "weight": 1
+    }
+  ]
+}

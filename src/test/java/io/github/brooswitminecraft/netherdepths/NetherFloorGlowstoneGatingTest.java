@@ -72,4 +72,18 @@ class NetherFloorGlowstoneGatingTest {
         // pre-existing-chunk case above (same (false, false) inputs).
         assertFalse(NetherFloorGlowstoneHandler.shouldMarkPendingAndQueue(false, false));
     }
+
+    @Test
+    void overlayWorldsWithTheBandPassLeaveNewChunksToIt() {
+        // Overlay world, band feature pass on: vanilla glowstone is placed at generation, the handler stays out.
+        assertFalse(NetherFloorGlowstoneHandler.placesInNewChunks(false, true, true));
+        // Band feature pass off: the handler still places, so the band keeps its glowstone.
+        assertTrue(NetherFloorGlowstoneHandler.placesInNewChunks(false, true, false));
+        // The preset and the biome-source route are unchanged.
+        assertTrue(NetherFloorGlowstoneHandler.placesInNewChunks(true, false, true));
+        assertTrue(NetherFloorGlowstoneHandler.placesInNewChunks(true, true, true));
+        // A chunk already pending from before is still finished even when new chunks are not ours.
+        assertTrue(NetherFloorGlowstoneHandler.shouldMarkPendingAndQueue(false, true));
+        assertFalse(NetherFloorGlowstoneHandler.shouldMarkPendingAndQueue(false, false));
+    }
 }
