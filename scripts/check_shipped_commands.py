@@ -15,7 +15,8 @@ from pathlib import Path
 import neoforge_server as neoforge
 
 OVERLAY_CONFIG = 'netherFloorOverlayDimensions = ["minecraft:overworld"]\n'
-LOCATE = "locate structure netherdepths:nether_floor_overlay_nether_fossil"
+# The overlay structures that can start in any of the band's biomes.
+STRUCTURES = ("fortress", "portal_frame")
 # In the band, in the middle of the chunks that are force-loaded below.
 AT = "execute positioned 0 -40 0 run "
 COMMANDS = {
@@ -63,7 +64,11 @@ def main():
         with neoforge.Server(root) as server:
             for command in COMMANDS:
                 server.run(command, neoforge.NO_SUCH_COMMAND)
-            server.run(AT + LOCATE, r"The nearest netherdepths:nether_floor_overlay_nether_fossil is at", 180)
+            for name in STRUCTURES:
+                answer = server.run(f"{AT}locate structure netherdepths:nether_floor_overlay_{name}",
+                                    r"The nearest \S+ is at|Could not find a structure|There is no structure", 180)
+                if not answer.group(0).startswith("The nearest"):
+                    raise RuntimeError(f"No overlay {name} near spawn: {answer.group(0)}")
         print("Verified: the shipped jar has no command, and its overlay structures generate", flush=True)
 
         neoforge.set_mods(root, args.qa_build)
