@@ -31,6 +31,7 @@ import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import org.slf4j.Logger;
 
@@ -57,6 +58,7 @@ import org.slf4j.Logger;
  * searched chunks passes (no floor below the Y 0 limit and the blend taper, outside the unblended band, or near
  * Deep Dark). It only places into chunks that are already loaded.
  */
+@EventBusSubscriber(modid = NetherDepthsMod.MODID)
 public final class NetherFloorOverlayPortalFrameCommand {
 
     private static final Logger LOGGER = LogUtils.getLogger();

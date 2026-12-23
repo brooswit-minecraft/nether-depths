@@ -1,5 +1,7 @@
 # Exposed Overworld fluids next to the Nether-floor overlay
 
+The `/netherdepths` commands below are only in the QA build, see `qa-build.md`.
+
 Reported on FreeTerraForged seed `500500500` with Nether Depths v0.3.0: a
 bright lava block in the deepslate ceiling over an overlay cavern, with no
 stream below it.

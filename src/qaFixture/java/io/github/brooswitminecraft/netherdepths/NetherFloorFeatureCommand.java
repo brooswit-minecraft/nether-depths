@@ -14,6 +14,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import org.slf4j.Logger;
 
@@ -39,6 +40,7 @@ import java.util.TreeMap;
  * <p>Reads only chunks that are already loaded ({@code getChunkNow}) and writes nothing.
  * Requires permission level 2; radius 0 to 8 chunks.
  */
+@EventBusSubscriber(modid = NetherDepthsMod.MODID)
 public final class NetherFloorFeatureCommand {
 
     private static final Logger LOGGER = LogUtils.getLogger();

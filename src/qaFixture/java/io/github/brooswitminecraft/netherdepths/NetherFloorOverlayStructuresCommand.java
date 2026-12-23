@@ -29,6 +29,7 @@ import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import org.slf4j.Logger;
 
@@ -50,6 +51,7 @@ import org.slf4j.Logger;
  * Then the start attempts since the server started. Reads only chunks that are already loaded
  * ({@code getChunkNow}), loads nothing and writes nothing. Requires permission level 2; radius 0 to 12.
  */
+@EventBusSubscriber(modid = NetherDepthsMod.MODID)
 public final class NetherFloorOverlayStructuresCommand {
 
     private static final Logger LOGGER = LogUtils.getLogger();

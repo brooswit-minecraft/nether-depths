@@ -10,8 +10,8 @@ AI rules apply in full from January 2, 2027.
 ## Before the first page
 
 - [ ] The release exists on GitHub and is the one to list.
-- [ ] It is decided whether the `/netherdepths` check commands, above all `portalframe place`
-      stay in the released jar. See `docs/curseforge-publishing.md`.
+- [ ] It is a release after 0.4.0, so the `/netherdepths` check commands aren't in it. See
+      `docs/curseforge-publishing.md`.
 - [ ] The account's owner has read Nexus's terms and [file submission guidelines][rules].
 - [ ] Every claim in the description is true of this version. Nexus prohibits misleading descriptions.
 

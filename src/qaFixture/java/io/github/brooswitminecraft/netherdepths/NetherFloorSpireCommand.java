@@ -27,6 +27,7 @@ import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import org.slf4j.Logger;
 
@@ -49,6 +50,7 @@ import org.slf4j.Logger;
  * worked out from noise alone (nothing is loaded or written), so the reviewer can teleport straight to a
  * spire on a fresh world.
  */
+@EventBusSubscriber(modid = NetherDepthsMod.MODID)
 public final class NetherFloorSpireCommand {
 
     private static final Logger LOGGER = LogUtils.getLogger();

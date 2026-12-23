@@ -72,7 +72,7 @@ final class NetherToOverworldReturnResolver {
     /**
      * Where the return trip searches from (and carves at, when nothing suitable is found) for a player at
      * ({@code x}, {@code z}) in the Nether: the scaled X/Z at {@link #forcedBelowBoundaryY}, inside the world
-     * border. Shared with the read-only {@code /netherdepths portalframe returnpick} check.
+     * border. Shared with the QA build's read-only {@code /netherdepths portalframe returnpick}.
      */
     static BlockPos returnTarget(ServerLevel nether, ServerLevel overworld, double x, double z) {
         double scale = DimensionType.getTeleportationScale(nether.dimensionType(), overworld.dimensionType());

@@ -1,5 +1,7 @@
 # Natural lava pools and springs in the overlay band
 
+The `/netherdepths` commands below are only in the QA build, see `qa-build.md`.
+
 The band now has natural lava of its own: lava pools set into its floors, lava springs in its walls
 and lava falls from its ceilings, with basalt deltas by far the richest. This is a separate pass
 from native lava (`netherFloorOverlayNativeLava`), which still means the Nether's lava sea and

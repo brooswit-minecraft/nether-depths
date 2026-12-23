@@ -1,5 +1,7 @@
 # Overlay portal frames
 
+The `/netherdepths` commands below are only in the QA build, see `qa-build.md`.
+
 Two kinds of complete Nether portal frame can generate in the Overworld Nether-floor overlay's
 band. They are not ruined portals: the frame is whole, with no ruin, loot or netherrack spread.
 
