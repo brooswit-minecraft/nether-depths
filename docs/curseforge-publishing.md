@@ -6,15 +6,11 @@ project and no token yet, and `distribution.properties` says `curseforge_publish
 
 Nothing starts it automatically. GitHub releases continue on their own, and none goes to CurseForge by itself.
 
-## Decide first: test commands
+## Commands
 
-The jar still has operator commands that were made for checking the mod: `/netherdepths features`,
-`exposedfluids`, `structures`, `fortress`, `spire` (with `spire candidates`) and `portalframe` (with
-`portalframe returnpick`). They only read. `/netherdepths portalframe place <unlit|lit>` writes blocks and is
-meant for disposable test worlds.
-CurseForge's rules, read on December 23, 2026, don't mention such commands. Dynamic Atmosphere moved its own into
-a separate test-only mod before listing. Decide the same question here before the first `send`, and don't hide the
-commands to get past a review.
+The released mod has no commands of its own. The `/netherdepths` check commands are only in a separate QA build
+in `build/fixtures`, which no release step uploads, see `qa-build.md`. CI starts a real server with each jar and
+checks both. Releases up to 0.4.0 still have the commands, so list a later one.
 
 ## What each run does
 
@@ -60,7 +56,7 @@ project its account can. The `curseforge` environment below is what limits it he
 
 These steps belong to the account's owner, not to the coding agent.
 
-1. Settle the test commands above, and release the version to list on GitHub.
+1. Pick the GitHub release to list. It must be later than 0.4.0, see above.
 2. On CurseForge, with the author account that will own the mod, read and accept the author terms and
    create the Minecraft mod project. `README.md` can be the starting text. The project needs a picture of
    at least 400 by 400 pixels.

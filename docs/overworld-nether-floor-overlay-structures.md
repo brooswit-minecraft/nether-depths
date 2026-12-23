@@ -1,5 +1,7 @@
 # Overlay bastions, fossils and ruined portals
 
+The `/netherdepths` commands below are only in the QA build, see `qa-build.md`.
+
 Three more overlay-only Nether structures sit beside the overlay fortress
 (`overworld-nether-floor-overlay-fortress.md`) in the Overworld Nether-floor overlay's band:
 

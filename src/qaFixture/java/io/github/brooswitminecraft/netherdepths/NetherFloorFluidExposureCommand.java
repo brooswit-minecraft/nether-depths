@@ -14,6 +14,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.material.FluidState;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import org.slf4j.Logger;
 
@@ -37,6 +38,7 @@ import java.util.Map;
  * <p>Reads only chunks that are already loaded ({@code getChunkNow}) and
  * writes nothing. Requires permission level 2; radius 0 to 8 chunks.
  */
+@EventBusSubscriber(modid = NetherDepthsMod.MODID)
 public final class NetherFloorFluidExposureCommand {
 
     private static final Logger LOGGER = LogUtils.getLogger();

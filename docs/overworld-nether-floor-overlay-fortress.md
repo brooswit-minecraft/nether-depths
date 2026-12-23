@@ -1,5 +1,7 @@
 # Overlay fortress
 
+The `/netherdepths` commands below are only in the QA build, see `qa-build.md`.
+
 `netherdepths:nether_floor_overlay_fortress` is a Nether fortress for the Overworld
 Nether-floor overlay's band. It exists so the band supports Nether play (wart, blazes, a
 Nether brick structure), not just looks like the Nether. It is a small adapter around

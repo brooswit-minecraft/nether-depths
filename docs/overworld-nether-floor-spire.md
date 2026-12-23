@@ -1,5 +1,7 @@
 # Nether Spire
 
+The `/netherdepths` commands below are only in the QA build, see `qa-build.md`.
+
 `netherdepths:nether_floor_overlay_spire` is a rare landmark for the Overworld Nether-floor
 overlay: a huge, tapering spire of blackstone, basalt and magma that is rooted on the carved
 band's floor, runs as one body up through the rest of the band and the Overworld rock, and

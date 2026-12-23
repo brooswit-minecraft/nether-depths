@@ -72,6 +72,18 @@ Lava in the band comes from two separate settings:
 - `netherFloorOverlayNativeLava` (the Nether's own lava sea) is off by
   default and does not depend on the setting above.
 
+To find a generated structure, run Minecraft's own `/locate structure` (operator or cheats) and
+teleport to the X and Z it prints:
+
+- `/locate structure netherdepths:nether_floor_overlay_spire` (the Nether Spire, visible from the surface)
+- `/locate structure netherdepths:nether_floor_overlay_fortress`
+- `/locate structure netherdepths:nether_floor_overlay_portal_frame`
+- `/locate structure netherdepths:nether_floor_overlay_bastion_remnant`
+- `/locate structure netherdepths:nether_floor_overlay_ruined_portal`
+
+Nether fossils (`nether_floor_overlay_nether_fossil`) only start in a soul sand valley where the band is
+deep, so `/locate` may find none nearby.
+
 The overlay never runs in the real Nether. Each feature has its own
 on/off line in the same file.
 

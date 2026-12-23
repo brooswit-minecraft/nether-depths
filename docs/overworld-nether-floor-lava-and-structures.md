@@ -1,5 +1,7 @@
 # Lava and structures in the Overworld overlay
 
+The `/netherdepths` commands below are only in the QA build, see `qa-build.md`.
+
 Lava and structures are not decorations, so they are accounted for here, apart from the
 surface blocks and the features.
 

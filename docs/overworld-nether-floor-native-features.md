@@ -1,5 +1,7 @@
 # Native Nether features in the Overworld overlay
 
+The `/netherdepths` commands below are only in the QA build, see `qa-build.md`.
+
 The overlay's carved band now gets the five Nether biomes' own vanilla placed features,
 read from each biome's vanilla generation settings, so warped forests have warped fungi and
 twisting vines, basalt deltas have basalt columns, and so on.

@@ -116,6 +116,30 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
 sourceSets.main.resources.srcDir generateModMetadata
 neoForge.ideSyncTask generateModMetadata
 
+// The /netherdepths check commands. They are never in the released jar: `assemble` packs them with the
+// mod into a separate QA build in build/fixtures, which no release step uploads. It is a build of the
+// same mod rather than an add-on, because the commands read the mod's package-private worldgen code.
+sourceSets {
+    qaFixture {
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    }
+}
+
+def qaBuildJar = tasks.register("qaBuildJar", Jar) {
+    from(sourceSets.main.output) {
+        filesMatching("META-INF/neoforge.mods.toml") {
+            filter { String line -> line.startsWith("displayName=") ? 'displayName="Nether Depths QA build (not for release)"' : line }
+        }
+    }
+    from(sourceSets.qaFixture.output)
+    archiveBaseName = "${mod_id}-qa"
+    archiveVersion = modVersion
+    destinationDirectory = layout.buildDirectory.dir("fixtures")
+}
+tasks.named("assemble") {
+    dependsOn qaBuildJar
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }

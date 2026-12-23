@@ -1,5 +1,7 @@
 # Deepslate ore deposits in the Overworld overlay's band
 
+The `/netherdepths` commands below are only in the QA build, see `qa-build.md`.
+
 The overlay's carved band gets deposits of the Overworld's deepslate ores in all five Nether
 biomes, so a trip into the band pays out. Basalt Deltas are the richest. The Nether's own ores
 (Nether gold, quartz, ancient debris) are kept exactly as they were.
