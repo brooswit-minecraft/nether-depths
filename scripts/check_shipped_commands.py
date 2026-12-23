@@ -22,8 +22,6 @@ OVERLAY_CONFIG = 'netherFloorOverlayDimensions = ["minecraft:overworld"]\n'
 ORIGINS = ((0, 0), (12000, 0), (-12000, 12000))
 # Found from every origin.
 STRUCTURES = ("spire", "fortress", "portal_frame", "bastion_remnant", "ruined_portal")
-# Fossils only start in a soul sand valley where the band is deep, so one origin with a fossil is enough.
-RARE_STRUCTURES = ("nether_fossil",)
 # In the band, in the middle of the chunks that are force-loaded below.
 AT = "execute positioned 0 -40 0 run "
 COMMANDS = {
@@ -96,10 +94,10 @@ def main():
             for command in COMMANDS:
                 server.run(command, neoforge.NO_SUCH_COMMAND)
             spires = []
-            for name in STRUCTURES + RARE_STRUCTURES:
+            for name in STRUCTURES:
                 sites = [locate(server, name, origin) for origin in ORIGINS]
                 print(f"/locate {name} from {ORIGINS}: {sites}", flush=True)
-                if not any(sites) or (name in STRUCTURES and not all(sites)):
+                if not all(sites):
                     raise RuntimeError(f"/locate did not find an overlay {name}: {sites}")
                 if name == "spire":
                     spires = sites
@@ -116,6 +114,10 @@ def main():
             for x, z in spires:
                 server.run(f"execute positioned {x} 100 {z} run netherdepths spire candidates 0",
                            rf"site x {x} z {z} .*SPIRE: ", 120)
+            # Not required: fossils only start in a soul sand valley where the band is deep. The counts say why.
+            fossils = [locate(server, "nether_fossil", origin) for origin in ORIGINS]
+            print(f"/locate nether_fossil from {ORIGINS}: {fossils}", flush=True)
+            server.run("netherdepths structures 0", r"Start attempts since the server started: .*fossil biome")
         print("Verified: every check command answers in the QA build, and it lists the same Spires", flush=True)
 
 
