@@ -1,22 +1,29 @@
 """CI-only check of the /netherdepths commands on a real NeoForge dedicated server.
 
 1. The shipped jar has no class that registers a command, and holds everything else the QA build does.
-2. With the shipped jar and the overlay on, the console does not know any /netherdepths command, while
-   vanilla's /locate finds an overlay structure.
-3. With the QA build in its place, every /netherdepths command answers.
+2. With the shipped jar, the overlay on and every other setting at its default, the console does not know
+   any /netherdepths command, and vanilla's /locate finds a Spire and the other overlay structures. The
+   chunks at each located Spire are then generated, and the Spire must really stand there.
+3. With the QA build in its place, every /netherdepths command answers, and its own list of Spire sites
+   has the sites /locate gave.
 
 Usage: python3 scripts/check_shipped_commands.py <mod jar> --qa-build <jar>
 """
 import argparse
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
 import neoforge_server as neoforge
 
 OVERLAY_CONFIG = 'netherFloorOverlayDimensions = ["minecraft:overworld"]\n'
-# The overlay structures that can start in any of the band's biomes.
-STRUCTURES = ("fortress", "portal_frame")
+# Places to search from, far enough apart for each to have its own nearest Spire.
+ORIGINS = ((0, 0), (12000, 0), (-12000, 12000))
+# Found from every origin.
+STRUCTURES = ("spire", "fortress", "portal_frame", "bastion_remnant", "ruined_portal")
+# Fossils only start in a soul sand valley where the band is deep, so one origin with a fossil is enough.
+RARE_STRUCTURES = ("nether_fossil",)
 # In the band, in the middle of the chunks that are force-loaded below.
 AT = "execute positioned 0 -40 0 run "
 COMMANDS = {
@@ -36,6 +43,30 @@ COMMANDS = {
 def entries(jar):
     with zipfile.ZipFile(jar) as archive:
         return {name for name in archive.namelist() if not name.endswith("/")}
+
+
+def locate(server, name, origin):
+    """The x and z where vanilla's /locate finds this overlay structure, searching from the surface, or None."""
+    structure = f"netherdepths:nether_floor_overlay_{name}"
+    found = server.run(f"execute positioned {origin[0]} 100 {origin[1]} run locate structure {structure}",
+                       rf"The nearest {structure} is at \[(-?\d+), ~, (-?\d+)\]|Could not find a structure|There is no structure",
+                       180)
+    return (int(found.group(1)), int(found.group(2))) if found.group(1) else None
+
+
+def check_spire_stands(server, site):
+    """Generates the chunks at a located Spire and looks for its centre column, which runs from root to tip."""
+    x, z = site
+    server.run(f"forceload add {x - 48} {z - 48} {x + 48} {z + 48}", r"[Mm]arked|No chunks", 60)
+    deadline = time.monotonic() + 240
+    while not server.test(f"if loaded {x} 64 {z}"):
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"The chunk at {site} did not generate")
+        time.sleep(1)
+    column = [y for y in range(0, 60) if server.test(f"if block {x} {y} {z} minecraft:polished_basalt")]
+    if len(column) < 40:
+        raise RuntimeError(f"/locate gave a Spire at {site}, but its centre column has only {len(column)} of its blocks")
+    server.run("forceload remove all", r"[Uu]nmarked")
 
 
 def main():
@@ -64,19 +95,28 @@ def main():
         with neoforge.Server(root) as server:
             for command in COMMANDS:
                 server.run(command, neoforge.NO_SUCH_COMMAND)
-            for name in STRUCTURES:
-                answer = server.run(f"{AT}locate structure netherdepths:nether_floor_overlay_{name}",
-                                    r"The nearest \S+ is at|Could not find a structure|There is no structure", 180)
-                if not answer.group(0).startswith("The nearest"):
-                    raise RuntimeError(f"No overlay {name} near spawn: {answer.group(0)}")
-        print("Verified: the shipped jar has no command, and its overlay structures generate", flush=True)
+            spires = []
+            for name in STRUCTURES + RARE_STRUCTURES:
+                sites = [locate(server, name, origin) for origin in ORIGINS]
+                print(f"/locate {name} from {ORIGINS}: {sites}", flush=True)
+                if not any(sites) or (name in STRUCTURES and not all(sites)):
+                    raise RuntimeError(f"/locate did not find an overlay {name}: {sites}")
+                if name == "spire":
+                    spires = sites
+            for site in spires:
+                check_spire_stands(server, site)
+        print("Verified: the shipped jar has no command, /locate finds its overlay structures, "
+              f"and a Spire stands at each of {spires}", flush=True)
 
         neoforge.set_mods(root, args.qa_build)
         with neoforge.Server(root) as server:
             server.run("forceload add -48 -48 63 63", r"[Mm]arked|No chunks", 180)
             for command, answer in COMMANDS.items():
                 server.run(AT + command, answer, 120)
-        print("Verified: every check command answers in the QA build", flush=True)
+            for x, z in spires:
+                server.run(f"execute positioned {x} 100 {z} run netherdepths spire candidates 0",
+                           rf"site x {x} z {z} .*SPIRE: ", 120)
+        print("Verified: every check command answers in the QA build, and it lists the same Spires", flush=True)
 
 
 if __name__ == "__main__":
