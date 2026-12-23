@@ -1,8 +1,9 @@
 # Nexus Mods release checklist
 
-Nexus Mods is done by hand, on its website, by the account's owner. Nothing in this repository uploads
-there. Nexus announced an official [upload API in open beta][nexus-api] in March 2026 for updating existing
-mods; it isn't used here, and using it would be a separate decision.
+The page itself is made and changed by hand, on Nexus's website, by the account's owner. New versions can be
+sent by `.github/workflows/nexus-publish.yml`, which uses Nexus's official [upload API][nexus-api]. It is off
+(`nexus_publishing=disabled`) until the steps in [publishing-setup.md](publishing-setup.md) are done. Until
+then, and whenever it isn't used, follow this list.
 
 Rules last read on December 23, 2026. Read the two linked pages again before the first upload, because new
 AI rules apply in full from January 2, 2027.
@@ -18,8 +19,8 @@ AI rules apply in full from January 2, 2027.
 ## Get the exact file
 
 - [ ] Download `netherdepths-<version>.jar` from the GitHub release. Don't rebuild it.
-- [ ] Check its sha256 against the one GitHub shows beside the file. For 0.4.0 it is
-      `fa02b50300f45a306bcae272c0997ab9fbf3ff388e0997608b86cb1d9f8c0d30`.
+- [ ] Check its sha256 against the one GitHub shows beside the file. For 0.5.0 it is
+      `c8a4c2250662373022e308c245dc60832b999e4da46bb8ea2accd13ce03af889`.
 - [ ] If the upload form takes a `.jar`, upload that file as it is. If it wants an archive, put only the
       untouched jar in a `.zip`. Nexus recommends zip or 7z over rar, and refuses password-protected files.
       Nexus also refuses "additional archives inside the mod structure". If it quarantines the zip because of
@@ -60,9 +61,13 @@ Nexus requires disclosure and allows AI-made mods when the tag is right. Its [AI
 - [ ] The account's owner reads the whole page, then publishes it.
 - [ ] After the virus scan, download the file from the page and compare the jar's sha256 again.
 - [ ] Install that download on a clean NeoForge 1.21.1 server and client, and start both.
-- [ ] Add the page's link to the README in a pull request.
+- [ ] In a pull request, add the page's link to the README, its number to `nexus_mod_id` and the file's API File
+      ID (Files tab, "Advanced") to `nexus_file_id` in `distribution.properties`.
 
 ## Each later release
+
+The workflow sends the zip, name, description, category, changelog and required mods. It never archives the
+previous file. By hand:
 
 - [ ] Repeat "Get the exact file" and "Publish and check".
 - [ ] Upload the new version, move the previous main file to old files, and add the changelog.
