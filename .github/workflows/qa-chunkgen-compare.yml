@@ -48,8 +48,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [equal]
-        seed: [0, 1, 2]
+        mode: [stability]
+        seed: [0]
         setup: ["", "--with-ftf"]
     steps:
       - uses: actions/checkout@v4
@@ -63,5 +63,5 @@ jobs:
           path: jars
       - name: Compare
         run: |
-          python3 qa/chunkgen/compare.py ${{ matrix.mode }} ${{ matrix.setup }} --seed ${{ matrix.seed }} --fixed-ties --out /tmp/compare \
+          python3 qa/chunkgen/compare.py ${{ matrix.mode }} ${{ matrix.setup }} --seed ${{ matrix.seed }} --chunks "151,-607;300,300;-420,260" --out /tmp/compare \
             --base jars/netherdepths-0.5.1.jar --new jars/netherdepths-new.jar --ftf jars/freeterraforged-1.0.0-neoforge-1.21.1.jar

@@ -234,7 +234,7 @@ def profile(root, common, base, new, preset, out, label):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["equal", "time", "profile", "ties"])
+    parser.add_argument("mode", choices=["equal", "time", "profile", "ties", "stability"])
     parser.add_argument("--base", required=True, type=Path)
     parser.add_argument("--new", required=True, type=Path)
     parser.add_argument("--ftf", required=True, type=Path)
@@ -256,10 +256,10 @@ def main():
     out = args.out.resolve()
     if args.mode == "equal":
         equal(root, common, args.base, args.new, preset, out, label, [EQUAL_SEEDS[args.seed]] if args.seed is not None else EQUAL_SEEDS, args.fixed_ties)
-    elif args.mode == "ties":
+    elif args.mode in ("ties", "stability"):
         for name, jar in (("base", args.base), ("new", args.new)):
-            lines = run(root, [*common, jar], EQUAL_SEEDS[args.seed or 0], ["-Dmax.bg.threads=1", f"-Dndprobe.ties={args.chunks}"], preset)
-            notice(f"{label} ties {EQUAL_SEEDS[args.seed or 0]} {name}", "\n".join(l for l in lines if l != "DONE"))
+            lines = run(root, [*common, jar], EQUAL_SEEDS[args.seed or 0], ["-Dmax.bg.threads=1", f"-Dndprobe.{args.mode}={args.chunks}"], preset)
+            notice(f"{label} {args.mode} {EQUAL_SEEDS[args.seed or 0]} {name}", "\n".join(l for l in lines if l != "DONE"))
     elif args.mode == "time":
         timing(root, common, args.base, args.new, preset, label, args.rounds)
     else:

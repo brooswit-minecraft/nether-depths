@@ -63,6 +63,8 @@ public final class ChunkProbe {
                 say("PRESET WRITTEN");
             } else if (System.getProperty("ndprobe.ties") != null) {
                 ties(server.overworld());
+            } else if (System.getProperty("ndprobe.stability") != null) {
+                stability(server.overworld());
             } else {
                 run(server);
             }
@@ -240,6 +242,66 @@ public final class ChunkProbe {
             }
             say("ties " + part + " cells=" + cells + " biomes near " + primers.keySet() + " deep dark decided by the search before=" + decided + " " + shown);
         }
+    }
+
+    /** Whether the world's climate gives the same answer for the same place before and after chunks there exist. */
+    private static void stability(ServerLevel level) throws Exception {
+        for (String part : System.getProperty("ndprobe.stability").split(";")) {
+            int chunkX = Integer.parseInt(part.split(",")[0]);
+            int chunkZ = Integer.parseInt(part.split(",")[1]);
+            double[] fresh = climate(level, chunkX, chunkZ);
+            double[] again = climate(level, chunkX, chunkZ);
+            for (int z = chunkZ - 2; z <= chunkZ + 2; z++) {
+                for (int x = chunkX - 2; x <= chunkX + 2; x++) {
+                    level.getChunk(x, z, ChunkStatus.FEATURES, true);
+                }
+            }
+            double[] after = climate(level, chunkX, chunkZ);
+            for (int x = chunkX + 40; x < chunkX + 56; x++) {
+                for (int z = chunkZ + 40; z < chunkZ + 56; z++) {
+                    level.getChunk(x, z, ChunkStatus.NOISE, true);
+                }
+            }
+            double[] later = climate(level, chunkX, chunkZ);
+            say("climate at " + part + " values=" + fresh.length + " asked twice before generating: " + compare(fresh, again)
+                    + "; before against right after generating: " + compare(fresh, after)
+                    + "; right after against after 256 far chunks: " + compare(after, later)
+                    + "; before against after 256 far chunks: " + compare(fresh, later));
+        }
+    }
+
+    private static final String[] CLIMATE = {"continentalness", "erosion", "depth", "temperature", "humidity", "weirdness"};
+
+    private static double[] climate(ServerLevel level, int chunkX, int chunkZ) {
+        var sampler = level.getChunkSource().randomState().sampler();
+        var functions = new net.minecraft.world.level.levelgen.DensityFunction[] {sampler.continentalness(), sampler.erosion(),
+                sampler.depth(), sampler.temperature(), sampler.humidity(), sampler.weirdness()};
+        double[] values = new double[functions.length * 80 * 80];
+        for (int f = 0; f < functions.length; f++) {
+            for (int i = 0; i < 6400; i++) {
+                values[f * 6400 + i] = functions[f].compute(new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(
+                        (chunkX - 2) * 16 + i % 80, 0, (chunkZ - 2) * 16 + i / 80));
+            }
+        }
+        return values;
+    }
+
+    private static String compare(double[] one, double[] two) {
+        StringBuilder text = new StringBuilder();
+        for (int f = 0; f < CLIMATE.length; f++) {
+            int changed = 0;
+            double most = 0;
+            for (int i = f * 6400; i < (f + 1) * 6400; i++) {
+                if (one[i] != two[i]) {
+                    changed++;
+                    most = Math.max(most, Math.abs(one[i] - two[i]));
+                }
+            }
+            if (changed > 0) {
+                text.append(CLIMATE[f]).append(' ').append(changed).append(" of 6400 columns, up to ").append(most).append(' ');
+            }
+        }
+        return text.isEmpty() ? "same" : text.toString();
     }
 
     private static String spawnerMobs(CompoundTag chunk) throws Exception {
