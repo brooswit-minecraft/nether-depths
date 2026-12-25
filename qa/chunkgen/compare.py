@@ -244,8 +244,12 @@ def trace(root, common, base, new, preset, out, label, seed, at):
         notes = events[name][1]
         writes = [f"after {next((n for n in reversed(notes[:i]) if n.startswith('--')), 'start')} | {l}" for i, l in enumerate(notes) if l.startswith("write")]
         notice(f"{label} trace writes {name}", "\n".join(l[:900] for l in writes)[:3900])
-    keep = {name: [l for l in events[name][1] if l.startswith(("weight", "carveTop"))] for name in events}
+    keep = {name: [l for l in events[name][1] if l.startswith(("weight", "carveTop", "biomes", "feature"))] for name in events}
     differ = [f"{i}: {p} | {q}" for i, (p, q) in enumerate(zip(keep["base"], keep["new"])) if p != q]
+    kinds = {name: collections.Counter(l.split()[0] for l in keep[name]) for name in keep}
+    moved = collections.Counter(d.split()[1] for d in differ)
+    notice(f"{label} trace kinds", f"asked {dict(kinds['base'])} and {dict(kinds['new'])}, differ {dict(moved)}\n"
+           + "\n".join(d[:400] for kind in moved for d in [e for e in differ if e.split()[1] == kind][:6]))
     notice(f"{label} trace field", f"{len(keep['base'])} and {len(keep['new'])} answers, {len(differ)} differ in order\n" + "\n".join(differ[:18]) + "\nbase column: "
            + "; ".join(l for l in keep["base"] if f" {block[0]},{block[2]} " in l or f" {block[0]},{block[1]},{block[2]} " in l)[:900] + "\nnew column: "
            + "; ".join(l for l in keep["new"] if f" {block[0]},{block[2]} " in l or f" {block[0]},{block[1]},{block[2]} " in l)[:900])

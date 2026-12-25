@@ -60,6 +60,43 @@ public final class ChunkTrace {
         }
     }
 
+    /** The target chunk while it is being decorated. */
+    private static final ThreadLocal<ChunkAccess> DECORATED = new ThreadLocal<>();
+
+    public static void decorating(ChunkAccess chunk) {
+        if (AT == null || chunk == null || chunk.getPos().x != chunkX || chunk.getPos().z != chunkZ) {
+            DECORATED.remove();
+            return;
+        }
+        DECORATED.set(chunk);
+        java.util.Map<String, Integer> biomes = new java.util.TreeMap<>();
+        int hash = 1;
+        for (int y = chunk.getMinBuildHeight() >> 2; y < 16; y++) {
+            for (int i = 0; i < 16; i++) {
+                String name = chunk.getNoiseBiome(chunkX * 4 + (i & 3), y, chunkZ * 4 + (i >> 2)).unwrapKey().map(k -> k.location().getPath()).orElse("?");
+                hash = 31 * hash + name.hashCode();
+                biomes.merge(name, 1, Integer::sum);
+            }
+        }
+        line("biomes " + hash + " " + biomes);
+    }
+
+    public static void home(String name) {
+        ChunkAccess chunk = DECORATED.get();
+        if (chunk != null) {
+            step(name, chunk.getPos(), chunk);
+        }
+    }
+
+    public static void feature(net.minecraft.core.Holder<?> feature, net.minecraft.util.RandomSource random, int index, int step,
+            net.minecraft.core.BlockPos origin) {
+        if (DECORATED.get() != null) {
+            String name = feature.unwrapKey().map(k -> k.location().getPath()).orElse("?");
+            line("feature " + name + " slot " + index + " step " + step + " next random " + random.nextInt());
+            home("after " + name);
+        }
+    }
+
     public static synchronized void line(String line) {
         try {
             out().writeUTF("L");

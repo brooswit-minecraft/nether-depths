@@ -16,6 +16,7 @@ public abstract class TraceDecorationMixin {
     @Inject(method = "applyBiomeDecoration", at = @At("HEAD"))
     private void ndprobe$before(WorldGenLevel level, ChunkAccess chunk, StructureManager structures, CallbackInfo ci) {
         ndprobe$all("before decoration", level, chunk);
+        ChunkTrace.decorating(chunk);
     }
 
     @Inject(method = "applyBiomeDecoration", at = @At("TAIL"))
