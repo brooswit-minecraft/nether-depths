@@ -142,10 +142,10 @@ def details(first, second, limit=7):
     return "\n".join(report).replace("Block{minecraft:", "{")
 
 
-def equal(root, common, base, new, preset, out, label):
+def equal(root, common, base, new, preset, out, label, seeds):
     every = True
     kinds = set()
-    for number, seed in enumerate(EQUAL_SEEDS):
+    for number, seed in enumerate(seeds):
         report = [f"seed {seed}"]
         files = {}
         arms = [("base", base), ("new", new)] + ([("again", base)] if number == 0 else [])
@@ -239,6 +239,7 @@ def main():
     parser.add_argument("--new", required=True, type=Path)
     parser.add_argument("--ftf", required=True, type=Path)
     parser.add_argument("--with-ftf", action="store_true")
+    parser.add_argument("--seed", type=int, help="only this one of the equality seeds, counted from 0")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -252,7 +253,7 @@ def main():
     common = [probe, args.ftf] if args.with_ftf else [probe]
     out = args.out.resolve()
     if args.mode == "equal":
-        equal(root, common, args.base, args.new, preset, out, label)
+        equal(root, common, args.base, args.new, preset, out, label, [EQUAL_SEEDS[args.seed]] if args.seed is not None else EQUAL_SEEDS)
     elif args.mode == "time":
         timing(root, common, args.base, args.new, preset, label, args.rounds)
     else:
