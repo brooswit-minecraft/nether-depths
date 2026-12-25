@@ -28,14 +28,14 @@ import static io.github.brooswitminecraft.netherdepths.NetherFloorBoundarySmooth
  *
  * <p>Cost per chunk: one seam sample per 4x4 blocks over the chunk plus a
  * 24-block margin, and one biome lookup per quart cell of the padded Deep
- * Dark grid (10 x 10 cells across, the band's height in cells plus 6), most
- * of them answered from a small cache that every worker generating the world
- * shares ({@link NetherFloorBoundaryCache}). The deep pass leaves the field on
- * the chunk for the near-seam pass ({@link #forPass}), together with the real
- * seam of each of the chunk's own columns. Every
- * cell is tested, never a coarser probe, so two neighbouring chunks always
- * see the same Deep Dark cells near their shared edge; the blur is skipped
- * when the grid holds none.
+ * Dark grid (10 x 10 cells across, the band's height in cells plus 6). Those
+ * in a neighbour that has been carved are answered from a small cache that
+ * every worker generating the world shares ({@link NetherFloorBoundaryCache}),
+ * which by the near-seam pass is nearly all of them. The deep pass leaves the
+ * real seam of each of the chunk's own columns on the chunk for that pass
+ * ({@link #forPass}). Every cell is tested, never a coarser probe, so two
+ * neighbouring chunks always see the same Deep Dark cells near their shared
+ * edge; the blur is skipped when the grid holds none.
  */
 public final class NetherFloorBoundaryField {
 
@@ -90,27 +90,31 @@ public final class NetherFloorBoundaryField {
     }
 
     /**
-     * The field of {@code chunk} for one carve pass. The deep pass computes it and leaves it on the chunk, in
-     * memory only; the near-seam pass takes it off again, so a finished chunk never carries one. A chunk that was
-     * saved and reloaded between the passes, or whose generator changed, has none that fits and gets a new one,
-     * with the same values.
+     * The field of {@code chunk} for one carve pass. The deep pass runs right after the chunk's own noise, so its
+     * answers for the chunk's own positions are settled: it shares them and leaves the field on the chunk, in memory
+     * only. The near-seam pass takes that off again, so a finished chunk never carries one, and keeps only the
+     * chunk's own seams from it: around the chunk it reads again, because neighbours that had no terrain yet at the
+     * deep pass have it now. A chunk that was saved and reloaded between the passes, or whose generator changed, has
+     * none that fits and samples its own positions again.
      */
     static NetherFloorBoundaryField forPass(
             ChunkAccess chunk, boolean deep, NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState,
             BiomeSource biomeSource, int fromY, int toYExclusive) {
         Source source = new Source(chunk.getPos(), entry, activeRandomState, biomeSource, fromY, toYExclusive);
-        if (!deep && chunk.hasData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD)) {
+        if (deep) {
+            NetherFloorBoundaryField field = build(source, null);
+            chunk.setData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD, field);
+            return field;
+        }
+        double[] ownSeam = null;
+        if (chunk.hasData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD)) {
             NetherFloorBoundaryField held = chunk.getData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD);
             chunk.removeData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD);
             if (held.source != null && held.source.sameAs(source)) {
-                return held;
+                ownSeam = held.columnSeam;
             }
         }
-        NetherFloorBoundaryField field = build(source);
-        if (deep) {
-            chunk.setData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD, field);
-        }
-        return field;
+        return build(source, ownSeam);
     }
 
     /** The attachment's required default. It fits no chunk. */
@@ -118,7 +122,8 @@ public final class NetherFloorBoundaryField {
         return new NetherFloorBoundaryField(0, 0, 0, new double[0], 0, 0, 0, 0, 0, 0, null, new double[0], null);
     }
 
-    private static NetherFloorBoundaryField build(Source source) {
+    /** {@code ownSeam}: the real seams of the chunk's own columns if the deep pass already sampled them. */
+    private static NetherFloorBoundaryField build(Source source, double[] ownSeam) {
         ChunkPos chunkPos = source.chunk;
         RandomState activeRandomState = source.randomState;
         BiomeSource biomeSource = source.biomeSource;
@@ -128,21 +133,23 @@ public final class NetherFloorBoundaryField {
         NetherFloorBoundaryCache cache = WorldSamples.of(activeRandomState, biomeSource, bounds);
         NetherFloorBoundaryCache.ColumnSampler seam =
                 (x, z) -> NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, bounds);
-        // Seam grid: world-aligned samples every SEAM_GRID_STEP blocks.
+        boolean sampleOwn = ownSeam == null;
+        double[] columnSeam = sampleOwn ? new double[256] : ownSeam;
+        for (int column = 0; sampleOwn && column < 256; column++) {
+            columnSeam[column] = seam.at(chunkPos.getMinBlockX() + (column & 15), chunkPos.getMinBlockZ() + (column >> 4));
+        }
+        // Seam grid: world-aligned samples every SEAM_GRID_STEP blocks. The chunk's own nodes are its own columns.
         int seamN = 16 / SEAM_GRID_STEP + 1 + 2 * SEAM_MARGIN;
         int seamOriginX = chunkPos.getMinBlockX() - SEAM_MARGIN * SEAM_GRID_STEP;
         int seamOriginZ = chunkPos.getMinBlockZ() - SEAM_MARGIN * SEAM_GRID_STEP;
         double[] rawSeam = new double[seamN * seamN];
         for (int iz = 0; iz < seamN; iz++) {
             for (int ix = 0; ix < seamN; ix++) {
-                rawSeam[iz * seamN + ix] = cache.seam(
-                        seamOriginX + ix * SEAM_GRID_STEP, seamOriginZ + iz * SEAM_GRID_STEP, SEAM_GRID_STEP, seam);
-            }
-        }
-        double[] columnSeam = new double[256];
-        for (int dz = 0; dz < 16; dz++) {
-            for (int dx = 0; dx < 16; dx++) {
-                columnSeam[dz * 16 + dx] = seam.at(chunkPos.getMinBlockX() + dx, chunkPos.getMinBlockZ() + dz);
+                int x = seamOriginX + ix * SEAM_GRID_STEP;
+                int z = seamOriginZ + iz * SEAM_GRID_STEP;
+                boolean own = x >> 4 == chunkPos.x && z >> 4 == chunkPos.z;
+                rawSeam[iz * seamN + ix] = cache.seam(x, z, SEAM_GRID_STEP, own,
+                        own ? (cx, cz) -> columnSeam[(cz & 15) * 16 + (cx & 15)] : seam);
             }
         }
         double[] smoothedSeam = NetherFloorBoundarySmoothing.boxBlur2D(
@@ -162,7 +169,8 @@ public final class NetherFloorBoundaryField {
             int qz = quartOriginZ + iz;
             for (int ix = 0; ix < qnx; ix++) {
                 int qx = quartOriginX + ix;
-                deepDarkColumns[iz * qnx + ix] = cache.deepDarkColumn(qx, qz, quartOriginY, qny,
+                boolean own = sampleOwn && qx >> 2 == chunkPos.x && qz >> 2 == chunkPos.z;
+                deepDarkColumns[iz * qnx + ix] = cache.deepDarkColumn(qx, qz, quartOriginY, qny, own,
                         qy -> NetherFloorOverlayBiomes.isDeepDark(biomeSource.getNoiseBiome(qx, qy, qz, sampler)));
             }
         }
