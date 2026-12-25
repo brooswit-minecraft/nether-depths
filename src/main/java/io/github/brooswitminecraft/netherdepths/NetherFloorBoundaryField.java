@@ -28,14 +28,13 @@ import static io.github.brooswitminecraft.netherdepths.NetherFloorBoundarySmooth
  *
  * <p>Cost per chunk: one seam sample per 4x4 blocks over the chunk plus a
  * 24-block margin, and one biome lookup per quart cell of the padded Deep
- * Dark grid (10 x 10 cells across, the band's height in cells plus 6). Those
- * in a neighbour that has been carved are answered from a small cache that
- * every worker generating the world shares ({@link NetherFloorBoundaryCache}),
- * which by the near-seam pass is nearly all of them. The deep pass leaves the
- * real seam of each of the chunk's own columns on the chunk for that pass
- * ({@link #forPass}). Every cell is tested, never a coarser probe, so two
- * neighbouring chunks always see the same Deep Dark cells near their shared
- * edge; the blur is skipped when the grid holds none.
+ * Dark grid (10 x 10 cells across, the band's height in cells plus 6), most
+ * of them answered from a small cache that every worker generating the world
+ * shares ({@link NetherFloorBoundaryCache}). The deep pass leaves its field on
+ * the chunk for the near-seam pass ({@link #forPass}). Every cell is tested,
+ * never a coarser probe, so two neighbouring chunks always see the same Deep
+ * Dark cells near their shared edge; the blur is skipped when the grid holds
+ * none.
  */
 public final class NetherFloorBoundaryField {
 
@@ -90,19 +89,20 @@ public final class NetherFloorBoundaryField {
     }
 
     /**
-     * The field of {@code chunk} for one carve pass. The deep pass runs right after the chunk's own noise, so its
-     * answers for the chunk's own positions are settled: it shares them and leaves the field on the chunk, in memory
-     * only. The near-seam pass takes that off again, so a finished chunk never carries one, and keeps only the
-     * chunk's own seams from it: around the chunk it reads again, because neighbours that had no terrain yet at the
-     * deep pass have it now. A chunk that was saved and reloaded between the passes, or whose generator changed, has
-     * none that fits and samples its own positions again.
+     * The field of {@code chunk} for one carve pass. The deep pass, which runs right after the chunk's own noise,
+     * leaves it on the chunk, in memory only. The near-seam pass takes it off again, so a finished chunk never
+     * carries one, and uses it as it is where the world's climate is steady. Elsewhere it keeps only the chunk's own
+     * seams: around the chunk it reads again, because neighbours that had no terrain yet at the deep pass have it
+     * now. A chunk that was saved and reloaded between the passes, or whose generator changed, has none that fits
+     * and samples its own positions again.
      */
     static NetherFloorBoundaryField forPass(
             ChunkAccess chunk, boolean deep, NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState,
             BiomeSource biomeSource, int fromY, int toYExclusive) {
         Source source = new Source(chunk.getPos(), entry, activeRandomState, biomeSource, fromY, toYExclusive);
+        NetherFloorBoundaryCache cache = WorldSamples.of(activeRandomState, biomeSource, entry.bounds());
         if (deep) {
-            NetherFloorBoundaryField field = build(source, null);
+            NetherFloorBoundaryField field = build(source, cache, null);
             chunk.setData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD, field);
             return field;
         }
@@ -111,10 +111,13 @@ public final class NetherFloorBoundaryField {
             NetherFloorBoundaryField held = chunk.getData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD);
             chunk.removeData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD);
             if (held.source != null && held.source.sameAs(source)) {
+                if (cache.steady()) {
+                    return held;
+                }
                 ownSeam = held.columnSeam;
             }
         }
-        return build(source, ownSeam);
+        return build(source, cache, ownSeam);
     }
 
     /** The attachment's required default. It fits no chunk. */
@@ -123,14 +126,13 @@ public final class NetherFloorBoundaryField {
     }
 
     /** {@code ownSeam}: the real seams of the chunk's own columns if the deep pass already sampled them. */
-    private static NetherFloorBoundaryField build(Source source, double[] ownSeam) {
+    private static NetherFloorBoundaryField build(Source source, NetherFloorBoundaryCache cache, double[] ownSeam) {
         ChunkPos chunkPos = source.chunk;
         RandomState activeRandomState = source.randomState;
         BiomeSource biomeSource = source.biomeSource;
         int fromY = source.fromY;
         int toYExclusive = source.toYExclusive;
         NetherFloorOverworldPreset.Bounds bounds = source.entry.bounds();
-        NetherFloorBoundaryCache cache = WorldSamples.of(activeRandomState, biomeSource, bounds);
         NetherFloorBoundaryCache.ColumnSampler seam =
                 (x, z) -> NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, bounds);
         boolean sampleOwn = ownSeam == null;
@@ -217,7 +219,7 @@ public final class NetherFloorBoundaryField {
                     held != null && held.biomeSource.get() == biomeSource && held.sampler.get() == sampler && held.bounds.equals(bounds)
                             ? held
                             : new WorldSamples(new WeakReference<>(biomeSource), new WeakReference<>(sampler), bounds,
-                                    new NetherFloorBoundaryCache())).cache;
+                                    new NetherFloorBoundaryCache(NetherFloorSteadyClimate.isSteady(sampler)))).cache;
         }
     }
 }
