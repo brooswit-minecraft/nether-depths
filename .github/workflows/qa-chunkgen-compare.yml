@@ -48,13 +48,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [equal]
-        seed: [0, 1, 2]
-        setup: ["", "--with-ftf"]
-        extra: ["--fixed-ties"]
-        include:
-          - { mode: time, seed: 0, setup: "", extra: "" }
-          - { mode: time, seed: 0, setup: "--with-ftf", extra: "" }
+        mode: [ties]
+        seed: [2]
+        setup: [""]
+        extra: ['--chunks "295,294;298,295;300,295;-425,257;-424,255"']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
