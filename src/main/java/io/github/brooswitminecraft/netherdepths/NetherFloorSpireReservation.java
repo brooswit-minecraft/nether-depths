@@ -1,7 +1,6 @@
 package io.github.brooswitminecraft.netherdepths;
 
 import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -28,8 +27,11 @@ import net.minecraft.world.level.levelgen.structure.StructureStart;
  * case found live) could carve its cavity through a side dungeon's floor after the dungeon was built, or leave a
  * cavity there first that the dungeon then took for natural air, so one room of a kept dungeon was cut off.
  *
- * <p>Structure starts placing their pieces get the level underneath ({@link #unwrapped}), so the spire itself and
- * every other structure write exactly as before. Spires are found from the references of the chunk each write lands
+ * <p>The same guard also refuses glowstone at or above the seam ({@link NetherFloorGlowstoneHandler}), so a
+ * feature's call passes one wrapper on its way to the level and not two.
+ *
+ * <p>Structure starts placing their pieces get a level with the glowstone rule only ({@link #unwrapped}), so the
+ * spire itself and every other structure write exactly as before. Spires are found from the references of the chunk each write lands
  * in, read once per chunk and once per spire for the whole decoration.
  */
 public final class NetherFloorSpireReservation {
@@ -37,42 +39,45 @@ public final class NetherFloorSpireReservation {
     private NetherFloorSpireReservation() {
     }
 
-    /** {@code level}, refusing writes into Nether Spire blocks. */
-    public static WorldGenLevel reserving(WorldGenLevel level) {
+    /** {@code level}, refusing writes into Nether Spire blocks and glowstone at or above the seam of {@code bounds}. */
+    public static WorldGenLevel reserving(WorldGenLevel level, NetherFloorOverworldPreset.Bounds bounds) {
         return (WorldGenLevel) Proxy.newProxyInstance(WorldGenLevel.class.getClassLoader(), new Class<?>[] {WorldGenLevel.class},
-                new Guard(level));
+                new Guard(level, bounds));
     }
 
-    /** The level {@link #reserving} wrapped, or {@code level} itself when it is not such a wrapper. */
+    /**
+     * What structures write to: the level {@link #reserving} wrapped, under the glowstone rule alone, or
+     * {@code level} itself when it is not such a wrapper.
+     */
     public static WorldGenLevel unwrapped(WorldGenLevel level) {
         if (Proxy.isProxyClass(level.getClass()) && Proxy.getInvocationHandler(level) instanceof Guard guard) {
-            return guard.level;
+            return guard.glowstoneGuarded;
         }
         return level;
     }
 
     private static final class Guard implements InvocationHandler {
         private final WorldGenLevel level;
+        private final NetherFloorOverworldPreset.Bounds bounds;
+        private final WorldGenLevel glowstoneGuarded;
         /** Spires (as decoration leaves them) referenced by each chunk a write landed in, by chunk. */
         private final Map<Long, List<Reserved>> byChunk = new HashMap<>();
         /** Each spire start read, by its start chunk. */
         private final Map<Long, Optional<Reserved>> byStart = new HashMap<>();
 
-        Guard(WorldGenLevel level) {
+        Guard(WorldGenLevel level, NetherFloorOverworldPreset.Bounds bounds) {
             this.level = level;
+            this.bounds = bounds;
+            this.glowstoneGuarded = NetherFloorGlowstoneHandler.seamGuardedLevel(level, bounds);
         }
 
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
             if ("setBlock".equals(method.getName()) && args != null && args.length > 0 && args[0] instanceof BlockPos pos
-                    && reserved(pos)) {
+                    && (reserved(pos) || NetherFloorGlowstoneHandler.rejectsWrite(level, bounds, args))) {
                 return false;
             }
-            try {
-                return method.invoke(level, args);
-            } catch (InvocationTargetException e) {
-                throw e.getCause();
-            }
+            return NetherFloorLevelCalls.forward(level, method, args);
         }
 
         private boolean reserved(BlockPos pos) {

@@ -368,4 +368,80 @@ class NetherFloorTerrainProfilesTest {
             }
         }
     }
+
+    /** The shortcut test that skips noise samples gives the full density's answer for every block. */
+    @Test
+    void solidShortcutMatchesFullDensityEverywhere() {
+        double threshold = 0.390625;
+        int solid = 0;
+        int open = 0;
+        int blocks = 0;
+        int[] roughSamples = {0};
+        Noise3D countingRough = (x, y, z) -> {
+            roughSamples[0]++;
+            // Past the clamp at times, as nothing promises the real noise stays within one.
+            return 1.4 * ROUGH.at(x, y, z);
+        };
+        for (int chunkX = -8; chunkX < 8; chunkX++) {
+            for (int chunkZ = -8; chunkZ < 8; chunkZ++) {
+                Field field = NetherFloorTerrainProfiles.forChunk(chunkX * 16, chunkZ * 16, REGIONS);
+                for (int dx = 0; dx < 16; dx += 3) {
+                    for (int dz = 0; dz < 16; dz += 3) {
+                        int x = chunkX * 16 + dx;
+                        int z = chunkZ * 16 + dz;
+                        Column column = column(field, x, z);
+                        NetherSampler keeping = NetherFloorProfiledDensity.keepingLast(SAMPLER);
+                        for (int y = -64; y < 64; y++) {
+                            boolean full = column.density(SAMPLER, (a, b, c) -> 1.4 * ROUGH.at(a, b, c), x, y, z, LOWER_Y) > threshold;
+                            assertEquals(full, column.solid(keeping, countingRough, x, y, z, LOWER_Y, threshold), x + ", " + y + ", " + z);
+                            blocks++;
+                            if (full) {
+                                solid++;
+                            } else {
+                                open++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(solid > 1000 && open > 1000, "both answers must occur: " + solid + " solid, " + open + " open");
+        assertTrue(roughSamples[0] > 0 && roughSamples[0] < blocks / 2, "samples read: " + roughSamples[0] + " of " + blocks);
+    }
+
+    /** Exactly at the threshold, and with either sign of roughness, the shortcut and the full sum still agree. */
+    @Test
+    void solidShortcutAgreesAtTheThreshold() {
+        double threshold = 0.390625;
+        double[] steps = {-0.3, -0.1, -Math.ulp(threshold), 0.0, Math.ulp(threshold), 0.1, 0.3};
+        for (double base : steps) {
+            for (double rough : new double[] {-0.3, -0.1, 0.0, 0.1, 0.3}) {
+                for (double noise : new double[] {-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0}) {
+                    for (double roof : new double[] {0.0, 0.2}) {
+                        for (int y = -64; y < 0; y++) {
+                            NetherSampler sampler = (x, netherY, z) -> threshold + base;
+                            boolean full = NetherFloorTerrainProfiles.profiledDensity(
+                                    sampler, (a, b, c) -> noise, 0, y, 0, LOWER_Y, 0.5, 0.0, rough, roof, 40.0) > threshold;
+                            assertEquals(full, NetherFloorTerrainProfiles.profiledSolid(
+                                    sampler, (a, b, c) -> noise, 0, y, 0, LOWER_Y, 0.5, 0.0, rough, roof, 40.0, threshold));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void keepingLastAsksOncePerPositionInARow() {
+        int[] asked = {0};
+        NetherSampler keeping = NetherFloorProfiledDensity.keepingLast((x, netherY, z) -> {
+            asked[0]++;
+            return SAMPLER.at(x, netherY, z);
+        });
+        int[][] positions = {{0, 0, 0}, {0, 0, 0}, {0, 1, 0}, {0, 1, 0}, {1, 1, 0}, {1, 1, 1}, {1, 1, 1}, {0, 0, 0}};
+        for (int[] p : positions) {
+            assertEquals(SAMPLER.at(p[0], p[1], p[2]), keeping.at(p[0], p[1], p[2]), 0.0);
+        }
+        assertEquals(5, asked[0]);
+    }
 }
