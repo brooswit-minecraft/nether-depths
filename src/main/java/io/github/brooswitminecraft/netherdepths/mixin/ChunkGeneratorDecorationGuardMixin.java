@@ -65,10 +65,9 @@ public abstract class ChunkGeneratorDecorationGuardMixin {
     @ModifyVariable(method = "applyBiomeDecoration", at = @At("HEAD"), argsOnly = true)
     private WorldGenLevel netherdepths$guardGlowstoneDecoration(WorldGenLevel level) {
         NetherFloorOverlayRegistry.Entry entry = NetherFloorOverlayRegistry.activeFor((ChunkGenerator) (Object) this);
-        // Outermost, the Nether Spire reservation: no feature and no late overlay pass writes into a spire's blocks;
-        // structure starts get the level underneath it (StructureStartFortressWritesMixin).
-        return entry == null ? level
-                : NetherFloorSpireReservation.reserving(NetherFloorGlowstoneHandler.seamGuardedLevel(level, entry.bounds()));
+        // One guard for both rules: no glowstone at or above the seam, and no feature or late overlay pass writes
+        // into a spire's blocks. Structure starts get the glowstone rule only (StructureStartFortressWritesMixin).
+        return entry == null ? level : NetherFloorSpireReservation.reserving(level, entry.bounds());
     }
 
     /**
