@@ -61,6 +61,8 @@ public final class ChunkProbe {
             if (Boolean.getBoolean("ndprobe.preset")) {
                 PresetWriter.write(server);
                 say("PRESET WRITTEN");
+            } else if (System.getProperty("ndprobe.ties") != null) {
+                ties(server.overworld());
             } else {
                 run(server);
             }
@@ -188,6 +190,57 @@ public final class ChunkProbe {
         say("hashed chunks=" + lines.size() + " entities=" + entityCount);
         say("starts " + starts);
         say("band biomes " + biomeCells);
+    }
+
+    /**
+     * Vanilla's biome search starts from the last biome this thread found and only moves on when another one is
+     * strictly nearer, so at an exact tie the answer is whichever was found last. For every Deep Dark cell a chunk's
+     * carve reads, this asks the search again after each biome found nearby and reports the cells where that decides
+     * whether it is Deep Dark.
+     */
+    private static void ties(ServerLevel level) {
+        var source = level.getChunkSource().getGenerator().getBiomeSource();
+        var sampler = level.getChunkSource().randomState().sampler();
+        say("biome source " + source.getClass().getName() + ", sampler kept " + (sampler == level.getChunkSource().randomState().sampler()));
+        for (String part : System.getProperty("ndprobe.ties").split(";")) {
+            int chunkX = Integer.parseInt(part.split(",")[0]);
+            int chunkZ = Integer.parseInt(part.split(",")[1]);
+            int minQy = (level.getMinBuildHeight() >> 2) - 3;
+            Map<String, int[]> primers = new TreeMap<>();
+            for (int qy = minQy; qy < 8; qy++) {
+                for (int qz = chunkZ * 4 - 3; qz < chunkZ * 4 + 7; qz++) {
+                    for (int qx = chunkX * 4 - 3; qx < chunkX * 4 + 7; qx++) {
+                        primers.putIfAbsent(name(source.getNoiseBiome(qx, qy, qz, sampler)), new int[] {qx, qy, qz});
+                    }
+                }
+            }
+            int cells = 0;
+            int decided = 0;
+            List<String> shown = new ArrayList<>();
+            for (int qy = minQy; qy < 8; qy++) {
+                for (int qz = chunkZ * 4 - 3; qz < chunkZ * 4 + 7; qz++) {
+                    for (int qx = chunkX * 4 - 3; qx < chunkX * 4 + 7; qx++) {
+                        cells++;
+                        Map<String, String> answers = new TreeMap<>();
+                        for (int[] at : primers.values()) {
+                            String primer = name(source.getNoiseBiome(at[0], at[1], at[2], sampler));
+                            answers.merge(name(source.getNoiseBiome(qx, qy, qz, sampler)), primer, (a, b) -> a + "+" + b);
+                        }
+                        if (answers.size() > 1 && answers.containsKey("minecraft:deep_dark")) {
+                            decided++;
+                            if (shown.size() < 4) {
+                                shown.add("block (" + qx * 4 + "," + qy * 4 + "," + qz * 4 + ") answer=after " + answers + " climate " + sampler.sample(qx, qy, qz));
+                            }
+                        }
+                    }
+                }
+            }
+            say("ties " + part + " cells=" + cells + " biomes near " + primers.keySet() + " deep dark decided by the search before=" + decided + " " + shown);
+        }
+    }
+
+    private static String name(Holder<Biome> biome) {
+        return biome.unwrapKey().map(k -> k.location().toString()).orElse("?");
     }
 
     /** CPU time of the server thread and the generation workers, and of the whole process. */
