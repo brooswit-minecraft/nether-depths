@@ -1,11 +1,12 @@
 """QA only: same-seed chunk comparison and timing of two Nether Depths jars on a real NeoForge server.
 
 compare.py MODE --base JAR --new JAR --ftf JAR [--with-ftf] --out DIR
-MODE is equal (one generation worker, chunks asked for one by one, every chunk hashed), time (default workers,
+MODE is equal (one generation worker, chunks asked for one by one in a fixed order, every chunk hashed), time (default workers,
 chunks asked for together, builds taking turns) or profile (one flight recording per build).
 """
 import argparse
 import collections
+import gzip
 import os
 import re
 import shutil
@@ -107,6 +108,40 @@ def difference(first, second):
     return (f"{len(a)} chunks, {len(where)} differ" + ("" if clean else f"; by part {dict(parts)}; first {where[:6]}")), clean
 
 
+def details(first, second, limit=7):
+    """What exactly differs in the first few chunks that do."""
+    a, b = read(first), read(second)
+    keys = [k for k in a if k in b and a[k][1] != b[k][1]][:40]
+    dumps = []
+    for path in (first, second):
+        found, names = {}, {}
+        with gzip.open(f"{path}.gz", "rt") as lines:
+            for line in lines:
+                x, z, key, value = line.rstrip("\n").split("\t", 3)
+                if key.startswith("#"):
+                    names[int(key[1:])] = value
+                elif (int(x), int(z)) in keys:
+                    found[(int(x), int(z), key)] = value
+        dumps.append((found, names))
+    report, seen = [], collections.Counter()
+    for x, z in keys:
+        for key in sorted({k[2] for k in dumps[0][0] if k[:2] == (x, z)}):
+            one, two = (d[0].get((x, z, key), "") for d in dumps)
+            if one == two or key == "LastUpdate" or seen[key] >= limit:
+                continue
+            seen[key] += 1
+            if key == "=blocks":
+                flat = [[int(i) for run in text.split() for i in [run.split("*")[0]] * int(run.split("*")[1])] for text in (one, two)]
+                cells = [i for i in range(len(flat[0])) if flat[0][i] != flat[1][i]]
+                shown = [f"({x * 16 + (i & 15)},{(i >> 8) - 64},{z * 16 + (i >> 4 & 15)}) {dumps[0][1][flat[0][i]]}>{dumps[1][1][flat[1][i]]}"
+                         for i in cells[:3]]
+                report.append(f"{x},{z} blocks {len(cells)}: {shown}")
+            else:
+                at = next((i for i, (p, q) in enumerate(zip(one, two)) if p != q), min(len(one), len(two)))
+                report.append(f"{x},{z} {key} ({len(one)}/{len(two)}): {one[max(0, at - 110):at + 50]} >> {two[at:at + 50]}")
+    return "\n".join(report).replace("Block{minecraft:", "{")
+
+
 def equal(root, common, base, new, preset, out, label):
     every = True
     kinds = set()
@@ -131,6 +166,10 @@ def equal(root, common, base, new, preset, out, label):
         every &= clean
         report.append("BASE AGAINST NEW: " + text)
         notice(f"{label} equal {seed}", "\n".join(report))
+        if "again" in files and not difference(files["base"], files["again"])[1]:
+            notice(f"{label} details same build {seed}", details(files["base"], files["again"]))
+        if not clean:
+            notice(f"{label} details {seed}", details(files["base"], files["new"]))
     notice(f"{label} equal", ("every chunk identical" if every else "SOME CHUNKS DIFFER") + f"; compared per chunk: {sorted(kinds)}")
 
 

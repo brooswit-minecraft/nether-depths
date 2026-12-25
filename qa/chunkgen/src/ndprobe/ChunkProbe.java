@@ -107,6 +107,15 @@ public final class ChunkProbe {
         for (Grid grid : grids) {
             long[] cpu = cpu();
             long wall = System.nanoTime();
+            if (!parallel) {
+                // Features write into neighbour chunks, so their order matters: finish them one chunk at a time, in one
+                // fixed order and three chunks past the edge, before anything asks for a full chunk.
+                for (int z = grid.z - grid.radius - 3; z <= grid.z + grid.radius + 3; z++) {
+                    for (int x = grid.x - grid.radius - 3; x <= grid.x + grid.radius + 3; x++) {
+                        level.getChunk(x, z, ChunkStatus.FEATURES, true);
+                    }
+                }
+            }
             if (parallel) {
                 level.getChunkSource().addRegionTicket(TicketType.START, new ChunkPos(grid.x, grid.z), grid.radius, Unit.INSTANCE);
             }
@@ -135,6 +144,8 @@ public final class ChunkProbe {
         List<String> lines = new ArrayList<>();
         java.util.Set<Long> done = new java.util.HashSet<>();
         int entityCount = 0;
+        java.io.PrintWriter dump = new java.io.PrintWriter(new java.io.OutputStreamWriter(new java.util.zip.GZIPOutputStream(
+                Files.newOutputStream(Path.of(out + ".gz"))), java.nio.charset.StandardCharsets.UTF_8));
         for (Grid grid : grids) {
             for (int z = grid.z - grid.radius; z <= grid.z + grid.radius; z++) {
                 for (int x = grid.x - grid.radius; x <= grid.x + grid.radius; x++) {
@@ -149,7 +160,11 @@ public final class ChunkProbe {
                     parts.put("=bytes", hash(tag));
                     for (String key : tag.getAllKeys()) {
                         parts.put(key, hash(tag.get(key)));
+                        if (!key.equals("sections")) {
+                            dump.println(x + "\t" + z + "\t" + key + "\t" + tag.get(key).toString().replace('\n', ' '));
+                        }
                     }
+                    dump.println(x + "\t" + z + "\t=blocks\t" + runs(chunk));
                     List<String> here = entities.getOrDefault(ChunkPos.asLong(x, z), List.of());
                     entityCount += here.size();
                     parts.put("=entities", hashText(here.stream().sorted().toList().toString()));
@@ -166,6 +181,10 @@ public final class ChunkProbe {
             }
         }
         Files.write(Path.of(out), lines);
+        for (int id = 0; id < Block.BLOCK_STATE_REGISTRY.size(); id++) {
+            dump.println("0\t0\t#" + id + "\t" + Block.stateById(id));
+        }
+        dump.close();
         say("hashed chunks=" + lines.size() + " entities=" + entityCount);
         say("starts " + starts);
         say("band biomes " + biomeCells);
@@ -193,6 +212,25 @@ public final class ChunkProbe {
             }
         }
         return shorten(digest);
+    }
+
+    /** Block ids as "id*count" runs, sections bottom up, x fastest, then z, then y. */
+    private static String runs(ChunkAccess chunk) {
+        StringBuilder text = new StringBuilder();
+        int last = -1;
+        int count = 0;
+        for (LevelChunkSection section : chunk.getSections()) {
+            for (int i = 0; i < 4096; i++) {
+                int id = Block.getId(section.getBlockState(i & 15, i >> 8, (i >> 4) & 15));
+                if (id != last && count > 0) {
+                    text.append(last).append('*').append(count).append(' ');
+                    count = 0;
+                }
+                last = id;
+                count++;
+            }
+        }
+        return text.append(last).append('*').append(count).toString();
     }
 
     private static String biomes(ChunkAccess chunk, int minY, Map<String, Integer> band) throws Exception {
