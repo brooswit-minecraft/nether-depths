@@ -49,13 +49,13 @@ jobs:
       fail-fast: false
       matrix:
         mode: [variants]
-        setup: ["--with-ftf"]
+        setup: [""]
         seed: [0, 1, 2]
-        extra: ["--rounds 2 --expire 0"]
+        extra: ["--rounds 2 --real-ties", "--rounds 4 --real-ties --workers 3", "--rounds 2"]
         include:
-          - {mode: variants, setup: "", seed: 0, extra: "--rounds 2"}
-          - {mode: variants, setup: "", seed: 1, extra: "--rounds 2"}
-          - {mode: variants, setup: "", seed: 2, extra: "--rounds 2"}
+          - {mode: variants, setup: "--with-ftf", seed: 0, extra: "--rounds 2 --expire 23 --real-ties"}
+          - {mode: variants, setup: "--with-ftf", seed: 1, extra: "--rounds 2 --expire 23 --real-ties"}
+          - {mode: variants, setup: "--with-ftf", seed: 2, extra: "--rounds 2 --expire 23 --real-ties"}
           - {mode: time, setup: "", seed: 0, extra: "--rounds 5"}
           - {mode: time, setup: "", seed: 0, extra: "--rounds 5 "}
     steps:

@@ -221,7 +221,7 @@ def repeat(root, common, base, new, preset, out, label, seed, rounds):
     notice(f"{label} repeat {seed}", "\n".join(report))
 
 
-def variants(root, common, base, new, preset, out, label, seed, rounds, expire=None):
+def variants(root, common, base, new, preset, out, label, seed, rounds, expire=None, real_ties=False, workers=1):
     """Many fresh worlds of both builds, two servers at once: every version of a chunk and how often each build made it.
     The names are content hashes, so several jobs can be added up."""
     twin = root.with_name("server-new")
@@ -388,6 +388,8 @@ def main():
     parser.add_argument("--fixed-ties", action="store_true", help="biome ties and bee nests decided the same way every time")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--expire", type=int, help="variants with FreeTerraForged: stop its cache timer, drop its cache every N chunks")
+    parser.add_argument("--real-ties", action="store_true", help="variants: biome ties as Minecraft settles them")
+    parser.add_argument("--workers", type=int, default=1, help="variants: generation workers")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -408,7 +410,7 @@ def main():
     elif args.mode == "repeat":
         repeat(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds)
     elif args.mode == "variants":
-        variants(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds, args.expire)
+        variants(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds, args.expire, args.real_ties, args.workers)
     elif args.mode == "trace":
         trace(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.chunks, args.expire)
     elif args.mode == "time":

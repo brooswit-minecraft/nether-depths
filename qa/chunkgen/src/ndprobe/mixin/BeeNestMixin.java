@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 public abstract class BeeNestMixin {
     @Redirect(method = "place", at = @At(value = "INVOKE", target = "Ljava/util/Collections;shuffle(Ljava/util/List;)V"))
     private void ndprobe$seeded(List<?> places) {
-        if (Boolean.getBoolean("ndprobe.fixedTies")) {
+        if (Boolean.getBoolean("ndprobe.fixedTies") || Boolean.getBoolean("ndprobe.fixedBees")) {
             Collections.shuffle(places, new Random(0));
         } else {
             Collections.shuffle(places);

@@ -183,16 +183,12 @@ public final class NetherFloorBoundaryField {
             recent.from(biomeSource, sampler);
             isDeepDark = (qx, qy, qz) -> recent.isDeepDark(qx, qy, qz, cell);
         } else {
-            long[][] columns = new long[qnx * qnz][];
+            long[][][] rows = new long[qnz][][];
             for (int iz = 0; iz < qnz; iz++) {
-                int qz = quartOriginZ + iz;
-                for (int ix = 0; ix < qnx; ix++) {
-                    int qx = quartOriginX + ix;
-                    columns[iz * qnx + ix] = shared.deepDarkColumn(qx, qz, quartOriginY, qny, qy -> cell.isDeepDark(qx, qy, qz));
-                }
+                rows[iz] = shared.deepDarkRow(quartOriginX, qnx, quartOriginZ + iz, quartOriginY, qny, cell);
             }
             isDeepDark = (qx, qy, qz) -> NetherFloorBoundaryCache.bit(
-                    columns[(qz - quartOriginZ) * qnx + qx - quartOriginX], qy - quartOriginY);
+                    rows[qz - quartOriginZ][qx - quartOriginX], qy - quartOriginY);
         }
         double[] deepDark = NetherFloorBoundarySmoothing.deepDarkField(
                 isDeepDark, quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, DEEP_DARK_BLUR_CELLS);
