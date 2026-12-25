@@ -233,8 +233,8 @@ def variants(root, common, base, new, preset, out, label, seed, rounds, expire=N
     def generate(name, where, jar, port, number):
         path = out / f"{label}-{seed}-{name}{number}.txt"
         lines = run(where, [*common, jar], seed,
-            ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
-             f"-Dndprobe.out={path}", "-Dndprobe.fixedTies=true", *clock], preset, port)
+            [f"-Dmax.bg.threads={workers}", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
+             f"-Dndprobe.out={path}", f"-Dndprobe.fixedTies={str(not real_ties).lower()}", "-Dndprobe.fixedBees=true", *clock], preset, port)
         made[name].append(read(path))
         said.update(f"{name} {l}" for l in lines if l.startswith("expire "))
     for number in range(rounds):
@@ -257,7 +257,7 @@ def variants(root, common, base, new, preset, out, label, seed, rounds, expire=N
                 report.append(f"{key[0]},{key[1]} {part} base[{show['base']}] new[{show['new']}]")
     if len(report) == first:
         report.append("every world identical, both builds: blocks, biomes, structures, entities, bytes")
-    notice(f"{label} variants {seed}", "\n".join(report))
+    notice(f"{label} variants {seed}" + (" real ties" if real_ties else "") + (f" {workers} workers" if workers != 1 else ""), "\n".join(report))
 
 
 def trace(root, common, base, new, preset, out, label, seed, at, expire=None):
