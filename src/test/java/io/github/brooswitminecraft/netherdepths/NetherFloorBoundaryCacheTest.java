@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** No-boot checks of the shared boundary cache: whatever it holds, it answers exactly what its source answers. */
@@ -26,16 +27,20 @@ class NetherFloorBoundaryCacheTest {
     }
 
     private static void assertColumn(NetherFloorBoundaryCache cache, int qx, int qz, int originY, int rows) {
-        long[] bits = cache.deepDarkColumn(qx, qz, originY, rows, qy -> deepDark(qx, qy, qz));
-        for (int row = 0; row < rows; row++) {
-            assertEquals(deepDark(qx, originY + row, qz), NetherFloorBoundaryCache.bit(bits, row),
-                    "column " + qx + ", " + qz + " row " + (originY + row));
+        for (boolean own : new boolean[] {false, true, false}) {
+            long[] bits = cache.deepDarkColumn(qx, qz, originY, rows, own, qy -> deepDark(qx, qy, qz));
+            for (int row = 0; row < rows; row++) {
+                assertEquals(deepDark(qx, originY + row, qz), NetherFloorBoundaryCache.bit(bits, row),
+                        "column " + qx + ", " + qz + " row " + (originY + row));
+            }
         }
     }
 
     private static void assertSeam(NetherFloorBoundaryCache cache, int x, int z) {
-        assertEquals(Double.doubleToRawLongBits(seam(x, z)),
-                Double.doubleToRawLongBits(cache.seam(x, z, STEP, NetherFloorBoundaryCacheTest::seam)), x + ", " + z);
+        for (boolean own : new boolean[] {false, true, false}) {
+            assertEquals(Double.doubleToRawLongBits(seam(x, z)),
+                    Double.doubleToRawLongBits(cache.seam(x, z, STEP, own, NetherFloorBoundaryCacheTest::seam)), x + ", " + z);
+        }
     }
 
     @Test
@@ -78,16 +83,34 @@ class NetherFloorBoundaryCacheTest {
     }
 
     @Test
-    void aRepeatedPositionIsSampledOnce() {
+    void neighboursReuseWhatTheOwningChunkSampled() {
         NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache();
         AtomicInteger rows = new AtomicInteger();
         AtomicInteger seams = new AtomicInteger();
         for (int i = 0; i < 5; i++) {
-            cache.deepDarkColumn(11, -12, -19, 22, qy -> rows.incrementAndGet() < 0);
-            cache.seam(44, -48, STEP, (x, z) -> seams.incrementAndGet());
+            boolean own = i == 0;
+            cache.deepDarkColumn(11, -12, -19, 22, own, qy -> rows.incrementAndGet() < 0);
+            cache.seam(44, -48, STEP, own, (x, z) -> seams.incrementAndGet());
         }
         assertEquals(22, rows.get());
         assertEquals(1, seams.get());
+    }
+
+    /** FreeTerraForged's climate changes once an area's terrain exists; only the settled answer may be kept. */
+    @Test
+    void anAnswerTakenEarlyByANeighbourIsNeverKept() {
+        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache();
+        // A neighbour asks before the owning chunk's terrain exists.
+        assertEquals(10.0, cache.seam(44, -48, STEP, false, (x, z) -> 10.0));
+        assertFalse(NetherFloorBoundaryCache.bit(cache.deepDarkColumn(11, -12, -19, 22, false, qy -> false), 5));
+        // Another neighbour still asks for itself.
+        assertEquals(11.0, cache.seam(44, -48, STEP, false, (x, z) -> 11.0));
+        // The owner always asks for itself, and what it got is what neighbours get from then on.
+        assertEquals(12.0, cache.seam(44, -48, STEP, true, (x, z) -> 12.0));
+        assertTrue(NetherFloorBoundaryCache.bit(cache.deepDarkColumn(11, -12, -19, 22, true, qy -> true), 5));
+        assertEquals(12.0, cache.seam(44, -48, STEP, false, (x, z) -> 10.0));
+        assertTrue(NetherFloorBoundaryCache.bit(cache.deepDarkColumn(11, -12, -19, 22, false, qy -> false), 5));
+        assertEquals(13.0, cache.seam(44, -48, STEP, true, (x, z) -> 13.0));
     }
 
     @Test
