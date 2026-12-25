@@ -49,7 +49,7 @@ jobs:
       fail-fast: false
       matrix:
         mode: [ties]
-        seed: [2]
+        seed: [1]
         setup: [""]
         extra: ['--chunks "295,294;298,295;300,295;-425,257;-424,255"']
     steps:
