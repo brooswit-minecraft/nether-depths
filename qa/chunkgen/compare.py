@@ -260,7 +260,7 @@ def variants(root, common, base, new, preset, out, label, seed, rounds, expire=N
     notice(f"{label} variants {seed}", "\n".join(report))
 
 
-def trace(root, common, base, new, preset, out, label, seed, at):
+def trace(root, common, base, new, preset, out, label, seed, at, expire=None):
     """Where one block's history parts: the chunks around it after every generation step, in both builds."""
     block = [int(n) for n in at.split(",")]
     events = {}
@@ -272,7 +272,7 @@ def trace(root, common, base, new, preset, out, label, seed, at):
         run(where, [*common, jar], seed,
             ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
              f"-Dndprobe.out={out / (name + '.txt')}", "-Dndprobe.fixedTies=true", f"-Dndprobe.trace={at}",
-             f"-Dndprobe.traceOut={out / f'trace-{name}.gz'}"], preset, port)
+             f"-Dndprobe.traceOut={out / f'trace-{name}.gz'}", *([f"-Dndprobe.expire={expire}"] if expire is not None else [])], preset, port)
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         for job in [pool.submit(generate, "base", root, base, 25599), pool.submit(generate, "new", twin, new, 25598)]:
             job.result()
@@ -410,7 +410,7 @@ def main():
     elif args.mode == "variants":
         variants(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds, args.expire)
     elif args.mode == "trace":
-        trace(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.chunks)
+        trace(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.chunks, args.expire)
     elif args.mode == "time":
         timing(root, common, args.base, args.new, preset, label, args.rounds)
     else:

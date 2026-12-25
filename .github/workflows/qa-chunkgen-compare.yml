@@ -48,10 +48,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [variants]
+        mode: [trace]
         setup: ["--with-ftf"]
-        seed: [0, 1, 2]
-        extra: ["--rounds 2 --expire 0", "--rounds 2 --expire 23"]
+        seed: [0]
+        extra: ["--chunks=-3848,0,-7688 --expire 97"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -66,3 +66,18 @@ jobs:
         run: |
           python3 qa/chunkgen/compare.py ${{ matrix.mode }} ${{ matrix.setup }} --seed ${{ matrix.seed }} ${{ matrix.extra }} --out /tmp/compare \
             --base jars/netherdepths-0.5.1.jar --new jars/netherdepths-new.jar --ftf jars/freeterraforged-1.0.0-neoforge-1.21.1.jar
+
+  look:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@v4
+        with:
+          name: jars
+          path: jars
+      - run: python3 qa/chunkgen/look.py jars/freeterraforged-1.0.0-neoforge-1.21.1.jar 'PointCellCache|heightmap/Heightmap$|cell/Cell$' 0
