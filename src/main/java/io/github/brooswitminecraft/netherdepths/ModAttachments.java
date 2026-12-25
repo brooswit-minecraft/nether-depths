@@ -144,15 +144,6 @@ public final class ModAttachments {
                             .build());
 
     /**
-     * A new chunk's boundary data from the deep carve, which the near-seam carve uses once more and removes
-     * ({@link NetherFloorBoundaryField#forPass}). In memory only, never saved.
-     */
-    public static final DeferredHolder<AttachmentType<?>, AttachmentType<NetherFloorBoundaryField>> NETHER_FLOOR_BOUNDARY_FIELD =
-            ATTACHMENT_TYPES.register(
-                    "nether_floor_boundary_field",
-                    () -> AttachmentType.builder(NetherFloorBoundaryField::none).build());
-
-    /**
      * The decorated chunk's final carve tops (first Y above the carved range, per column, index
      * {@code relZ * 16 + relX}), set once the near-seam carve is done. A neighbour's band features read it so
      * they never write between this chunk's smoothed carve top and its raw seam. Not serialized: it is only
