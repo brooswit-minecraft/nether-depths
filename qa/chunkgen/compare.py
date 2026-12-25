@@ -173,6 +173,32 @@ def equal(root, common, base, new, preset, out, label, seeds, fixed):
     notice(f"{label} equal", ("every chunk identical" if every else "SOME CHUNKS DIFFER") + f"; compared per chunk: {sorted(kinds)}")
 
 
+def repeat(root, common, base, new, preset, out, label, seed, rounds):
+    """Both builds several times in fresh worlds: which chunks' blocks vary, and between which runs."""
+    files = []
+    for number in range(rounds):
+        for name, jar in ([("base", base), ("new", new)] if number % 2 == 0 else [("new", new), ("base", base)]):
+            path = out / f"{label}-{seed}-{name}{number}.txt"
+            run(root, [*common, jar], seed,
+                ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
+                 f"-Dndprobe.out={path}", "-Dndprobe.fixedTies=true"], preset)
+            files.append((f"{name}{number}", path, read(path)))
+    files.sort(key=lambda f: f[0])
+    report = [f"seed {seed}, {rounds} fresh worlds per build, {len(files[0][2])} chunks each"]
+    for key in files[0][2]:
+        for part in ("=blocks", "=biomes", "structures", "=bytes"):
+            seen = {}
+            answers = [seen.setdefault(f[2][key][1].get(part), len(seen)) for f in files]
+            if len(seen) > 1:
+                report.append(f"{key} {part}: " + " ".join(f"{f[0]}={'ABCDEFGH'[a]}" for f, a in zip(files, answers)))
+                if part == "=blocks":
+                    other = next(i for i, a in enumerate(answers) if a)
+                    report.append("  " + details(files[0][1], files[other][1], 40).split(f"{key[0]},{key[1]} blocks", 1)[-1].split("\n")[0][:260])
+    if len(report) == 1:
+        report.append("no chunk's blocks, biomes, structures or bytes vary in any run")
+    notice(f"{label} repeat {seed}", "\n".join(report))
+
+
 def timing(root, common, base, new, preset, label, rounds):
     figures = collections.defaultdict(lambda: collections.defaultdict(list))
     for number in range(rounds):
@@ -234,7 +260,7 @@ def profile(root, common, base, new, preset, out, label):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["equal", "time", "profile", "ties", "stability"])
+    parser.add_argument("mode", choices=["equal", "time", "profile", "ties", "stability", "repeat"])
     parser.add_argument("--base", required=True, type=Path)
     parser.add_argument("--new", required=True, type=Path)
     parser.add_argument("--ftf", required=True, type=Path)
@@ -260,6 +286,8 @@ def main():
         for name, jar in (("base", args.base), ("new", args.new)):
             lines = run(root, [*common, jar], EQUAL_SEEDS[args.seed or 0], ["-Dmax.bg.threads=1", f"-Dndprobe.{args.mode}={args.chunks}"], preset)
             notice(f"{label} {args.mode} {EQUAL_SEEDS[args.seed or 0]} {name}", "\n".join(l for l in lines if l != "DONE"))
+    elif args.mode == "repeat":
+        repeat(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds)
     elif args.mode == "time":
         timing(root, common, args.base, args.new, preset, label, args.rounds)
     else:
