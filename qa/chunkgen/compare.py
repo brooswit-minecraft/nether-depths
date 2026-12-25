@@ -7,6 +7,7 @@ chunks asked for together, builds taking turns) or profile (one flight recording
 import argparse
 import array
 import collections
+import concurrent.futures
 import gzip
 import os
 import re
@@ -55,7 +56,7 @@ def build_probe(root, ftf):
     return jar
 
 
-def run(root, jars, seed, jvm, preset=None):
+def run(root, jars, seed, jvm, preset=None, port=25599):
     shutil.rmtree(root / "world", ignore_errors=True)
     if preset:
         (root / "world" / "datapacks").mkdir(parents=True)
@@ -64,7 +65,7 @@ def run(root, jars, seed, jvm, preset=None):
     (root / "config").mkdir(exist_ok=True)
     (root / "config" / "netherdepths-overlay-server.toml").write_text(OVERLAY)
     (root / "server.properties").write_text(
-        f"server-ip=127.0.0.1\nserver-port=25599\nonline-mode=false\nlevel-seed={seed}\nmax-tick-time=-1\n"
+        f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-seed={seed}\nmax-tick-time=-1\n"
         "view-distance=6\nsimulation-distance=4\ndifficulty=easy\n")
     (root / "user_jvm_args.txt").write_text("\n".join(["-Xms6G", "-Xmx6G", *jvm]) + "\n")
     result = subprocess.run(["bash", "run.sh", "nogui"], cwd=root, stdin=subprocess.DEVNULL,
@@ -210,13 +211,21 @@ def trace(root, common, base, new, preset, out, label, seed, at):
     """Where one block's history parts: the chunks around it after every generation step, in both builds."""
     block = [int(n) for n in at.split(",")]
     events = {}
-    for name, jar in (("base", base), ("new", new)):
-        path = out / f"trace-{name}.gz"
-        lines = run(root, [*common, jar], seed,
-                    ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
-                     f"-Dndprobe.out={out / (name + '.txt')}", "-Dndprobe.fixedTies=true", f"-Dndprobe.trace={at}", f"-Dndprobe.traceOut={path}"], preset)
+    # Both servers at once, each in its own folder.
+    twin = root.with_name("server-new")
+    shutil.copytree(root, twin, symlinks=True)
+
+    def generate(name, where, jar, port):
+        run(where, [*common, jar], seed,
+            ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
+             f"-Dndprobe.out={out / (name + '.txt')}", "-Dndprobe.fixedTies=true", f"-Dndprobe.trace={at}",
+             f"-Dndprobe.traceOut={out / f'trace-{name}.gz'}"], preset, port)
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        for job in [pool.submit(generate, "base", root, base, 25599), pool.submit(generate, "new", twin, new, 25598)]:
+            job.result()
+    for name in ("base", "new"):
         steps, notes = [], []
-        with gzip.open(path) as f:
+        with gzip.open(out / f"trace-{name}.gz") as f:
             def text():
                 return f.read(struct.unpack(">H", f.read(2))[0]).decode()
             while (kind := text()) != "E":
@@ -244,7 +253,7 @@ def trace(root, common, base, new, preset, out, label, seed, at):
         notes = events[name][1]
         writes = [f"after {next((n for n in reversed(notes[:i]) if n.startswith('--')), 'start')} | {l}" for i, l in enumerate(notes) if l.startswith("write")]
         notice(f"{label} trace writes {name}", "\n".join(l[:900] for l in writes)[:3900])
-    keep = {name: [l for l in events[name][1] if l.startswith(("weight", "carveTop", "biomes", "feature"))] for name in events}
+    keep = {name: [l for l in events[name][1] if l.startswith(("weight", "carveTop", "biomes", "feature", "place"))] for name in events}
     differ = [f"{i}: {p} | {q}" for i, (p, q) in enumerate(zip(keep["base"], keep["new"])) if p != q]
     kinds = {name: collections.Counter(l.split()[0] for l in keep[name]) for name in keep}
     moved = collections.Counter(d.split()[1] for d in differ)

@@ -51,7 +51,7 @@ jobs:
         mode: [trace]
         seed: [1]
         setup: ["--with-ftf"]
-        extra: ["--chunks 19831,-57,20461"]
+        extra: ["--chunks 19828,-56,20464"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5

@@ -64,21 +64,32 @@ public final class ChunkTrace {
     private static final ThreadLocal<ChunkAccess> DECORATED = new ThreadLocal<>();
 
     public static void decorating(ChunkAccess chunk) {
-        if (AT == null || chunk == null || chunk.getPos().x != chunkX || chunk.getPos().z != chunkZ) {
+        if (AT == null || Math.abs(chunk.getPos().x - chunkX) > 2 || Math.abs(chunk.getPos().z - chunkZ) > 2) {
             DECORATED.remove();
             return;
         }
-        DECORATED.set(chunk);
+        if (chunk.getPos().x == chunkX && chunk.getPos().z == chunkZ) {
+            DECORATED.set(chunk);
+        } else {
+            DECORATED.remove();
+        }
         java.util.Map<String, Integer> biomes = new java.util.TreeMap<>();
         int hash = 1;
         for (int y = chunk.getMinBuildHeight() >> 2; y < 16; y++) {
             for (int i = 0; i < 16; i++) {
-                String name = chunk.getNoiseBiome(chunkX * 4 + (i & 3), y, chunkZ * 4 + (i >> 2)).unwrapKey().map(k -> k.location().getPath()).orElse("?");
+                String name = chunk.getNoiseBiome(chunk.getPos().x * 4 + (i & 3), y, chunk.getPos().z * 4 + (i >> 2)).unwrapKey().map(k -> k.location().getPath()).orElse("?");
                 hash = 31 * hash + name.hashCode();
                 biomes.merge(name, 1, Integer::sum);
             }
         }
-        line("biomes " + hash + " " + biomes);
+        line("biomes " + chunk.getPos() + " " + hash + " " + biomes);
+    }
+
+    public static void place(Object feature, net.minecraft.util.RandomSource random, net.minecraft.core.BlockPos pos) {
+        if (DECORATED.get() != null) {
+            line("place " + feature.getClass().getSimpleName() + " " + pos.toShortString() + " drawn "
+                    + (random instanceof net.minecraft.world.level.levelgen.WorldgenRandom counted ? counted.getCount() : "?"));
+        }
     }
 
     public static void home(String name) {
