@@ -192,11 +192,14 @@ def repeat(root, common, base, new, preset, out, label, seed, rounds):
     report = [f"seed {seed}, {rounds} fresh worlds per build, {len(files[0][2])} chunks each"]
     report += [f"{name}: {facts[name] if name in ('base0', 'new0') else facts[name].rsplit('; ', 1)[1]}" for name in sorted(facts)]
     quiet = len(report)
+    order_only = collections.Counter()
     for key in files[0][2]:
-        for part in ("=blocks", "=biomes", "structures", "=entities", "=bytes"):
+        for part in ("=blocks", "=biomes", "structures", "=entities", "=bytes", "=raw_bytes"):
             seen = {}
             answers = [seen.setdefault(f[2][key][1].get(part), len(seen)) for f in files]
-            if len(seen) > 1:
+            if len(seen) > 1 and part == "=raw_bytes" and len({f[2][key][1].get("=bytes") for f in files}) == 1:
+                order_only[tuple(f"{f[0]}={'ABCDEFGH'[a]}" for f, a in zip(files, answers))] += 1
+            elif len(seen) > 1 and part != "=raw_bytes":
                 report.append(f"{key} {part}: " + " ".join(f"{f[0]}={'ABCDEFGH'[a]}" for f, a in zip(files, answers)))
                 if part in ("=blocks", "structures"):
                     other = next(i for i, a in enumerate(answers) if a)
@@ -204,6 +207,7 @@ def repeat(root, common, base, new, preset, out, label, seed, rounds):
                     report += ["  " + l[:330] for l in details(files[0][1], files[other][1], 40).split("\n") if l.startswith(mark)]
     if len(report) == quiet:
         report.append("no chunk's blocks, biomes, structures or bytes vary in any run")
+    report += [f"same content, names saved in another order: {count} chunks {' '.join(runs)}" for runs, count in order_only.items()]
     notice(f"{label} repeat {seed}", "\n".join(report))
 
 

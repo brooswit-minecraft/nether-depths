@@ -165,9 +165,12 @@ public final class ChunkProbe {
                     // NeoForge's monster rooms pick the spawner's mob from a list whose order changes between starts, so
                     // that one value is compared by itself and left out of the bytes.
                     parts.put("=spawner_mobs", spawnerMobs(tag));
-                    parts.put("=bytes", hash(tag));
+                    // A chunk's maps are written in the order of their hash table, which depends on where Java happened to
+                    // put the structure objects: the content is compared with sorted names, the raw order by itself.
+                    parts.put("=bytes", hashText(tag.toString()));
+                    parts.put("=raw_bytes", hash(tag));
                     for (String key : tag.getAllKeys()) {
-                        parts.put(key, hash(tag.get(key)));
+                        parts.put(key, hashText(tag.get(key).toString()));
                         if (!key.equals("sections")) {
                             dump.println(x + "\t" + z + "\t" + key + "\t" + tag.get(key).toString().replace('\n', ' '));
                         }
