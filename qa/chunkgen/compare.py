@@ -142,7 +142,7 @@ def details(first, second, limit=7):
     return "\n".join(report).replace("Block{minecraft:", "{")
 
 
-def equal(root, common, base, new, preset, out, label, seeds):
+def equal(root, common, base, new, preset, out, label, seeds, fixed):
     every = True
     kinds = set()
     for number, seed in enumerate(seeds):
@@ -153,7 +153,7 @@ def equal(root, common, base, new, preset, out, label, seeds):
             files[name] = out / f"{label}-{seed}-{name}.txt"
             lines = run(root, [*common, jar], seed,
                         ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
-                         f"-Dndprobe.out={files[name]}"], preset)
+                         f"-Dndprobe.out={files[name]}", f"-Dndprobe.fixedTies={str(fixed).lower()}"], preset)
             cpu = sum(float(re.search(r"threads_cpu_ms=([\d.]+)", l).group(1)) for l in lines if l.startswith("grid "))
             if name == "base":
                 report += [l for l in lines if not l.startswith("grid ") and l != "DONE"]
@@ -241,6 +241,7 @@ def main():
     parser.add_argument("--with-ftf", action="store_true")
     parser.add_argument("--seed", type=int, help="only this one of the equality seeds, counted from 0")
     parser.add_argument("--chunks", default="", help="ties: x,z;x,z")
+    parser.add_argument("--fixed-ties", action="store_true", help="biome ties and bee nests decided the same way every time")
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -254,7 +255,7 @@ def main():
     common = [probe, args.ftf] if args.with_ftf else [probe]
     out = args.out.resolve()
     if args.mode == "equal":
-        equal(root, common, args.base, args.new, preset, out, label, [EQUAL_SEEDS[args.seed]] if args.seed is not None else EQUAL_SEEDS)
+        equal(root, common, args.base, args.new, preset, out, label, [EQUAL_SEEDS[args.seed]] if args.seed is not None else EQUAL_SEEDS, args.fixed_ties)
     elif args.mode == "ties":
         for name, jar in (("base", args.base), ("new", args.new)):
             lines = run(root, [*common, jar], EQUAL_SEEDS[args.seed or 0], ["-Dmax.bg.threads=1", f"-Dndprobe.ties={args.chunks}"], preset)

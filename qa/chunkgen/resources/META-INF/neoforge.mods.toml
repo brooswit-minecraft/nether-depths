@@ -6,3 +6,6 @@ license = "MIT"
 modId = "ndprobe"
 version = "1.0.0"
 displayName = "Nether Depths chunk probe (QA only)"
+
+[[mixins]]
+config = "ndprobe.mixins.json"

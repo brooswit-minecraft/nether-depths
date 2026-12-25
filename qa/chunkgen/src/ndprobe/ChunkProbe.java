@@ -159,6 +159,9 @@ public final class ChunkProbe {
                     parts.put("=blocks", blocks(chunk));
                     parts.put("=biomes", biomes(chunk, level.getMinBuildHeight(), biomeCells));
                     CompoundTag tag = ChunkSerializer.write(level, chunk);
+                    // NeoForge's monster rooms pick the spawner's mob from a list whose order changes between starts, so
+                    // that one value is compared by itself and left out of the bytes.
+                    parts.put("=spawner_mobs", spawnerMobs(tag));
                     parts.put("=bytes", hash(tag));
                     for (String key : tag.getAllKeys()) {
                         parts.put(key, hash(tag.get(key)));
@@ -237,6 +240,18 @@ public final class ChunkProbe {
             }
             say("ties " + part + " cells=" + cells + " biomes near " + primers.keySet() + " deep dark decided by the search before=" + decided + " " + shown);
         }
+    }
+
+    private static String spawnerMobs(CompoundTag chunk) throws Exception {
+        StringBuilder mobs = new StringBuilder();
+        for (Tag tag : chunk.getList("block_entities", Tag.TAG_COMPOUND)) {
+            CompoundTag entity = (CompoundTag) tag;
+            if (entity.getString("id").equals("minecraft:mob_spawner")) {
+                mobs.append(entity.get("SpawnData")).append(';');
+                entity.remove("SpawnData");
+            }
+        }
+        return hashText(mobs.toString());
     }
 
     private static String name(Holder<Biome> biome) {
