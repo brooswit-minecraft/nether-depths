@@ -211,6 +211,33 @@ def repeat(root, common, base, new, preset, out, label, seed, rounds):
     notice(f"{label} repeat {seed}", "\n".join(report))
 
 
+def variants(root, common, base, new, preset, out, label, seed, rounds):
+    """Many fresh worlds of both builds, two servers at once: every version of a chunk and how often each build made it.
+    The names are content hashes, so several jobs can be added up."""
+    twin = root.with_name("server-new")
+    shutil.copytree(root, twin, symlinks=True)
+    made = {"base": [], "new": []}
+
+    def generate(name, where, jar, port, number):
+        path = out / f"{label}-{seed}-{name}{number}.txt"
+        run(where, [*common, jar], seed,
+            ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
+             f"-Dndprobe.out={path}", "-Dndprobe.fixedTies=true"], preset, port)
+        made[name].append(read(path))
+    for number in range(rounds):
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            for job in [pool.submit(generate, "base", root, base, 25599, number), pool.submit(generate, "new", twin, new, 25598, number)]:
+                job.result()
+    report = [f"seed {seed}, {rounds} fresh worlds per build, {len(made['base'][0])} chunks each"]
+    for part in ("=blocks", "=biomes", "structures", "=entities", "=bytes"):
+        for key in made["base"][0]:
+            counts = {name: collections.Counter(str(f[key][1].get(part))[:5] for f in made[name]) for name in made}
+            if len({*counts["base"], *counts["new"]}) > 1:
+                show = {name: " ".join(f"{h}x{n}" for h, n in sorted(c.items())) for name, c in counts.items()}
+                report.append(f"{key[0]},{key[1]} {part} base[{show['base']}] new[{show['new']}]")
+    notice(f"{label} variants {seed}", "\n".join(report))
+
+
 def trace(root, common, base, new, preset, out, label, seed, at):
     """Where one block's history parts: the chunks around it after every generation step, in both builds."""
     block = [int(n) for n in at.split(",")]
@@ -329,7 +356,7 @@ def profile(root, common, base, new, preset, out, label):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["equal", "time", "profile", "ties", "stability", "repeat", "trace"])
+    parser.add_argument("mode", choices=["equal", "time", "profile", "ties", "stability", "repeat", "trace", "variants"])
     parser.add_argument("--base", required=True, type=Path)
     parser.add_argument("--new", required=True, type=Path)
     parser.add_argument("--ftf", required=True, type=Path)
@@ -357,6 +384,8 @@ def main():
             notice(f"{label} {args.mode} {EQUAL_SEEDS[args.seed or 0]} {name}", "\n".join(l for l in lines if l != "DONE"))
     elif args.mode == "repeat":
         repeat(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds)
+    elif args.mode == "variants":
+        variants(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds)
     elif args.mode == "trace":
         trace(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.chunks)
     elif args.mode == "time":
