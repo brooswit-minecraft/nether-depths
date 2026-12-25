@@ -174,27 +174,32 @@ def equal(root, common, base, new, preset, out, label, seeds, fixed):
 
 
 def repeat(root, common, base, new, preset, out, label, seed, rounds):
-    """Both builds several times in fresh worlds: which chunks' blocks vary, and between which runs."""
-    files = []
+    """Both builds several times in fresh worlds: which chunks vary, and between which runs."""
+    files, facts = [], {}
     for number in range(rounds):
         for name, jar in ([("base", base), ("new", new)] if number % 2 == 0 else [("new", new), ("base", base)]):
             path = out / f"{label}-{seed}-{name}{number}.txt"
-            run(root, [*common, jar], seed,
-                ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
-                 f"-Dndprobe.out={path}", "-Dndprobe.fixedTies=true"], preset)
+            lines = run(root, [*common, jar], seed,
+                        ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
+                         f"-Dndprobe.out={path}", "-Dndprobe.fixedTies=true"], preset)
+            facts[f"{name}{number}"] = "; ".join(l for l in lines if l.startswith(("steady", "starts", "hashed"))) + \
+                f"; cpu {sum(float(re.search(r'threads_cpu_ms=([0-9.]+)', l).group(1)) for l in lines if l.startswith('grid ')):.0f} ms"
             files.append((f"{name}{number}", path, read(path)))
     files.sort(key=lambda f: f[0])
     report = [f"seed {seed}, {rounds} fresh worlds per build, {len(files[0][2])} chunks each"]
+    report += [f"{name}: {facts[name] if name in ('base0', 'new0') else facts[name].rsplit('; ', 1)[1]}" for name in sorted(facts)]
+    quiet = len(report)
     for key in files[0][2]:
-        for part in ("=blocks", "=biomes", "structures", "=bytes"):
+        for part in ("=blocks", "=biomes", "structures", "=entities", "=bytes"):
             seen = {}
             answers = [seen.setdefault(f[2][key][1].get(part), len(seen)) for f in files]
             if len(seen) > 1:
                 report.append(f"{key} {part}: " + " ".join(f"{f[0]}={'ABCDEFGH'[a]}" for f, a in zip(files, answers)))
-                if part == "=blocks":
+                if part in ("=blocks", "structures"):
                     other = next(i for i, a in enumerate(answers) if a)
-                    report.append("  " + details(files[0][1], files[other][1], 40).split(f"{key[0]},{key[1]} blocks", 1)[-1].split("\n")[0][:260])
-    if len(report) == 1:
+                    mark = f"{key[0]},{key[1]} {part.lstrip('=')}"
+                    report += ["  " + l[:330] for l in details(files[0][1], files[other][1], 40).split("\n") if l.startswith(mark)]
+    if len(report) == quiet:
         report.append("no chunk's blocks, biomes, structures or bytes vary in any run")
     notice(f"{label} repeat {seed}", "\n".join(report))
 

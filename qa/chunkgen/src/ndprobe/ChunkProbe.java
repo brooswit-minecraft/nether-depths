@@ -192,6 +192,14 @@ public final class ChunkProbe {
             dump.println("0\t0\t#" + id + "\t" + Block.stateById(id));
         }
         dump.close();
+        try {
+            var steady = Class.forName("io.github.brooswitminecraft.netherdepths.NetherFloorSteadyClimate")
+                    .getDeclaredMethod("isSteady", net.minecraft.world.level.biome.Climate.Sampler.class);
+            steady.setAccessible(true);
+            say("steady climate " + steady.invoke(null, level.getChunkSource().randomState().sampler()));
+        } catch (ClassNotFoundException released) {
+            say("steady climate not asked by this build");
+        }
         say("hashed chunks=" + lines.size() + " entities=" + entityCount);
         say("starts " + starts);
         say("band biomes " + biomeCells);
