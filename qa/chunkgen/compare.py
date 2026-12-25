@@ -26,7 +26,7 @@ import neoforge_server  # noqa: E402
 NEOFORGE = "21.1.268"
 OVERLAY = 'netherFloorOverlayDimensions = ["minecraft:overworld"]\n'
 EQUAL_SEEDS = ["500500500", "-7294812093748123", "42"]
-EQUAL_GRIDS = "a,300,300,6;b,-420,260,6;c,150,-610,6"
+EQUAL_GRIDS = "a,300,300,6;b,-420,260,6;c,150,-610,6;d,520,-150,9;e,-250,-480,9"
 TIME_SEED = "500500500"
 TIME_GRIDS = "warm1,-300,-300,8;warm2,400,-300,8;m1,300,300,8;m2,-420,260,8;m3,150,-610,8"
 
