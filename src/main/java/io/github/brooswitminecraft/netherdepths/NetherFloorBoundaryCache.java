@@ -9,8 +9,8 @@ import java.util.function.IntPredicate;
  * chunk reads, 16 are its own, and of its 17 x 17 seam samples, 16. Chunks next to each other are usually built by
  * different workers, so a cache per worker answered few of them.
  *
- * <p>In a world whose climate always gives the same answer for the same position ({@link NetherFloorSteadyClimate})
- * any answer serves everybody. Elsewhere only settled ones may be kept here ({@link NetherFloorSettledCells}).
+ * <p>Only for a world whose climate always gives the same answer for the same position
+ * ({@link NetherFloorSteadyClimate}); elsewhere one worker's answer is not another's ({@link NetherFloorRecentCells}).
  *
  * <p>Both tables are fixed size: a position has one slot, and a newer position simply replaces an older one, so
  * the cache never grows and never needs clearing. Entries are immutable and carry their own position. Two workers
@@ -63,23 +63,14 @@ final class NetherFloorBoundaryCache {
 
     /** The seam at grid node (x, z), both multiples of {@code step}. */
     double seam(int x, int z, int step, ColumnSampler sampler) {
-        double held = heldSeam(x, z, step);
-        if (!Double.isNaN(held)) {
-            return held;
+        int slot = slot(Math.floorDiv(x, step), Math.floorDiv(z, step));
+        SeamSample held = seams.getAcquire(slot);
+        if (held != null && held.x == x && held.z == z) {
+            return held.value;
         }
         double value = sampler.at(x, z);
-        keepSeam(x, z, step, value);
+        seams.setRelease(slot, new SeamSample(x, z, value));
         return value;
-    }
-
-    /** The kept seam of a grid node, or NaN. */
-    double heldSeam(int x, int z, int step) {
-        SeamSample held = seams.getAcquire(slot(Math.floorDiv(x, step), Math.floorDiv(z, step)));
-        return held != null && held.x == x && held.z == z ? held.value : Double.NaN;
-    }
-
-    void keepSeam(int x, int z, int step, double value) {
-        seams.setRelease(slot(Math.floorDiv(x, step), Math.floorDiv(z, step)), new SeamSample(x, z, value));
     }
 
     private static int slot(int a, int b) {
