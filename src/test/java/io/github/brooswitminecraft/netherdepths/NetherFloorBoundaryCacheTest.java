@@ -2,6 +2,7 @@ package io.github.brooswitminecraft.netherdepths;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -27,7 +28,7 @@ class NetherFloorBoundaryCacheTest {
 
     private static void assertColumn(NetherFloorBoundaryCache cache, int qx, int qz, int originY, int rows) {
         for (int again = 0; again < 2; again++) {
-            long[] bits = cache.deepDarkColumn(qx, qz, originY, rows, qy -> deepDark(qx, qy, qz));
+            long[] bits = cache.deepDarkRow(qx, 1, qz, originY, rows, NetherFloorBoundaryCacheTest::deepDark)[0];
             for (int row = 0; row < rows; row++) {
                 assertEquals(deepDark(qx, originY + row, qz), NetherFloorBoundaryCache.bit(bits, row),
                         "column " + qx + ", " + qz + " row " + (originY + row));
@@ -84,14 +85,64 @@ class NetherFloorBoundaryCacheTest {
     @Test
     void everyPositionIsSampledOnce() {
         NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache();
-        AtomicInteger rows = new AtomicInteger();
+        AtomicInteger cells = new AtomicInteger();
         AtomicInteger seams = new AtomicInteger();
         for (int i = 0; i < 5; i++) {
-            cache.deepDarkColumn(11, -12, -19, 22, qy -> rows.incrementAndGet() < 0);
+            cache.deepDarkRow(11, 10, -12, -19, 22, (qx, qy, qz) -> cells.incrementAndGet() < 0);
             cache.seam(44, -48, STEP, (x, z) -> seams.incrementAndGet());
         }
-        assertEquals(22, rows.get());
+        // Ten columns, and the unknown one to their west, asked first for the sake of ties.
+        assertEquals(11 * 22, cells.get());
+        // The four columns further east only ask for themselves: nothing differs from the held column beside them.
+        cache.deepDarkRow(15, 10, -12, -19, 22, (qx, qy, qz) -> cells.incrementAndGet() < 0);
+        assertEquals(15 * 22, cells.get());
         assertEquals(1, seams.get());
+    }
+
+    /** Like Minecraft's search: at a tie the biome found last stays. A tie is settled by the cell asked before. */
+    private static final class TyingSource implements NetherFloorRecentCells.Cell {
+        private boolean last;
+
+        /** 0: not Deep Dark, 1: Deep Dark, 2: a tie. */
+        static int kind(int qx, int qy, int qz) {
+            int h = qx * 0x9E3779B1 + qy * 0x2C1B3C6D + qz * 0x85EBCA77;
+            int k = (h ^ (h >>> 15)) & 15;
+            // Up to three tied cells in a row.
+            return (qx & 3) != 0 && k < 9 ? 2 : k & 1;
+        }
+
+        @Override
+        public boolean isDeepDark(int qx, int qy, int qz) {
+            int kind = kind(qx, qy, qz);
+            last = kind == 2 ? last : kind == 1;
+            return last;
+        }
+    }
+
+    @Test
+    void aTieIsSettledByTheCellToTheWestWhateverIsHeld() {
+        for (int seed = 0; seed < 40; seed++) {
+            Random random = new Random(seed);
+            NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache();
+            TyingSource source = new TyingSource();
+            for (int chunk = 0; chunk < 300; chunk++) {
+                int originX = random.nextInt(12) * 4 - 27;
+                int qz = random.nextInt(8);
+                // Something else this thread looked up in between.
+                source.last = random.nextBoolean();
+                long[][] columns = cache.deepDarkRow(originX, 10, qz, -19, 22, source);
+                for (int i = 0; i < 10; i++) {
+                    for (int row = 0; row < 22; row++) {
+                        int qx = originX + i;
+                        int settledBy = qx;
+                        while (TyingSource.kind(settledBy, -19 + row, qz) == 2) {
+                            settledBy--;
+                        }
+                        assertEquals(TyingSource.kind(settledBy, -19 + row, qz) == 1, NetherFloorBoundaryCache.bit(columns[i], row), qx + ", " + row + ", " + qz);
+                    }
+                }
+            }
+        }
     }
 
     @Test

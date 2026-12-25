@@ -1,7 +1,6 @@
 package io.github.brooswitminecraft.netherdepths;
 
 import java.util.concurrent.atomic.AtomicReferenceArray;
-import java.util.function.IntPredicate;
 
 /**
  * Recent boundary samples of one world, shared by every generation worker (no Minecraft imports, so it is
@@ -21,6 +20,9 @@ final class NetherFloorBoundaryCache {
     /** Slots along each axis: 32 chunks of quart columns or of seam grid samples. A power of two. */
     static final int SIDE = 128;
 
+    /** How far west to look for what settled a row of tied cells. */
+    private static final int MOST_TIED_CELLS = 8;
+
     /** One value per block column. */
     @FunctionalInterface
     interface ColumnSampler {
@@ -38,23 +40,86 @@ final class NetherFloorBoundaryCache {
     private final AtomicReferenceArray<SeamSample> seams = new AtomicReferenceArray<>(SIDE * SIDE);
 
     /**
-     * Deep Dark bits of quart column (qx, qz): bit {@code r} answers row {@code originY + r}. Read with
-     * {@link #bit}; the array is shared and must not be written.
+     * Deep Dark bits of the {@code count} quart columns eastward from (originX, qz): bit {@code r} of a column answers
+     * row {@code originY + r}. Read with {@link #bit}; the arrays are shared and must not be written.
+     *
+     * <p>Minecraft's biome search starts from the biome its thread found last and keeps it at an exact tie, so a cell
+     * where Deep Dark ties with another biome answers whatever the cell asked before it answered. Without a cache a
+     * grid is asked row by row from the west, so there that is the cell to the west. It decides here too: columns not
+     * held yet are asked in that order, and where one follows a held column and answers differently, it is asked once
+     * more after the cell to the west.
      */
-    long[] deepDarkColumn(int qx, int qz, int originY, int rows, IntPredicate isDeepDarkAtRow) {
-        int slot = slot(qx, qz);
-        DeepDarkColumn held = deepDark.getAcquire(slot);
-        if (held != null && held.qx == qx && held.qz == qz && held.originY == originY && held.rows == rows) {
-            return held.bits;
-        }
-        long[] bits = new long[(rows + 63) >> 6];
-        for (int row = 0; row < rows; row++) {
-            if (isDeepDarkAtRow.test(originY + row)) {
-                bits[row >> 6] |= 1L << (row & 63);
+    long[][] deepDarkRow(int originX, int count, int qz, int originY, int rows, NetherFloorRecentCells.Cell cell) {
+        long[][] columns = new long[count][];
+        boolean[] asked = new boolean[count];
+        boolean any = false;
+        for (int i = 0; i < count; i++) {
+            columns[i] = held(originX + i, qz, originY, rows);
+            if (columns[i] == null) {
+                columns[i] = new long[(rows + 63) >> 6];
+                asked[i] = true;
+                any = true;
             }
         }
-        deepDark.setRelease(slot, new DeepDarkColumn(qx, qz, originY, rows, bits));
-        return bits;
+        if (!any) {
+            return columns;
+        }
+        long[] westOfRow = asked[0] ? held(originX - 1, qz, originY, rows) : null;
+        for (int row = 0; row < rows; row++) {
+            int qy = originY + row;
+            for (int i = 0; i < count; i++) {
+                if (!asked[i]) {
+                    continue;
+                }
+                int qx = originX + i;
+                boolean deepDark;
+                if (i > 0 && asked[i - 1]) {
+                    deepDark = cell.isDeepDark(qx, qy, qz);
+                } else {
+                    long[] west = i > 0 ? columns[i - 1] : westOfRow;
+                    if (west == null) {
+                        cell.isDeepDark(qx - 1, qy, qz);
+                        deepDark = cell.isDeepDark(qx, qy, qz);
+                    } else {
+                        deepDark = cell.isDeepDark(qx, qy, qz);
+                        if (deepDark != bit(west, row)) {
+                            deepDark = afterWest(cell, qx, qy, qz, bit(west, row));
+                        }
+                    }
+                }
+                if (deepDark) {
+                    columns[i][row >> 6] |= 1L << (row & 63);
+                }
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            if (asked[i]) {
+                deepDark.setRelease(slot(originX + i, qz), new DeepDarkColumn(originX + i, qz, originY, rows, columns[i]));
+            }
+        }
+        return columns;
+    }
+
+    /**
+     * The answer of (qx, qy, qz) when the cell to its west has just answered {@code west}. That cell may be tied as
+     * well, so this starts from the nearest cell to the west that gives that answer now.
+     */
+    private static boolean afterWest(NetherFloorRecentCells.Cell cell, int qx, int qy, int qz, boolean west) {
+        int back = 1;
+        while (cell.isDeepDark(qx - back, qy, qz) != west && back < MOST_TIED_CELLS) {
+            back++;
+        }
+        boolean deepDark = west;
+        while (--back >= 0) {
+            deepDark = cell.isDeepDark(qx - back, qy, qz);
+        }
+        return deepDark;
+    }
+
+    private long[] held(int qx, int qz, int originY, int rows) {
+        DeepDarkColumn held = deepDark.getAcquire(slot(qx, qz));
+        return held != null && held.qx == qx && held.qz == qz && held.originY == originY && held.rows == rows
+                ? held.bits : null;
     }
 
     static boolean bit(long[] bits, int row) {
