@@ -29,10 +29,12 @@ import static io.github.brooswitminecraft.netherdepths.NetherFloorBoundarySmooth
  * <p>Cost per chunk: one seam sample per 4x4 blocks over the chunk plus a
  * 24-block margin, and one biome lookup per quart cell of the padded Deep
  * Dark grid (10 x 10 cells across, the band's height in cells plus 6), most
- * of them answered from a small cache that every worker generating the world
- * shares ({@link NetherFloorBoundaryCache}). The deep pass leaves its field on
- * the chunk for the near-seam pass ({@link #forPass}). Every cell is tested,
- * never a coarser probe, so two neighbouring chunks always see the same Deep
+ * of them answered from a small cache. Where the world's climate is steady
+ * ({@link NetherFloorSteadyClimate}) every worker shares it
+ * ({@link NetherFloorBoundaryCache}) and the deep pass leaves its field on the
+ * chunk for the near-seam pass ({@link #forPass}); elsewhere each worker keeps
+ * its own recent Deep Dark cells ({@link NetherFloorRecentCells}). Every cell is
+ * tested, never a coarser probe, so two neighbouring chunks see the same Deep
  * Dark cells near their shared edge; the blur is skipped when the grid holds
  * none.
  */
@@ -89,35 +91,33 @@ public final class NetherFloorBoundaryField {
     }
 
     /**
-     * The field of {@code chunk} for one carve pass. The deep pass, which runs right after the chunk's own noise,
-     * leaves it on the chunk, in memory only. The near-seam pass takes it off again, so a finished chunk never
-     * carries one, and uses it as it is where the world's climate is steady. Elsewhere it keeps only the chunk's own
-     * seams: around the chunk it reads again, because neighbours that had no terrain yet at the deep pass have it
-     * now. A chunk that was saved and reloaded between the passes, or whose generator changed, has none that fits
-     * and samples its own positions again.
+     * The field of {@code chunk} for one carve pass. Where the world's climate is steady, the deep pass leaves it on
+     * the chunk, in memory only, and the near-seam pass takes it off again, so a finished chunk never carries one.
+     * A chunk that was saved and reloaded between the passes, or whose generator changed, has none that fits and
+     * builds it again. So does every chunk of a world whose climate changes: neighbours that had no terrain yet at
+     * the deep pass have it now.
      */
     static NetherFloorBoundaryField forPass(
             ChunkAccess chunk, boolean deep, NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState,
             BiomeSource biomeSource, int fromY, int toYExclusive) {
         Source source = new Source(chunk.getPos(), entry, activeRandomState, biomeSource, fromY, toYExclusive);
-        NetherFloorBoundaryCache cache = WorldSamples.of(activeRandomState, biomeSource, entry.bounds());
+        WorldSamples samples = WorldSamples.of(activeRandomState, biomeSource, entry.bounds());
+        if (!samples.steady()) {
+            return build(source, null);
+        }
         if (deep) {
-            NetherFloorBoundaryField field = build(source, cache, null);
+            NetherFloorBoundaryField field = build(source, samples.cache);
             chunk.setData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD, field);
             return field;
         }
-        double[] ownSeam = null;
         if (chunk.hasData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD)) {
             NetherFloorBoundaryField held = chunk.getData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD);
             chunk.removeData(ModAttachments.NETHER_FLOOR_BOUNDARY_FIELD);
             if (held.source != null && held.source.sameAs(source)) {
-                if (cache.steady()) {
-                    return held;
-                }
-                ownSeam = held.columnSeam;
+                return held;
             }
         }
-        return build(source, cache, ownSeam);
+        return build(source, samples.cache);
     }
 
     /** The attachment's required default. It fits no chunk. */
@@ -125,8 +125,8 @@ public final class NetherFloorBoundaryField {
         return new NetherFloorBoundaryField(0, 0, 0, new double[0], 0, 0, 0, 0, 0, 0, null, new double[0], null);
     }
 
-    /** {@code ownSeam}: the real seams of the chunk's own columns if the deep pass already sampled them. */
-    private static NetherFloorBoundaryField build(Source source, NetherFloorBoundaryCache cache, double[] ownSeam) {
+    /** {@code shared}: the world's shared samples, or {@code null} where its climate can change. */
+    private static NetherFloorBoundaryField build(Source source, NetherFloorBoundaryCache shared) {
         ChunkPos chunkPos = source.chunk;
         RandomState activeRandomState = source.randomState;
         BiomeSource biomeSource = source.biomeSource;
@@ -135,9 +135,8 @@ public final class NetherFloorBoundaryField {
         NetherFloorOverworldPreset.Bounds bounds = source.entry.bounds();
         NetherFloorBoundaryCache.ColumnSampler seam =
                 (x, z) -> NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, bounds);
-        boolean sampleOwn = ownSeam == null;
-        double[] columnSeam = sampleOwn ? new double[256] : ownSeam;
-        for (int column = 0; sampleOwn && column < 256; column++) {
+        double[] columnSeam = new double[256];
+        for (int column = 0; column < 256; column++) {
             columnSeam[column] = seam.at(chunkPos.getMinBlockX() + (column & 15), chunkPos.getMinBlockZ() + (column >> 4));
         }
         // Seam grid: world-aligned samples every SEAM_GRID_STEP blocks. The chunk's own nodes are its own columns.
@@ -150,8 +149,8 @@ public final class NetherFloorBoundaryField {
                 int x = seamOriginX + ix * SEAM_GRID_STEP;
                 int z = seamOriginZ + iz * SEAM_GRID_STEP;
                 boolean own = x >> 4 == chunkPos.x && z >> 4 == chunkPos.z;
-                rawSeam[iz * seamN + ix] = cache.seam(x, z, SEAM_GRID_STEP, own,
-                        own ? (cx, cz) -> columnSeam[(cz & 15) * 16 + (cx & 15)] : seam);
+                NetherFloorBoundaryCache.ColumnSampler at = own ? (cx, cz) -> columnSeam[(cz & 15) * 16 + (cx & 15)] : seam;
+                rawSeam[iz * seamN + ix] = shared == null ? at.at(x, z) : shared.seam(x, z, SEAM_GRID_STEP, at);
             }
         }
         double[] smoothedSeam = NetherFloorBoundarySmoothing.boxBlur2D(
@@ -166,20 +165,27 @@ public final class NetherFloorBoundaryField {
         int qnz = qnx;
         int qny = Math.max(1, QuartPos.fromBlock(Math.max(fromY, toYExclusive - 1)) - QuartPos.fromBlock(fromY) + 1 + 2 * QUART_MARGIN);
         Climate.Sampler sampler = activeRandomState.sampler();
-        long[][] deepDarkColumns = new long[qnx * qnz][];
-        for (int iz = 0; iz < qnz; iz++) {
-            int qz = quartOriginZ + iz;
-            for (int ix = 0; ix < qnx; ix++) {
-                int qx = quartOriginX + ix;
-                boolean own = sampleOwn && qx >> 2 == chunkPos.x && qz >> 2 == chunkPos.z;
-                deepDarkColumns[iz * qnx + ix] = cache.deepDarkColumn(qx, qz, quartOriginY, qny, own,
-                        qy -> NetherFloorOverlayBiomes.isDeepDark(biomeSource.getNoiseBiome(qx, qy, qz, sampler)));
+        NetherFloorRecentCells.Cell cell =
+                (qx, qy, qz) -> NetherFloorOverlayBiomes.isDeepDark(biomeSource.getNoiseBiome(qx, qy, qz, sampler));
+        NetherFloorBoundarySmoothing.QuartPredicate isDeepDark;
+        if (shared == null) {
+            NetherFloorRecentCells recent = RECENT_CELLS.get();
+            recent.from(biomeSource, sampler);
+            isDeepDark = (qx, qy, qz) -> recent.isDeepDark(qx, qy, qz, cell);
+        } else {
+            long[][] columns = new long[qnx * qnz][];
+            for (int iz = 0; iz < qnz; iz++) {
+                int qz = quartOriginZ + iz;
+                for (int ix = 0; ix < qnx; ix++) {
+                    int qx = quartOriginX + ix;
+                    columns[iz * qnx + ix] = shared.deepDarkColumn(qx, qz, quartOriginY, qny, qy -> cell.isDeepDark(qx, qy, qz));
+                }
             }
+            isDeepDark = (qx, qy, qz) -> NetherFloorBoundaryCache.bit(
+                    columns[(qz - quartOriginZ) * qnx + qx - quartOriginX], qy - quartOriginY);
         }
         double[] deepDark = NetherFloorBoundarySmoothing.deepDarkField(
-                (qx, qy, qz) -> NetherFloorBoundaryCache.bit(
-                        deepDarkColumns[(qz - quartOriginZ) * qnx + qx - quartOriginX], qy - quartOriginY),
-                quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, DEEP_DARK_BLUR_CELLS);
+                isDeepDark, quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, DEEP_DARK_BLUR_CELLS);
         return new NetherFloorBoundaryField(seamOriginX, seamOriginZ, seamN, smoothedSeam,
                 quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, deepDark, columnSeam, source);
     }
@@ -202,24 +208,31 @@ public final class NetherFloorBoundaryField {
                 deepDark, quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, x, y, z);
     }
 
+    private static final ThreadLocal<NetherFloorRecentCells> RECENT_CELLS = ThreadLocal.withInitial(NetherFloorRecentCells::new);
+
     /** One per world still in use: a world's caches go when its random state does. */
     private static final Map<RandomState, WorldSamples> SAMPLES = Collections.synchronizedMap(new WeakHashMap<>());
 
     /**
      * A world's shared samples and what they were taken from. The sources are held weakly, so this never keeps a
-     * closed world alive, and another biome source, sampler or band starts from an empty cache.
+     * closed world alive, and another biome source, sampler or band starts from an empty cache. {@code cache} is
+     * {@code null} where the climate can change its answers.
      */
     private record WorldSamples(
             WeakReference<BiomeSource> biomeSource, WeakReference<Climate.Sampler> sampler,
             NetherFloorOverworldPreset.Bounds bounds, NetherFloorBoundaryCache cache) {
 
-        static NetherFloorBoundaryCache of(RandomState randomState, BiomeSource biomeSource, NetherFloorOverworldPreset.Bounds bounds) {
+        static WorldSamples of(RandomState randomState, BiomeSource biomeSource, NetherFloorOverworldPreset.Bounds bounds) {
             Climate.Sampler sampler = randomState.sampler();
             return SAMPLES.compute(randomState, (key, held) ->
                     held != null && held.biomeSource.get() == biomeSource && held.sampler.get() == sampler && held.bounds.equals(bounds)
                             ? held
                             : new WorldSamples(new WeakReference<>(biomeSource), new WeakReference<>(sampler), bounds,
-                                    new NetherFloorBoundaryCache(NetherFloorSteadyClimate.isSteady(sampler)))).cache;
+                                    NetherFloorSteadyClimate.isSteady(sampler) ? new NetherFloorBoundaryCache() : null));
+        }
+
+        boolean steady() {
+            return cache != null;
         }
     }
 }
