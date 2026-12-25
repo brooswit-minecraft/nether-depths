@@ -179,4 +179,28 @@ class NetherFloorFeatureInventoryTest {
         assertFalse(allowWrite(1, true, -40, -59, unknown, false), "no recorded bound");
         assertFalse(allowWrite(1, true, -40, -59, carveTopAt(new int[0], 5, 3), false), "empty default");
     }
+
+    @Test
+    void onlyRootedDiscreteGrowthMayCrossTheCarveTop() {
+        assertTrue(mayGrowAboveBand("minecraft", "warped_fungi"));
+        assertTrue(mayGrowAboveBand("minecraft", "crimson_fungi"));
+        assertTrue(mayGrowAboveBand("minecraft", "twisting_vines"));
+        assertTrue(mayGrowAboveBand("minecraft", "large_basalt_columns"));
+        for (String path : List.of("ore_quartz_nether", "ore_gold_nether", "spring_lava", "delta",
+                "basalt_blobs", "blackstone_blobs", "glowstone", "patch_fire")) {
+            assertFalse(mayGrowAboveBand("minecraft", path), path);
+        }
+        assertFalse(mayGrowAboveBand("othermod", "warped_fungi"));
+        assertTrue(allowGrowthWrite(0, false, -9, -59, -10, false, true, 320, true));
+        assertTrue(allowGrowthWrite(0, false, -40, -59, -10, false, false, 320, false));
+        assertFalse(allowGrowthWrite(0, false, -9, -59, -10, false, false, 320, true));
+        assertFalse(allowGrowthWrite(0, false, -9, -59, -10, false, true, 320, false));
+        assertFalse(allowGrowthWrite(0, false, -9, -59, -10, true, true, 320, true));
+        assertFalse(allowGrowthWrite(0, false, 320, -59, -10, false, true, 320, true));
+        assertFalse(allowGrowthWrite(0, false, -60, -59, -10, false, true, 320, true));
+        assertTrue(allowGrowthWrite(1, true, -9, -59, -10, false, true, 320, true));
+        assertFalse(allowGrowthWrite(1, false, -9, -59, -10, false, true, 320, true));
+        assertFalse(allowGrowthWrite(1, true, -9, -59, Integer.MIN_VALUE, false, true, 320, true));
+        assertFalse(allowGrowthWrite(2, true, -9, -59, -10, false, true, 320, true));
+    }
 }

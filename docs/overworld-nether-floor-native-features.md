@@ -68,14 +68,20 @@ biome at each position, so a feature only places where its biome is.
 
 ## What a feature may change
 
-- Only carved blocks: at or above the floor rows (bedrock stays), below that column's carve top.
-- Never a preserved Deep Dark cell, and never anything above the band.
+- Deposits, rock blobs, lava and terrain stay at or above the floor rows (bedrock stays), below
+  that column's carve top.
+- Discrete vegetation (including huge fungi) and basalt columns/pillars may extend above the
+  band only when their actual configured-feature attempt is rooted in the carved band. Candidate
+  positions and biome filters still use the original band-relative placement pipeline. Only
+  replaceable material above the carve can be changed; ordinary Overworld rock is not excavated.
+  World build height, Deep Dark and recorded structure writes remain protected.
 - The decorated chunk, or a direct neighbour that has already finished its own decoration
   (so its carve and surface are final). A neighbour still waiting loses that part of the
   feature, so a fungus at a chunk edge can occasionally be cut. Nothing further away.
 - In a neighbour, the limit is that chunk's own smoothed carve top, recorded on the chunk
   when its carve finished (not saved with the chunk). Between the smoothed carve top and
-  the raw seam the terrain is original Overworld, so writes there are refused. A
+  the raw seam the terrain is original Overworld, so only qualified rooted growth may extend
+  into replaceable material there. A
   neighbour with no recorded carve top, for example one reloaded from disk, refuses
   every write.
 - Vanilla's `ore` feature (magma, gravel, blackstone, Nether gold, deltas gold and quartz,

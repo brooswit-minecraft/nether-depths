@@ -19,14 +19,12 @@ unless all of these hold:
    with the overlay off, in the real Nether and in the preset world, it never starts. That is
    the control.
 2. `netherFloorOverlayFortress` is on (default true).
-3. **Every piece fits the band across its whole footprint.** The full vanilla piece layout is
-   built first. For every column under every piece the terrain's own carve top is computed
-   the same way the terrain computes it (the minimum-filtered, blurred seam grid, capped by
-   the raw seam), and the fortress is given the highest base where every piece's top row is
-   below its lowest column's carve top. If that base is below the band's first carved row
-   (5 rows above the actual min Y, so bedrock stays), there is no start. Otherwise a base is
-   picked at random between the two and every piece is moved there. The start fitting is not
-   enough: a far piece that does not fit rejects the whole fortress.
+3. **The structure is rooted in the band; the whole layout fits world height.** The full vanilla
+   piece layout is built first. The terrain's own smoothed carve top is computed for every
+   column of its footprint. The common base and start piece's floor must lie in carved rows,
+   while upper pieces may extend beyond the band. The highest base also leaves the entire
+   piece bounding boxes inside the world's real build height. A base below the first carved
+   row (5 rows above the actual min Y, so bedrock stays) rejects the entire fortress.
 4. The band's own biome at the start piece (as the overlay resolves it, not the Overworld
    biome source) is in `#minecraft:has_structure/nether_fortress`.
 5. **No piece is in, under or beside preserved Deep Dark.** Every quart cell from the first
@@ -168,8 +166,8 @@ a fresh disposable world for each run and never an existing save.
 1. FreeTerraForged, seed 500500500, overlay on, native lava at its default (off).
 2. Teleport into the band and run `/locate structure netherdepths:nether_floor_overlay_fortress`.
    Go to it so its chunks load, then run `/netherdepths fortress 8`.
-3. Expect: at least one start; pieces inside the band and clear of Deep Dark both equal to
-   the piece count; "Portal frames: 1" with obsidian 14/14, interior air 6/6 (or, lit, portal
+3. Expect: at least one start; every piece clear of Deep Dark and within world height, with
+   the start rooted in the band. Some upper pieces may cross the band boundary; "Portal frames: 1" with obsidian 14/14, interior air 6/6 (or, lit, portal
    blocks 6/6 and 6/6 registered), pocket clear and floor solid equal to their totals, highest
    write below 0 and clear of Deep Dark; walk to it from the start crossing's walkway without
    jumping more than one block (an alcove is right off the walkway; a landing has a route from it);

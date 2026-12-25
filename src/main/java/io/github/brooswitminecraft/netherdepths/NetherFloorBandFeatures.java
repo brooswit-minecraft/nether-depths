@@ -23,6 +23,9 @@ import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import net.minecraft.world.level.levelgen.placement.PlacementContext;
+import net.minecraft.world.level.levelgen.placement.PlacementModifier;
+import java.util.stream.Stream;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
@@ -62,7 +65,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * straight into chunk sections; it asks {@code ensureCanWrite} for each block first, and that answer uses the
  * same guard as {@code setBlock}.
  *
- * <p>Writes are kept to carved blocks: inside the decorated chunk, below its carve top and at or
+ * <p>Terrain, deposits and other non-growth writes are kept to carved blocks. Discrete growth whose actual
+ * placement origin is in the carved band keeps its original placement distribution, but may finish above its
+ * local carve top, within world height, replacing only replaceable material there. All writes stay at or
  * above the floor rows; never in Deep Dark; into a neighbouring chunk only once that neighbour
  * has finished its own decoration (its carve is final), and never further. No chunk is loaded or
  * created: neighbours are only read when the generation region already holds them. Work per
@@ -159,6 +164,7 @@ public final class NetherFloorBandFeatures {
         ChunkPos chunkPos = chunk.getPos();
         WorldGenLevel band = bandLevel(level, chunk, entry, carve, offset, height);
         WorldGenLevel ceilingBand = stoneCeilingAsNetherrack(band);
+        WorldGenLevel growthBand = bandLevel(level, chunk, entry, carve, offset, height, true);
         WorldGenLevel glowstoneBand = homeChunkOnly(ceilingBand, chunkPos);
 
         WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(level.getSeed()));
@@ -190,7 +196,16 @@ public final class NetherFloorBandFeatures {
                 if (glowstoneOnly) {
                     break;
                 }
-                placeOne(feature, levelFor(feature, band, ceilingBand), generator, random, decorationSeed, index++, step, origin);
+                ResourceKey<PlacedFeature> key = feature.unwrapKey().orElse(null);
+                if (key != null && NetherFloorFeatureInventory.mayGrowAboveBand(
+                        key.location().getNamespace(), key.location().getPath())) {
+                    WorldGenLevel placement = levelFor(feature, band, ceilingBand);
+                    WorldGenLevel growth = levelFor(feature, growthBand, stoneCeilingAsNetherrack(growthBand));
+                    placeRooted(feature, placement, growth, generator, random, decorationSeed, index++, step, origin,
+                            root -> allowed(level, chunk, chunkPos, entry, carve, root.offset(0, offset, 0)));
+                } else {
+                    placeOne(feature, levelFor(feature, band, ceilingBand), generator, random, decorationSeed, index++, step, origin);
+                }
             }
             int glowIndex = NetherFloorFeatureInventory.GLOWSTONE_SEED_SLOT;
             for (Holder<PlacedFeature> feature : glowstone) {
@@ -317,6 +332,35 @@ public final class NetherFloorBandFeatures {
         }
     }
 
+    /**
+     * Same lazy modifier stream, biome check and RNG order as vanilla PlacedFeature, but grant a different world
+     * view only to a configured feature whose own candidate origin lies in the carved band. Placement modifiers
+     * continue to see band height, so no new candidates can be scattered in the Overworld above it.
+     */
+    private static void placeRooted(Holder<PlacedFeature> holder, WorldGenLevel placement, WorldGenLevel growth,
+            ChunkGenerator generator, WorldgenRandom random, long decorationSeed, int index, int step, BlockPos origin,
+            java.util.function.Predicate<BlockPos> rooted) {
+        random.setFeatureSeed(decorationSeed, index, step);
+        PlacedFeature feature = holder.value();
+        String name = holder.unwrapKey().map(k -> k.location().getPath()).orElse("?");
+        ATTEMPTS.computeIfAbsent(name, n -> new AtomicLong()).incrementAndGet();
+        PlacementContext context = new PlacementContext(placement, generator, Optional.of(feature));
+        Stream<BlockPos> stream = Stream.of(origin);
+        for (PlacementModifier modifier : feature.placement()) {
+            stream = stream.flatMap(pos -> modifier.getPositions(context, random, pos));
+        }
+        boolean[] placed = { false };
+        stream.forEach(pos -> {
+            // Non-rooted candidates keep exactly the previous guarded behavior and random consumption.
+            if (feature.feature().value().place(rooted.test(pos) ? growth : placement, generator, random, pos)) {
+                placed[0] = true;
+            }
+        });
+        if (placed[0]) {
+            PLACED.computeIfAbsent(name, n -> new AtomicLong()).incrementAndGet();
+        }
+    }
+
     /** The Nether biomes present in the chunk's carved range, in a fixed order. */
     private static List<Holder<Biome>> netherBiomesIn(ChunkAccess chunk, int fromY, int toY) {
         Map<NetherFloorSurfaceRules.NetherBiome, Holder<Biome>> found = new TreeMap<>();
@@ -344,7 +388,14 @@ public final class NetherFloorBandFeatures {
     static WorldGenLevel bandLevel(
             WorldGenLevel real, ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry,
             NetherFloorOverlayTerrain.CarveResult carve, int offset, int height) {
+        return bandLevel(real, chunk, entry, carve, offset, height, false);
+    }
+
+    private static WorldGenLevel bandLevel(
+            WorldGenLevel real, ChunkAccess chunk, NetherFloorOverlayRegistry.Entry entry,
+            NetherFloorOverlayTerrain.CarveResult carve, int offset, int height, boolean rootedGrowth) {
         ChunkPos home = chunk.getPos();
+        int visibleHeight = rootedGrowth ? real.getMaxBuildHeight() - offset : height;
         InvocationHandler handler = (proxy, method, args) -> {
             String name = method.getName();
             int argc = args == null ? 0 : args.length;
@@ -357,12 +408,12 @@ public final class NetherFloorBandFeatures {
                     break;
                 case "getHeight":
                     if (argc == 0) {
-                        return height;
+                        return visibleHeight;
                     }
                     break;
                 case "getMaxBuildHeight":
                     if (argc == 0) {
-                        return height;
+                        return visibleHeight;
                     }
                     break;
                 case "getMinSection":
@@ -380,20 +431,20 @@ public final class NetherFloorBandFeatures {
                     break;
                 case "getMaxSection":
                     if (argc == 0) {
-                        return SectionPos.blockToSectionCoord(height - 1) + 1;
+                        return SectionPos.blockToSectionCoord(visibleHeight - 1) + 1;
                     }
                     break;
                 case "getSectionsCount":
                     if (argc == 0) {
-                        return SectionPos.blockToSectionCoord(height - 1) + 1;
+                        return SectionPos.blockToSectionCoord(visibleHeight - 1) + 1;
                     }
                     break;
                 case "isOutsideBuildHeight":
                     if (argc == 1 && args[0] instanceof BlockPos p) {
-                        return p.getY() < 0 || p.getY() >= height;
+                        return p.getY() < 0 || p.getY() >= visibleHeight;
                     }
                     if (argc == 1 && args[0] instanceof Integer y) {
-                        return y < 0 || y >= height;
+                        return y < 0 || y >= visibleHeight;
                     }
                     break;
                 default:
@@ -412,7 +463,7 @@ public final class NetherFloorBandFeatures {
                 }
             }
             if (isWrite(name) && argc > 0 && shifted[0] instanceof BlockPos target
-                    && !allowed(real, chunk, home, entry, carve, target)) {
+                    && !allowed(real, chunk, home, entry, carve, target, rootedGrowth)) {
                 WRITES_DROPPED.incrementAndGet();
                 return Boolean.FALSE;
             }
@@ -454,6 +505,15 @@ public final class NetherFloorBandFeatures {
     static boolean allowed(
             WorldGenLevel real, ChunkAccess chunk, ChunkPos home, NetherFloorOverlayRegistry.Entry entry,
             NetherFloorOverlayTerrain.CarveResult carve, BlockPos target) {
+        return allowed(real, chunk, home, entry, carve, target, false);
+    }
+
+    private static boolean allowed(
+            WorldGenLevel real, ChunkAccess chunk, ChunkPos home, NetherFloorOverlayRegistry.Entry entry,
+            NetherFloorOverlayTerrain.CarveResult carve, BlockPos target, boolean rootedGrowth) {
+        if (real.isOutsideBuildHeight(target)) {
+            return false;
+        }
         int cx = SectionPos.blockToSectionCoord(target.getX());
         int cz = SectionPos.blockToSectionCoord(target.getZ());
         int distance = Math.max(Math.abs(cx - home.x), Math.abs(cz - home.z));
@@ -483,7 +543,12 @@ public final class NetherFloorBandFeatures {
         }
         boolean deepDark = NetherFloorOverlayTerrain.shouldPreserveOriginal(destination.getNoiseBiome(
                 QuartPos.fromBlock(target.getX()), QuartPos.fromBlock(target.getY()), QuartPos.fromBlock(target.getZ())));
-        return NetherFloorFeatureInventory.allowWrite(
-                distance, neighbourDone, target.getY(), carve.firstCarvedY(), carveTopFloor, deepDark);
+        if (!rootedGrowth) {
+            return NetherFloorFeatureInventory.allowWrite(
+                    distance, neighbourDone, target.getY(), carve.firstCarvedY(), carveTopFloor, deepDark);
+        }
+        return NetherFloorFeatureInventory.allowGrowthWrite(distance, neighbourDone, target.getY(),
+                carve.firstCarvedY(), carveTopFloor, deepDark, true, real.getMaxBuildHeight(),
+                target.getY() < carveTopFloor || real.getBlockState(target).canBeReplaced());
     }
 }

@@ -43,8 +43,8 @@ import net.minecraft.world.level.levelgen.structure.structures.NetherFortressPie
  * <ul>
  *   <li>only in an Overworld the overlay is registered for, never in the real Nether, never in an Overworld
  *       without the overlay, and never in the preset's own Overworld;</li>
- *   <li>every piece must fit the carved band across its whole footprint, at one height for the whole
- *       fortress, and keep clear of preserved Deep Dark ({@link NetherFloorOverlayFortressFit}); a fortress
+ *   <li>the fortress footprint and its start piece's floor must be rooted in the carved band; upper pieces
+ *       may span above it within the world's build height, and keep clear of preserved Deep Dark ({@link NetherFloorOverlayFortressFit}); a fortress
  *       where any piece fails does not start;</li>
  *   <li>the start piece's own overlay biome must be one of the Nether biomes that carry fortresses.</li>
  * </ul>
@@ -143,7 +143,8 @@ public final class NetherFloorOverlayFortressStructure extends Structure impleme
         int firstCarvedY = firstCarvedY(context.heightAccessor().getMinBuildHeight());
         NetherFloorOverlayFortressFit.CarveTops tops = NetherFloorOverlayFortressFit.CarveTops.over(boxes,
                 (x, z) -> NetherFloorOverworldPreset.seamHeight(randomState, x, z, entry.bounds()));
-        int highestBase = NetherFloorOverlayFortressFit.highestBase(boxes, tops, firstCarvedY);
+        int highestBase = NetherFloorOverlayFortressFit.highestRootedBase(boxes, boxOf(startPiece.getBoundingBox()), tops, firstCarvedY,
+                context.heightAccessor().getMaxBuildHeight());
         if (highestBase < firstCarvedY) {
             REJECTED_BAND.incrementAndGet();
             return Optional.empty();
@@ -168,7 +169,8 @@ public final class NetherFloorOverlayFortressStructure extends Structure impleme
         Climate.Sampler sampler = randomState.sampler();
         BlockPos center = startPiece.getBoundingBox().getCenter();
         Holder<Biome> startBiome = NetherFloorOverlayBiomes.resolve(biomeSource, entry,
-                QuartPos.fromBlock(center.getX()), QuartPos.fromBlock(center.getY()), QuartPos.fromBlock(center.getZ()), sampler);
+                QuartPos.fromBlock(center.getX()), QuartPos.fromBlock(startPiece.getBoundingBox().minY()),
+                QuartPos.fromBlock(center.getZ()), sampler);
         if (!startBiome.is(BiomeTags.HAS_NETHER_FORTRESS)) {
             REJECTED_BIOME.incrementAndGet();
             return Optional.empty();

@@ -25,9 +25,10 @@ Turning a switch off only affects chunks generated afterwards.
    `.../ruined_portal_nether`).
 3. **Band-relative height.** Vanilla's Nether heights are mapped onto the band from its lower
    edge (Nether Y 0 is the band's lowest row).
-4. **Fit against the actual carve.** Every piece box is checked on every column it covers,
-   using the same carve top the terrain computes. A far piece that does not fit rejects the
-   whole structure.
+4. **Fit against the actual carve and world height.** The common base and start floor of a
+   bastion are rooted in the carved band, and the terrain-reading root of a fossil or ruined
+   portal remains in the unblended band. Upper geometry may extend beyond the band; every
+   complete piece box must fit the real world's build height.
 5. **Clear of Deep Dark.** Every quart cell in, under and two cells around each piece is
    checked against the Overworld biome source; one Deep Dark cell rejects the start.
 6. **Writes are kept.** Each structure's `placeInChunk` writes are recorded per chunk, like the
@@ -40,8 +41,8 @@ Turning a switch off only affects chunks generated afterwards.
 **Bastion remnant.** Vanilla's jigsaw layout is built first (size 6, max distance 80, liquid
 settings `ignore_waterlogging` because the band's margin can hold Overworld aquifer water and
 the real Nether has none). The whole layout is then moved to a random base between the band's
-first carved row and the highest base where every piece's top is below its columns' carve
-top, as the fortress does. The structure set is a random spread with spacing 27 and separation
+first carved row and the highest rooted base that fits every piece within world height,
+as the fortress does. The structure set is a random spread with spacing 27 and separation
 4, and an exclusion zone of 8 chunks around the overlay fortress's set, so the fortress
 placement is unchanged and the two do not normally overlap.
 
@@ -62,8 +63,9 @@ and drips vanilla writes around the template (13 blocks out from the centre, 12 
 
 Structures generate before the overlay's near-seam carve, which blends Nether terrain into the
 Overworld over the 8 rows below the carve top. Fossils and portals settle on terrain, so they
-only start where every box lies in rows that end up as pure Nether terrain: at or above the
-first carved row and below the carve top less those 8 rows, on every column. Those rows carry
+only start where their terrain-reading root lies in rows that end up as pure Nether terrain:
+at or above the first carved row and below the carve top less those 8 rows, on every column.
+Their upper geometry may extend beyond these rows within world height. Those rows carry
 the same terrain whichever pass carves them. Fossils need the seam above Nether Y 32 plus the
 taper, so they mostly appear where the band is deep (inland, under high continentalness).
 
@@ -84,8 +86,7 @@ fresh disposable world for each run and never an existing save.
    - `/locate structure netherdepths:nether_floor_overlay_ruined_portal`
 3. Go to each result so its chunks load, then run `/netherdepths structures 8`.
 4. A positive occurrence must show, for that structure:
-   - at least one start, with pieces inside the band and clear of Deep Dark equal to the piece
-     count;
+   - at least one start rooted in the band, with all pieces within world height and clear of Deep Dark;
    - bastion: blackstone family blocks above 0, gilded blackstone, and chests with
      `chests/bastion_*` loot; piglins and hoglins nearby are expected from the band's biomes
      but are not claimed until seen;

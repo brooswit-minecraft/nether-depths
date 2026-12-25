@@ -126,6 +126,31 @@ public final class NetherFloorFeatureInventory {
         return "minecraft".equals(namespace) && CEILING_FEATURES.contains(featurePath);
     }
 
+    /** Discrete rooted growth or formations, not ore/rock blobs, lava, or the terrain overlay itself. */
+    public static boolean mayGrowAboveBand(String namespace, String featurePath) {
+        return "minecraft".equals(namespace) && switch (featurePath) {
+            case "crimson_fungi", "warped_fungi", "twisting_vines", "weeping_vines",
+                    "crimson_forest_vegetation", "warped_forest_vegetation", "nether_sprouts",
+                    "brown_mushroom_nether", "red_mushroom_nether", "brown_mushroom_normal",
+                    "red_mushroom_normal", "patch_crimson_roots", "basalt_pillar",
+                    "small_basalt_columns", "large_basalt_columns" -> true;
+            default -> false;
+        };
+    }
+
+    /** The only additional write permission for a rooted growth run; existing chunk and Deep Dark guards still apply. */
+    public static boolean allowGrowthWrite(int chunkDistance, boolean neighbourDone, int y, int firstCarvedY,
+            int carveTopFloor, boolean deepDark, boolean rooted, int worldMaxY, boolean replaceable) {
+        if (y >= worldMaxY || carveTopFloor == Integer.MIN_VALUE) {
+            return false;
+        }
+        if (allowWrite(chunkDistance, neighbourDone, y, firstCarvedY, carveTopFloor, deepDark)) {
+            return true;
+        }
+        return rooted && replaceable && !deepDark && y >= firstCarvedY
+                && chunkDistance <= 1 && (chunkDistance == 0 || neighbourDone) && y >= carveTopFloor;
+    }
+
     /** True when the band pass places this feature in its own glowstone slots, after the step's other features. */
     public static boolean placedAsGlowstone(String namespace, String featurePath) {
         return "minecraft".equals(namespace) && classify(featurePath) == Handling.GLOWSTONE;

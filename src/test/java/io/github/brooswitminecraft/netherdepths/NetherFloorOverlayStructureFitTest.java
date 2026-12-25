@@ -132,4 +132,15 @@ class NetherFloorOverlayStructureFitTest {
         assertEquals(-64, NetherFloorOverlayStructureFit.bandY(0, -64.0));
         assertEquals(46, NetherFloorOverlayStructureFit.bandY(46, 0.0));
     }
+
+    @Test
+    void templateRootMustFitButRoofMayCrossBand() {
+        var box = new NetherFloorOverlayFortressFit.Box(0, -36, 0, 10, 18, 10);
+        var tops = NetherFloorOverlayFortressFit.CarveTops.over(java.util.List.of(box), (x, z) -> -10);
+        assertTrue(NetherFloorOverlayStructureFit.rootedTemplate(box, tops, -59, -35, 320));
+        assertFalse(NetherFloorOverlayStructureFit.insideUnblended(box, tops, -59));
+        assertFalse(NetherFloorOverlayStructureFit.rootedTemplate(box, tops, -59, -10, 320));
+        assertFalse(NetherFloorOverlayStructureFit.rootedTemplate(box, tops, -59, -35, 18));
+        assertFalse(NetherFloorOverlayStructureFit.rootedTemplate(box, tops, -35, -35, 320));
+    }
 }
