@@ -51,13 +51,15 @@ jobs:
         mode: [variants]
         setup: [""]
         seed: [0, 1, 2]
-        extra: ["--rounds 2 --real-ties", "--rounds 4 --real-ties --workers 3", "--rounds 2"]
+        extra: ["--rounds 2 --real-ties", "--rounds 4 --real-ties --workers 3"]
         include:
           - {mode: variants, setup: "--with-ftf", seed: 0, extra: "--rounds 2 --expire 23 --real-ties"}
           - {mode: variants, setup: "--with-ftf", seed: 1, extra: "--rounds 2 --expire 23 --real-ties"}
           - {mode: variants, setup: "--with-ftf", seed: 2, extra: "--rounds 2 --expire 23 --real-ties"}
           - {mode: time, setup: "", seed: 0, extra: "--rounds 5"}
           - {mode: time, setup: "", seed: 0, extra: "--rounds 5 "}
+          - {mode: time, setup: "--with-ftf", seed: 0, extra: "--rounds 5"}
+          - {mode: time, setup: "--with-ftf", seed: 0, extra: "--rounds 5 "}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5

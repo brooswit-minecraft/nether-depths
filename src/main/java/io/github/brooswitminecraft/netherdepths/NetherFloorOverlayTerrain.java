@@ -392,8 +392,8 @@ public final class NetherFloorOverlayTerrain {
         int firstOverlayY = firstOverlayY(minY);
         int firstCarvedY = NetherFloorBoundarySmoothing.firstCarvedY(minY, firstOverlayY);
         NetherFloorProfiledDensity netherDensity = NetherFloorProfiledDensity.of(entry);
-        NetherFloorBoundaryField field = NetherFloorBoundaryField.forPass(
-                chunk, deep, entry, activeRandomState, biomeSource, firstCarvedY, (int) Math.ceil(entry.bounds().upperY()));
+        NetherFloorBoundaryField field = NetherFloorBoundaryField.build(
+                chunkPos, entry, activeRandomState, biomeSource, firstCarvedY, (int) Math.ceil(entry.bounds().upperY()));
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         BitSet carvedAir = NetherFloorFluidExposure.newCarvedAirSet(chunk.getHeight());
         // Blocks an overlay fortress already wrote here (the near-seam pass runs after structures).
@@ -404,7 +404,7 @@ public final class NetherFloorOverlayTerrain {
             int x = chunkPos.getMinBlockX() + dx;
             for (int dz = 0; dz < 16; dz++) {
                 int z = chunkPos.getMinBlockZ() + dz;
-                double seam = field.seam(x, z);
+                double seam = NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, entry.bounds());
                 int seamFloor = (int) Math.floor(seam);
                 int marginSplit = marginSplitY(firstOverlayY, seamFloor);
                 double carveTop = field.carveTop(x, z, seam);

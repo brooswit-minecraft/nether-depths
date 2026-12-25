@@ -3,11 +3,14 @@ package io.github.brooswitminecraft.netherdepths;
 import it.unimi.dsi.fastutil.longs.Long2ByteLinkedOpenHashMap;
 
 /**
- * One worker's most recently asked Deep Dark cells, for a world whose climate can change its answer
- * ({@link NetherFloorSteadyClimate}). FreeTerraForged answers slightly differently before an area's terrain exists
- * than after, so which answer a chunk gets, the first one or a new one, decides where its carve blends near Deep
- * Dark. That is part of what a seed generates: how many cells are kept, in which order they are dropped, and that a
- * worker sees only its own must all stay as they are.
+ * One worker's most recently asked Deep Dark cells: neighbouring chunks' padded grids overlap, and both carve passes
+ * of a chunk read the same grid.
+ *
+ * <p>Which cells are asked again, and in which order, is part of what a seed generates. FreeTerraForged answers
+ * slightly differently before an area's terrain exists than after. Minecraft's own biome search keeps the biome its
+ * thread found last at an exact tie, so a cell where Deep Dark ties with another biome answers whatever the cell asked
+ * before it answered. How many cells are kept, in which order they are dropped, and that a worker sees only its own
+ * must therefore all stay as they are; a cache shared by all workers gives a few chunks other blocks.
  *
  * <p>No Minecraft imports, so it is unit-testable. Not thread-safe: each worker has its own.
  */
