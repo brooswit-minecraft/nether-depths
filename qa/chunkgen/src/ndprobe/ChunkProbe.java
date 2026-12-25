@@ -40,6 +40,7 @@ import net.minecraft.world.level.chunk.storage.ChunkSerializer;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
@@ -109,6 +110,9 @@ public final class ChunkProbe {
     private static int dropped;
 
     private static List<?> climateCaches() throws Exception {
+        if (!ModList.get().isLoaded("freeterraforged")) {
+            return List.of();
+        }
         var field = Class.forName("etcodehome.freeterraforged.concurrent.cache.CacheManager").getDeclaredField("CACHES");
         field.setAccessible(true);
         return List.copyOf((List<?>) field.get(null));
