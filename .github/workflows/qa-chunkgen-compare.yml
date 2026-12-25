@@ -48,15 +48,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [repeat]
-        seed: [0, 1, 2]
-        setup: ["", "--with-ftf"]
-        extra: ["--rounds 2"]
-        include:
-          - {mode: time, seed: 0, setup: "", extra: "--rounds 3"}
-          - {mode: time, seed: 0, setup: "", extra: "--rounds 3 "}
-          - {mode: time, seed: 0, setup: "--with-ftf", extra: "--rounds 3"}
-          - {mode: time, seed: 0, setup: "--with-ftf", extra: "--rounds 3 "}
+        mode: [trace]
+        seed: [1]
+        setup: ["--with-ftf"]
+        extra: ["--chunks 19822,-43,20474"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5

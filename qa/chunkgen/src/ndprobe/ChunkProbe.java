@@ -68,6 +68,7 @@ public final class ChunkProbe {
             } else {
                 run(server);
             }
+            ChunkTrace.close();
             say("DONE");
         } catch (Throwable error) {
             error.printStackTrace();

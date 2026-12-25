@@ -5,12 +5,14 @@ MODE is equal (one generation worker, chunks asked for one by one in a fixed ord
 chunks asked for together, builds taking turns) or profile (one flight recording per build).
 """
 import argparse
+import array
 import collections
 import gzip
 import os
 import re
 import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import zipfile
@@ -204,6 +206,51 @@ def repeat(root, common, base, new, preset, out, label, seed, rounds):
     notice(f"{label} repeat {seed}", "\n".join(report))
 
 
+def trace(root, common, base, new, preset, out, label, seed, at):
+    """Where one block's history parts: the chunks around it after every generation step, in both builds."""
+    block = [int(n) for n in at.split(",")]
+    events = {}
+    for name, jar in (("base", base), ("new", new)):
+        path = out / f"trace-{name}.gz"
+        lines = run(root, [*common, jar], seed,
+                    ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
+                     f"-Dndprobe.out={out / (name + '.txt')}", "-Dndprobe.fixedTies=true", f"-Dndprobe.trace={at}", f"-Dndprobe.traceOut={path}"], preset)
+        steps, notes = [], []
+        with gzip.open(path) as f:
+            def text():
+                return f.read(struct.unpack(">H", f.read(2))[0]).decode()
+            while (kind := text()) != "E":
+                if kind == "S":
+                    step = text()
+                    x, z = struct.unpack(">ii", f.read(8))
+                    steps.append((step, x, z, array.array("i", f.read(4 * 128 * 256))))
+                    notes.append(f"-- {len(steps)} {step}: {x},{z}")
+                else:
+                    notes.append(text())
+        events[name] = steps, notes
+    left, right = events["base"][0], events["new"][0]
+    report = [f"steps {len(left)} and {len(right)}, same order {[s[:3] for s in left] == [s[:3] for s in right]}"]
+    known = set()
+    for number, (a, b) in enumerate(zip(left, right), 1):
+        if a[3] != b[3]:
+            cells = [(a[1] * 16 + (i & 15), (i >> 8) - 64, a[2] * 16 + ((i >> 4) & 15)) for i in range(len(a[3])) if a[3][i] != b[3][i]]
+            fresh = [c for c in cells if c not in known]
+            if fresh:
+                known.update(fresh)
+                ids = [(a[3][i], b[3][i]) for i in range(len(a[3])) if a[3][i] != b[3][i]][:6]
+                report.append(f"{number} {a[0]}: chunk {a[1]},{a[2]} {len(cells)} differ, {len(fresh)} new {fresh[:8]} ids (big endian) {[(struct.unpack('>I', struct.pack('<i', p))[0], struct.unpack('>I', struct.pack('<i', q))[0]) for p, q in ids]}")
+    notice(f"{label} trace steps", "\n".join(report)[:3900])
+    for name in events:
+        notes = events[name][1]
+        writes = [f"after {next((n for n in reversed(notes[:i]) if n.startswith('--')), 'start')} | {l}" for i, l in enumerate(notes) if l.startswith("write")]
+        notice(f"{label} trace writes {name}", "\n".join(l[:900] for l in writes)[:3900])
+    keep = {name: [l for l in events[name][1] if l.startswith(("weight", "carveTop"))] for name in events}
+    differ = [f"{i}: {p} | {q}" for i, (p, q) in enumerate(zip(keep["base"], keep["new"])) if p != q]
+    notice(f"{label} trace field", f"{len(keep['base'])} and {len(keep['new'])} answers, {len(differ)} differ in order\n" + "\n".join(differ[:18]) + "\nbase column: "
+           + "; ".join(l for l in keep["base"] if f" {block[0]},{block[2]} " in l or f" {block[0]},{block[1]},{block[2]} " in l)[:900] + "\nnew column: "
+           + "; ".join(l for l in keep["new"] if f" {block[0]},{block[2]} " in l or f" {block[0]},{block[1]},{block[2]} " in l)[:900])
+
+
 def timing(root, common, base, new, preset, label, rounds):
     figures = collections.defaultdict(lambda: collections.defaultdict(list))
     for number in range(rounds):
@@ -265,7 +312,7 @@ def profile(root, common, base, new, preset, out, label):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["equal", "time", "profile", "ties", "stability", "repeat"])
+    parser.add_argument("mode", choices=["equal", "time", "profile", "ties", "stability", "repeat", "trace"])
     parser.add_argument("--base", required=True, type=Path)
     parser.add_argument("--new", required=True, type=Path)
     parser.add_argument("--ftf", required=True, type=Path)
@@ -293,6 +340,8 @@ def main():
             notice(f"{label} {args.mode} {EQUAL_SEEDS[args.seed or 0]} {name}", "\n".join(l for l in lines if l != "DONE"))
     elif args.mode == "repeat":
         repeat(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds)
+    elif args.mode == "trace":
+        trace(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.chunks)
     elif args.mode == "time":
         timing(root, common, args.base, args.new, preset, label, args.rounds)
     else:
