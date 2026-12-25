@@ -58,7 +58,9 @@ public final class NetherFloorBoundaryField {
 
     /**
      * The real, unsmoothed seam of the chunk's own columns, index {@code relZ * 16 + relX}, or {@code null} where the
-     * climate can change its answers: there each column is asked when it is carved ({@link #seam}).
+     * climate can change its answers: there each column is asked when it is carved ({@link #seam}). FreeTerraForged
+     * keeps a few recent answers per worker and builds terrain when asked, so a question left out or asked earlier
+     * changes what it answers later; every seam is therefore asked in the same place and order as without this field.
      */
     private final double[] columnSeam;
 
