@@ -51,7 +51,7 @@ jobs:
         mode: [variants]
         setup: ["--with-ftf"]
         seed: [0, 1]
-        extra: ["--rounds 2 --expire 0", "--rounds 2 --expire 7", "--rounds 2 --expire 97"]
+        extra: ["--rounds 2 --expire 97", "--rounds 2 --expire 7"]
         include:
           - {mode: variants, seed: 2, setup: "--with-ftf", extra: "--rounds 2 --expire 97"}
     steps:

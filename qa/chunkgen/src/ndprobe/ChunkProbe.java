@@ -42,6 +42,7 @@ import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 
 /** QA only. Generates new chunks before the first tick, times them, writes one line of hashes per chunk, stops. */
@@ -53,6 +54,22 @@ public final class ChunkProbe {
 
     public ChunkProbe(IEventBus bus) {
         NeoForge.EVENT_BUS.addListener(ChunkProbe::started);
+        if (Integer.getInteger("ndprobe.expire") != null) {
+            NeoForge.EVENT_BUS.addListener(ChunkProbe::oneWorker);
+        }
+    }
+
+    /** Before the levels exist, so every chunk stage runs on it. */
+    private static void oneWorker(ServerAboutToStartEvent event) {
+        try {
+            var executor = MinecraftServer.class.getDeclaredField("executor");
+            executor.setAccessible(true);
+            OneWorker one = new OneWorker();
+            executor.set(event.getServer(), one);
+            OneWorker.active = one;
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     private static void started(ServerStartedEvent event) {
@@ -91,6 +108,7 @@ public final class ChunkProbe {
     }
 
     private static void dropCaches() throws Exception {
+        OneWorker.active.submit(() -> { }).get(); // whatever it still had to do is done
         for (Object cache : climateCaches()) {
             var lifetime = cache.getClass().getDeclaredField("lifetimeMS");
             lifetime.setAccessible(true);
@@ -146,6 +164,7 @@ public final class ChunkProbe {
                 ((AutoCloseable) cache).close(); // cancels its timer, nothing else
             }
             dropCaches();
+            OneWorker.active.fresh();
         }
         for (Grid grid : grids) {
             long[] cpu = cpu();
