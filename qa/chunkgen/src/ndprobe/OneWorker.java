@@ -24,6 +24,12 @@ public final class OneWorker extends AbstractExecutorService {
         });
     }
 
+    /** The chunk storage hands a small file check to the pool and the worker waits for it: that stays on the pool. */
+    public static boolean askedByStorage() {
+        return StackWalker.getInstance().walk(frames -> frames.limit(6)
+                .anyMatch(frame -> frame.getClassName().endsWith(".IOWorker")));
+    }
+
     void fresh() throws InterruptedException {
         ExecutorService old = worker;
         worker = start();

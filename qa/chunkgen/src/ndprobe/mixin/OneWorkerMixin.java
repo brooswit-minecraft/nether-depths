@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class OneWorkerMixin {
     @Inject(method = "backgroundExecutor", at = @At("HEAD"), cancellable = true)
     private static void ndprobe$one(CallbackInfoReturnable<ExecutorService> found) {
-        if (OneWorker.active != null) {
+        if (OneWorker.active != null && !OneWorker.askedByStorage()) {
             found.setReturnValue(OneWorker.active);
         }
     }

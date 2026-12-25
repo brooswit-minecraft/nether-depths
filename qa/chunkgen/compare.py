@@ -72,7 +72,7 @@ def run(root, jars, seed, jvm, preset=None, port=25599):
     server = subprocess.Popen(["bash", "run.sh", "nogui"], cwd=root, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     try:
-        stdout, _ = server.communicate(timeout=900)
+        stdout, _ = server.communicate(timeout=600)
     except subprocess.TimeoutExpired:
         for pid in subprocess.run(["pgrep", "-x", "java"], capture_output=True, text=True).stdout.split():
             stacks = subprocess.run(["jstack", pid], capture_output=True, text=True).stdout.split("\n\n")
