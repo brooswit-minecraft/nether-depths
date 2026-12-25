@@ -9,6 +9,7 @@ import array
 import collections
 import concurrent.futures
 import gzip
+import hashlib
 import os
 import re
 import shutil
@@ -211,30 +212,42 @@ def repeat(root, common, base, new, preset, out, label, seed, rounds):
     notice(f"{label} repeat {seed}", "\n".join(report))
 
 
-def variants(root, common, base, new, preset, out, label, seed, rounds):
+def variants(root, common, base, new, preset, out, label, seed, rounds, expire=None):
     """Many fresh worlds of both builds, two servers at once: every version of a chunk and how often each build made it.
     The names are content hashes, so several jobs can be added up."""
     twin = root.with_name("server-new")
     shutil.copytree(root, twin, symlinks=True)
     made = {"base": [], "new": []}
+    clock = [f"-Dndprobe.expire={expire}"] if expire is not None else []
+    said = collections.Counter()
 
     def generate(name, where, jar, port, number):
         path = out / f"{label}-{seed}-{name}{number}.txt"
-        run(where, [*common, jar], seed,
+        lines = run(where, [*common, jar], seed,
             ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
-             f"-Dndprobe.out={path}", "-Dndprobe.fixedTies=true"], preset, port)
+             f"-Dndprobe.out={path}", "-Dndprobe.fixedTies=true", *clock], preset, port)
         made[name].append(read(path))
+        said.update(f"{name} {l}" for l in lines if l.startswith("expire "))
     for number in range(rounds):
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             for job in [pool.submit(generate, "base", root, base, 25599, number), pool.submit(generate, "new", twin, new, 25598, number)]:
                 job.result()
     report = [f"seed {seed}, {rounds} fresh worlds per build, {len(made['base'][0])} chunks each"]
+    report += [f"{line} x{n}" for line, n in sorted(said.items())]
+    for part in ("=blocks", "=bytes"):
+        for name in made:
+            whole = collections.Counter(hashlib.sha256("".join(f"{k}{v[1].get(part)}" for k, v in sorted(f.items())).encode())
+                                        .hexdigest()[:8] for f in made[name])
+            report.append(f"whole world {part} {name}: " + " ".join(f"{h}x{n}" for h, n in sorted(whole.items())))
+    first = len(report)
     for part in ("=blocks", "=biomes", "structures", "=entities", "=bytes"):
         for key in made["base"][0]:
             counts = {name: collections.Counter(str(f[key][1].get(part))[:5] for f in made[name]) for name in made}
             if len({*counts["base"], *counts["new"]}) > 1:
                 show = {name: " ".join(f"{h}x{n}" for h, n in sorted(c.items())) for name, c in counts.items()}
                 report.append(f"{key[0]},{key[1]} {part} base[{show['base']}] new[{show['new']}]")
+    if len(report) == first:
+        report.append("every world identical, both builds: blocks, biomes, structures, entities, bytes")
     notice(f"{label} variants {seed}", "\n".join(report))
 
 
@@ -365,6 +378,7 @@ def main():
     parser.add_argument("--chunks", default="", help="ties: x,z;x,z")
     parser.add_argument("--fixed-ties", action="store_true", help="biome ties and bee nests decided the same way every time")
     parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--expire", type=int, help="variants with FreeTerraForged: stop its cache timer, drop its cache every N chunks")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -385,7 +399,7 @@ def main():
     elif args.mode == "repeat":
         repeat(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds)
     elif args.mode == "variants":
-        variants(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds)
+        variants(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.rounds, args.expire)
     elif args.mode == "trace":
         trace(root, common, args.base, args.new, preset, out, label, EQUAL_SEEDS[args.seed or 0], args.chunks)
     elif args.mode == "time":

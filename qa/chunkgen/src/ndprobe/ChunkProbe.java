@@ -77,6 +77,38 @@ public final class ChunkProbe {
         server.halt(false);
     }
 
+    /** FreeTerraForged drops cached terrain by the clock (60 s, looked at every 20 s) and answers a climate question
+     *  differently afterwards. With ndprobe.expire=N the timers are stopped and everything cached is dropped after every
+     *  N asked chunks instead (0: never), so two worlds go through the same states. */
+    private static final Integer EXPIRE = Integer.getInteger("ndprobe.expire");
+    private static int asked;
+    private static int dropped;
+
+    private static List<?> climateCaches() throws Exception {
+        var field = Class.forName("etcodehome.freeterraforged.concurrent.cache.CacheManager").getDeclaredField("CACHES");
+        field.setAccessible(true);
+        return List.copyOf((List<?>) field.get(null));
+    }
+
+    private static void dropCaches() throws Exception {
+        for (Object cache : climateCaches()) {
+            var lifetime = cache.getClass().getDeclaredField("lifetimeMS");
+            lifetime.setAccessible(true);
+            long usual = lifetime.getLong(cache);
+            lifetime.setLong(cache, -3_600_000L);
+            cache.getClass().getMethod("poll").invoke(cache);
+            lifetime.setLong(cache, usual);
+        }
+        dropped++;
+    }
+
+    private static void ask(ServerLevel level, int x, int z, ChunkStatus status) throws Exception {
+        level.getChunk(x, z, status, true);
+        if (EXPIRE != null && EXPIRE > 0 && ++asked % EXPIRE == 0) {
+            dropCaches();
+        }
+    }
+
     private static void say(String line) {
         System.out.println("NDPROBE " + line);
     }
@@ -109,6 +141,12 @@ public final class ChunkProbe {
                 }
             }
         }
+        if (EXPIRE != null) {
+            for (Object cache : climateCaches()) {
+                ((AutoCloseable) cache).close(); // cancels its timer, nothing else
+            }
+            dropCaches();
+        }
         for (Grid grid : grids) {
             long[] cpu = cpu();
             long wall = System.nanoTime();
@@ -117,7 +155,7 @@ public final class ChunkProbe {
                 // fixed order and three chunks past the edge, before anything asks for a full chunk.
                 for (int z = grid.z - grid.radius - 3; z <= grid.z + grid.radius + 3; z++) {
                     for (int x = grid.x - grid.radius - 3; x <= grid.x + grid.radius + 3; x++) {
-                        level.getChunk(x, z, ChunkStatus.FEATURES, true);
+                        ask(level, x, z, ChunkStatus.FEATURES);
                     }
                 }
             }
@@ -126,7 +164,7 @@ public final class ChunkProbe {
             }
             for (int z = grid.z - grid.radius; z <= grid.z + grid.radius; z++) {
                 for (int x = grid.x - grid.radius; x <= grid.x + grid.radius; x++) {
-                    level.getChunk(x, z, ChunkStatus.FULL, true);
+                    ask(level, x, z, ChunkStatus.FULL);
                 }
             }
             wall = System.nanoTime() - wall;
@@ -134,6 +172,9 @@ public final class ChunkProbe {
             int side = 2 * grid.radius + 1;
             say(String.format(Locale.ROOT, "grid %s chunks=%d wall_ms=%.1f threads_cpu_ms=%.1f process_cpu_ms=%.1f",
                     grid.name, side * side, wall / 1e6, (after[0] - cpu[0]) / 1e6, (after[1] - cpu[1]) / 1e6));
+        }
+        if (EXPIRE != null) {
+            say("expire every=" + EXPIRE + " caches=" + climateCaches().size() + " dropped=" + dropped + " asked=" + asked);
         }
         String out = System.getProperty("ndprobe.out");
         if (out == null) {
