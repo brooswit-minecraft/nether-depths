@@ -56,7 +56,10 @@ public final class NetherFloorBoundaryField {
     private final int qnz;
     private final double[] deepDark;
 
-    /** The real, unsmoothed seam of the chunk's own columns, index {@code relZ * 16 + relX}. */
+    /**
+     * The real, unsmoothed seam of the chunk's own columns, index {@code relZ * 16 + relX}, or {@code null} where the
+     * climate can change its answers: there each column is asked when it is carved ({@link #seam}).
+     */
     private final double[] columnSeam;
 
     /** What this field was computed from; {@code null} only in {@link #none}. */
@@ -135,11 +138,16 @@ public final class NetherFloorBoundaryField {
         NetherFloorOverworldPreset.Bounds bounds = source.entry.bounds();
         NetherFloorBoundaryCache.ColumnSampler seam =
                 (x, z) -> NetherFloorOverworldPreset.seamHeight(activeRandomState, x, z, bounds);
-        double[] columnSeam = new double[256];
-        for (int column = 0; column < 256; column++) {
-            columnSeam[column] = seam.at(chunkPos.getMinBlockX() + (column & 15), chunkPos.getMinBlockZ() + (column >> 4));
+        double[] columnSeam = null;
+        if (shared != null) {
+            columnSeam = new double[256];
+            for (int column = 0; column < 256; column++) {
+                columnSeam[column] = seam.at(chunkPos.getMinBlockX() + (column & 15), chunkPos.getMinBlockZ() + (column >> 4));
+            }
         }
-        // Seam grid: world-aligned samples every SEAM_GRID_STEP blocks. The chunk's own nodes are its own columns.
+        double[] own = columnSeam;
+        // Seam grid: world-aligned samples every SEAM_GRID_STEP blocks. With shared samples, the chunk's own nodes are
+        // its own columns.
         int seamN = 16 / SEAM_GRID_STEP + 1 + 2 * SEAM_MARGIN;
         int seamOriginX = chunkPos.getMinBlockX() - SEAM_MARGIN * SEAM_GRID_STEP;
         int seamOriginZ = chunkPos.getMinBlockZ() - SEAM_MARGIN * SEAM_GRID_STEP;
@@ -148,9 +156,9 @@ public final class NetherFloorBoundaryField {
             for (int ix = 0; ix < seamN; ix++) {
                 int x = seamOriginX + ix * SEAM_GRID_STEP;
                 int z = seamOriginZ + iz * SEAM_GRID_STEP;
-                boolean own = x >> 4 == chunkPos.x && z >> 4 == chunkPos.z;
-                NetherFloorBoundaryCache.ColumnSampler at = own ? (cx, cz) -> columnSeam[(cz & 15) * 16 + (cx & 15)] : seam;
-                rawSeam[iz * seamN + ix] = shared == null ? at.at(x, z) : shared.seam(x, z, SEAM_GRID_STEP, at);
+                boolean inChunk = x >> 4 == chunkPos.x && z >> 4 == chunkPos.z;
+                rawSeam[iz * seamN + ix] = shared == null ? seam.at(x, z)
+                        : shared.seam(x, z, SEAM_GRID_STEP, inChunk ? (cx, cz) -> own[(cz & 15) * 16 + (cx & 15)] : seam);
             }
         }
         double[] smoothedSeam = NetherFloorBoundarySmoothing.boxBlur2D(
@@ -192,7 +200,9 @@ public final class NetherFloorBoundaryField {
 
     /** The real seam of column (x, z), which must be one of this field's own chunk. */
     double seam(int x, int z) {
-        return columnSeam[(z & 15) * 16 + (x & 15)];
+        return columnSeam == null
+                ? NetherFloorOverworldPreset.seamHeight(source.randomState, x, z, source.entry.bounds())
+                : columnSeam[(z & 15) * 16 + (x & 15)];
     }
 
     /** The carve's top for a column: the smoothed seam, never above the column's real seam. */
