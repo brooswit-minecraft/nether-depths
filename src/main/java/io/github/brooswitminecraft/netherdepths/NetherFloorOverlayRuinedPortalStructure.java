@@ -163,7 +163,7 @@ public final class NetherFloorOverlayRuinedPortalStructure extends Structure imp
                     (int) Math.floor(NetherFloorOverworldPreset.seamHeight(randomState, corner[0], corner[1], entry.bounds())));
         }
         int start = Math.min(NetherFloorOverlayStructureFit.bandY(netherStart, lowerY),
-                rawSeamFloor - NetherFloorBoundarySmoothing.SEAM_TAPER_BLOCKS - templateBox.getYSpan());
+                rawSeamFloor - NetherFloorBoundarySmoothing.SEAM_TAPER_BLOCKS - 1);
         int lowest = Math.max(NetherFloorOverlayStructureFit.bandY(NetherFloorOverlayStructureFit.RUINED_PORTAL_MIN_Y_INDEX, lowerY),
                 firstCarvedY + NetherFloorOverlayStructureFit.RUINED_PORTAL_WRITES_BELOW);
         NetherFloorProfiledDensity density = NetherFloorProfiledDensity.of(entry);
@@ -192,7 +192,8 @@ public final class NetherFloorOverlayRuinedPortalStructure extends Structure imp
         List<NetherFloorOverlayFortressFit.Box> boxes = List.of(writes);
         NetherFloorOverlayFortressFit.CarveTops tops = NetherFloorOverlayFortressFit.CarveTops.over(boxes,
                 (sx, sz) -> NetherFloorOverworldPreset.seamHeight(randomState, sx, sz, entry.bounds()));
-        if (!NetherFloorOverlayStructureFit.everyInsideUnblended(boxes, tops, firstCarvedY)) {
+        if (!NetherFloorOverlayStructureFit.rootedTemplate(writes, tops, firstCarvedY, y,
+                context.heightAccessor().getMaxBuildHeight())) {
             REJECTED_BAND.incrementAndGet();
             return Optional.empty();
         }

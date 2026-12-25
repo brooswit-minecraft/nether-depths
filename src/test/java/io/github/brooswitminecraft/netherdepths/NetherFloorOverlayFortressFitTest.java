@@ -163,4 +163,21 @@ class NetherFloorOverlayFortressFitTest {
         assertFalse(NetherFloorOverlayFortressFit.avoidsDeepDark(List.of(a, b, far), FIRST_CARVED_Y, r,
                 (qx, qy, qz) -> qx == 51 && qz == 51));
     }
+
+    @Test
+    void rootFitsButWholeFortressMaySpanTheSeam() {
+        var root = new NetherFloorOverlayFortressFit.Box(0, 5, 0, 8, 20, 8);
+        var tower = new NetherFloorOverlayFortressFit.Box(8, 20, 0, 12, 60, 8);
+        var boxes = java.util.List.of(root, tower);
+        var tops = NetherFloorOverlayFortressFit.CarveTops.over(boxes, (x, z) -> -10);
+        int first = -59;
+        int base = NetherFloorOverlayFortressFit.highestRootedBase(boxes, root, tops, first, 320);
+        assertEquals(-11, base);
+        assertTrue(NetherFloorOverlayFortressFit.highestBase(boxes, tops, first) < first);
+        assertFalse(NetherFloorOverlayFortressFit.everyPieceInsideBand(
+                boxes.stream().map(b -> b.moved(base - root.minY())).toList(), tops, first));
+        assertEquals(-36, NetherFloorOverlayFortressFit.highestRootedBase(boxes, root, tops, first, 20));
+        var blocked = NetherFloorOverlayFortressFit.CarveTops.over(boxes, (x, z) -> -70);
+        assertTrue(NetherFloorOverlayFortressFit.highestRootedBase(boxes, root, blocked, first, 320) < first);
+    }
 }

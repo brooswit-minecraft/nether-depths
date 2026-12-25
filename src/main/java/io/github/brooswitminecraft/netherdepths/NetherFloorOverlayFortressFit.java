@@ -8,7 +8,9 @@ import java.util.Set;
  * Pure fit rules for the overlay fortress ({@link NetherFloorOverlayFortressStructure}), kept free of
  * Minecraft classes so every rule is checked by plain unit tests.
  *
- * <p>A fortress is accepted only when <b>every</b> piece fits, not just the start:
+ * <p>The original full-band fit remains available for diagnostics and old-layout regression tests.
+ * New fortress and bastion starts use the rooted-footprint rule in {@link #highestRootedBase}; all pieces
+ * still remain within the world's height and clear of Deep Dark. The original full-band rule was:
  * <ul>
  *   <li>every column under every piece is carved by the overlay from below the piece's floor to above its
  *       top, so the piece sits inside the final playable band: no lower than the band's first carved row
@@ -166,6 +168,33 @@ public final class NetherFloorOverlayFortressFit {
                         }
                     }
                 }
+            }
+        }
+        return highest;
+    }
+
+    /**
+     * Highest base of a rooted structure, permitting its upper storeys above the band. The whole footprint has
+     * a carved row at the common base, and the actual start piece's floor must also lie within the band.
+     * The complete bounding boxes, including the upper storeys, must fit the real world's build height.
+     */
+    public static int highestRootedBase(List<Box> boxes, Box root, CarveTops tops, int firstCarvedY, int worldMaxY) {
+        int base = baseOf(boxes);
+        int highest = Integer.MAX_VALUE;
+        for (Box box : boxes) {
+            highest = Math.min(highest, worldMaxY - 1 - (box.maxY() - base));
+            for (int x = box.minX(); x <= box.maxX(); x++) {
+                for (int z = box.minZ(); z <= box.maxZ(); z++) {
+                    highest = Math.min(highest, tops.carveTopFloor(x, z) - 1);
+                }
+            }
+            if (highest < firstCarvedY) {
+                return highest;
+            }
+        }
+        for (int x = root.minX(); x <= root.maxX(); x++) {
+            for (int z = root.minZ(); z <= root.maxZ(); z++) {
+                highest = Math.min(highest, tops.carveTopFloor(x, z) - 1 - (root.minY() - base));
             }
         }
         return highest;

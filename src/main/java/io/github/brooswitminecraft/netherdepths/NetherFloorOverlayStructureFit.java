@@ -11,9 +11,9 @@ import java.util.List;
  * blend taper ({@link NetherFloorBoundarySmoothing#SEAM_TAPER_BLOCKS}) the overlay writes the pure Nether
  * terrain whichever pass carves it, so a structure that reads terrain (a fossil looking for its floor, a ruined
  * portal looking for ground and spreading netherrack) sees exactly the terrain it will end up in only when
- * everything it reads and writes lies in that unblended part of the band: from the band's first carved row up
- * to, but not including, {@link #unblendedTop}. Every column of a piece's box (or a ruined portal's wider
- * write box, {@link #ruinedPortalWriteBox}) must satisfy that.
+ * its terrain-reading root lies in the unblended part of the band: from the band's first carved row up to,
+ * but not including, {@link #unblendedTop}. Upper template geometry may now extend beyond the band while
+ * the complete box remains in world bounds. The full-box fit remains for standalone portal frame sites.
  */
 public final class NetherFloorOverlayStructureFit {
 
@@ -68,6 +68,26 @@ public final class NetherFloorOverlayStructureFit {
         for (NetherFloorOverlayFortressFit.Box box : boxes) {
             if (!insideUnblended(box, tops, firstCarvedY)) {
                 return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A ground-reading template must be anchored in the unblended band, but its top can span the seam.
+     * The caller keeps any downward/spreading write extent in the box, and specifies the terrain-read root row
+     * explicitly (for example the ruined portal's floor rather than the bottom of its netherrack drips).
+     */
+    public static boolean rootedTemplate(NetherFloorOverlayFortressFit.Box box,
+            NetherFloorOverlayFortressFit.CarveTops tops, int firstCarvedY, int rootY, int worldMaxY) {
+        if (box.minY() < firstCarvedY || box.maxY() >= worldMaxY || rootY < firstCarvedY) {
+            return false;
+        }
+        for (int x = box.minX(); x <= box.maxX(); x++) {
+            for (int z = box.minZ(); z <= box.maxZ(); z++) {
+                if (rootY >= unblendedTop(tops, x, z)) {
+                    return false;
+                }
             }
         }
         return true;

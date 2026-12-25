@@ -132,7 +132,8 @@ public final class NetherFloorOverlayNetherFossilStructure extends Structure imp
         }
         NetherFloorOverlayFortressFit.CarveTops tops = NetherFloorOverlayFortressFit.CarveTops.over(boxes,
                 (sx, sz) -> NetherFloorOverworldPreset.seamHeight(randomState, sx, sz, entry.bounds()));
-        if (!NetherFloorOverlayStructureFit.everyInsideUnblended(boxes, tops, firstCarvedY)) {
+        if (boxes.stream().anyMatch(box -> !NetherFloorOverlayStructureFit.rootedTemplate(box, tops, firstCarvedY,
+                floor, context.heightAccessor().getMaxBuildHeight()))) {
             REJECTED_BAND.incrementAndGet();
             return Optional.empty();
         }

@@ -39,7 +39,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.LiquidSetting
  * (the data uses vanilla's {@code minecraft:bastion/starts} pool, size and reach) and builds an unmodified
  * vanilla {@link JigsawStructure} from them, so the pieces, their processors, loot chests and piglins are
  * vanilla's. The overlay then moves the whole bastion vertically, by the same rules as the overlay fortress
- * ({@link NetherFloorOverlayFortressFit}): every piece must fit the carved band across its whole footprint at
+ * ({@link NetherFloorOverlayFortressFit}): its whole footprint and start piece must remain rooted in the band at
  * one height and keep clear of preserved Deep Dark, or the bastion does not start. The start's own overlay
  * biome must be one of the Nether biomes that carry bastions.
  *
@@ -188,7 +188,8 @@ public final class NetherFloorOverlayBastionRemnantStructure extends Structure i
 
         NetherFloorOverlayFortressFit.CarveTops tops = NetherFloorOverlayFortressFit.CarveTops.over(boxes,
                 (x, z) -> NetherFloorOverworldPreset.seamHeight(randomState, x, z, entry.bounds()));
-        int highestBase = NetherFloorOverlayFortressFit.highestBase(boxes, tops, firstCarvedY);
+        int highestBase = NetherFloorOverlayFortressFit.highestRootedBase(boxes, boxes.getFirst(), tops, firstCarvedY,
+                context.heightAccessor().getMaxBuildHeight());
         if (highestBase < firstCarvedY) {
             REJECTED_BAND.incrementAndGet();
             return Optional.empty();
@@ -200,7 +201,8 @@ public final class NetherFloorOverlayBastionRemnantStructure extends Structure i
 
         BlockPos start = stub.offset(0, dy, 0);
         Holder<Biome> startBiome = NetherFloorOverlayBiomes.resolve(biomeSource, entry,
-                QuartPos.fromBlock(start.getX()), QuartPos.fromBlock(start.getY()), QuartPos.fromBlock(start.getZ()), sampler);
+                QuartPos.fromBlock(start.getX()), QuartPos.fromBlock(placed.getFirst().minY()),
+                QuartPos.fromBlock(start.getZ()), sampler);
         if (!startBiome.is(BiomeTags.HAS_BASTION_REMNANT)) {
             REJECTED_BIOME.incrementAndGet();
             return Optional.empty();

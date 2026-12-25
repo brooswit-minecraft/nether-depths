@@ -109,7 +109,9 @@ public final class NetherFloorOverlayConfig {
                 .comment("When true (default), newly generated chunks get the five Nether biomes' own vanilla features "
                         + "in the overlay's carved band: fungi, roots, vines and sprouts in the forests, basalt "
                         + "columns and blobs in basalt deltas, basalt pillars and soul fire in soul sand valleys, "
-                        + "mushrooms, fire, magma and Nether ores. Lava springs and delta lava pools are not part of "
+                        + "mushrooms, fire, magma and Nether ores. Discrete plants and formations rooted in the "
+                        + "band may extend above it into replaceable blocks, but deposits and terrain cannot. "
+                        + "Lava springs and delta lava pools are not part of "
                         + "this. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayNativeFeatures", true);
         NATIVE_LAVA = builder
@@ -131,7 +133,7 @@ public final class NetherFloorOverlayConfig {
         FORTRESS = builder
                 .comment("On by default. When true, the overlay band can hold Nether fortresses: vanilla fortress pieces "
                         + "with their nether wart gardens, loot chests, blaze spawner and fortress mobs, placed only "
-                        + "where every piece fits the carved band and stays clear of Deep Dark. Never in the real "
+                        + "where the footprint is rooted in the band and all pieces fit world height and stay clear of Deep Dark. Never in the real "
                         + "Nether. Only affects chunks generated after the change.")
                 .define("netherFloorOverlayFortress", true);
         FORTRESS_PORTAL = builder
