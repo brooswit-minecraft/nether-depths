@@ -62,6 +62,13 @@ public final class ChunkProbe {
     /** Before the levels exist, so every chunk stage runs on it. */
     private static void oneWorker(ServerAboutToStartEvent event) {
         try {
+            // FreeTerraForged keeps Minecraft's own pool for the tiles this worker waits for; read here it cannot
+            // pick up the worker itself, which would then wait for its own next task forever.
+            try {
+                Class.forName("etcodehome.freeterraforged.concurrent.ThreadPools").getField("WORLD_GEN").get(null);
+            } catch (ClassNotFoundException absent) {
+                say("one worker without FreeTerraForged");
+            }
             var executor = MinecraftServer.class.getDeclaredField("executor");
             executor.setAccessible(true);
             OneWorker one = new OneWorker();

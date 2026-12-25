@@ -69,8 +69,17 @@ def run(root, jars, seed, jvm, preset=None, port=25599):
         f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-seed={seed}\nmax-tick-time=-1\n"
         "view-distance=6\nsimulation-distance=4\ndifficulty=easy\n")
     (root / "user_jvm_args.txt").write_text("\n".join(["-Xms6G", "-Xmx6G", *jvm]) + "\n")
-    result = subprocess.run(["bash", "run.sh", "nogui"], cwd=root, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=2400)
+    server = subprocess.Popen(["bash", "run.sh", "nogui"], cwd=root, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    try:
+        stdout, _ = server.communicate(timeout=900)
+    except subprocess.TimeoutExpired:
+        for pid in subprocess.run(["pgrep", "-x", "java"], capture_output=True, text=True).stdout.split():
+            stacks = subprocess.run(["jstack", pid], capture_output=True, text=True).stdout.split("\n\n")
+            notice("server stuck", "\n\n".join(s[:1700] for s in stacks if re.search(r'"(Server thread|Worker-)', s)))
+            subprocess.run(["kill", "-9", pid])
+        raise SystemExit("stuck")
+    result = argparse.Namespace(stdout=stdout)
     lines = [line.split("NDPROBE ", 1)[1].rstrip() for line in result.stdout.splitlines() if "NDPROBE " in line]
     if "DONE" not in lines:
         tail = [l for l in result.stdout.splitlines() if re.search(r"FAILED|Exception|Caused by|ERROR|\tat ", l)][:25]
