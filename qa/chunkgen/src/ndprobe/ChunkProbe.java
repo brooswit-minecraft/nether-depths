@@ -1,0 +1,236 @@
+package ndprobe;
+
+import com.mojang.datafixers.util.Pair;
+import java.io.DataOutputStream;
+import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadInfo;
+import java.lang.management.ThreadMXBean;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.util.Unit;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.storage.ChunkSerializer;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+
+/** QA only. Generates new chunks before the first tick, times them, writes one line of hashes per chunk, stops. */
+@Mod("ndprobe")
+public final class ChunkProbe {
+    private static final String[] OVERLAY = {"fortress", "bastion_remnant", "nether_fossil", "ruined_portal",
+            "portal_frame", "lit_portal", "spire"};
+    private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
+
+    public ChunkProbe(IEventBus bus) {
+        NeoForge.EVENT_BUS.addListener(ChunkProbe::started);
+    }
+
+    private static void started(ServerStartedEvent event) {
+        MinecraftServer server = event.getServer();
+        try {
+            if (Boolean.getBoolean("ndprobe.preset")) {
+                PresetWriter.write(server);
+                say("PRESET WRITTEN");
+            } else {
+                run(server);
+            }
+            say("DONE");
+        } catch (Throwable error) {
+            error.printStackTrace();
+            say("FAILED " + error);
+        }
+        server.halt(false);
+    }
+
+    private static void say(String line) {
+        System.out.println("NDPROBE " + line);
+    }
+
+    private record Grid(String name, int x, int z, int radius) { }
+
+    private static void run(MinecraftServer server) throws Exception {
+        ServerLevel level = server.overworld();
+        boolean parallel = Boolean.getBoolean("ndprobe.parallel");
+        say("world seed=" + level.getSeed() + " minY=" + level.getMinBuildHeight() + " height=" + level.getHeight()
+                + " parallel=" + parallel);
+        List<Grid> grids = new ArrayList<>();
+        for (String part : System.getProperty("ndprobe.grids").split(";")) {
+            String[] n = part.split(",");
+            grids.add(new Grid(n[0], Integer.parseInt(n[1]), Integer.parseInt(n[2]), Integer.parseInt(n[3])));
+        }
+        int structureRadius = Integer.getInteger("ndprobe.structureRadius", -1);
+        if (structureRadius >= 0) {
+            var registry = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+            for (String name : OVERLAY) {
+                ResourceKey<Structure> key = ResourceKey.create(Registries.STRUCTURE,
+                        ResourceLocation.fromNamespaceAndPath("netherdepths", "nether_floor_overlay_" + name));
+                Holder<Structure> holder = registry.getHolder(key).orElse(null);
+                Pair<BlockPos, Holder<Structure>> found = holder == null ? null : level.getChunkSource().getGenerator()
+                        .findNearestMapStructure(level, HolderSet.direct(holder), new BlockPos(20000, 0, 20000), 100, false);
+                say("locate " + name + " " + (found == null ? "none" : found.getFirst().toShortString()));
+                if (found != null) {
+                    ChunkPos at = new ChunkPos(found.getFirst());
+                    grids.add(new Grid(name, at.x, at.z, structureRadius));
+                }
+            }
+        }
+        for (Grid grid : grids) {
+            long[] cpu = cpu();
+            long wall = System.nanoTime();
+            if (parallel) {
+                level.getChunkSource().addRegionTicket(TicketType.START, new ChunkPos(grid.x, grid.z), grid.radius, Unit.INSTANCE);
+            }
+            for (int z = grid.z - grid.radius; z <= grid.z + grid.radius; z++) {
+                for (int x = grid.x - grid.radius; x <= grid.x + grid.radius; x++) {
+                    level.getChunk(x, z, ChunkStatus.FULL, true);
+                }
+            }
+            wall = System.nanoTime() - wall;
+            long[] after = cpu();
+            int side = 2 * grid.radius + 1;
+            say(String.format(Locale.ROOT, "grid %s chunks=%d wall_ms=%.1f threads_cpu_ms=%.1f process_cpu_ms=%.1f",
+                    grid.name, side * side, wall / 1e6, (after[0] - cpu[0]) / 1e6, (after[1] - cpu[1]) / 1e6));
+        }
+        String out = System.getProperty("ndprobe.out");
+        if (out == null) {
+            return;
+        }
+        Map<Long, List<String>> entities = new TreeMap<>();
+        for (Entity entity : level.getAllEntities()) {
+            entities.computeIfAbsent(entity.chunkPosition().toLong(), k -> new ArrayList<>())
+                    .add(entity.getType() + "@" + entity.position());
+        }
+        Map<String, Integer> starts = new TreeMap<>();
+        Map<String, Integer> biomeCells = new TreeMap<>();
+        List<String> lines = new ArrayList<>();
+        java.util.Set<Long> done = new java.util.HashSet<>();
+        int entityCount = 0;
+        for (Grid grid : grids) {
+            for (int z = grid.z - grid.radius; z <= grid.z + grid.radius; z++) {
+                for (int x = grid.x - grid.radius; x <= grid.x + grid.radius; x++) {
+                    if (!done.add(ChunkPos.asLong(x, z))) {
+                        continue;
+                    }
+                    ChunkAccess chunk = level.getChunk(x, z, ChunkStatus.FULL, true);
+                    Map<String, String> parts = new TreeMap<>();
+                    parts.put("=blocks", blocks(chunk));
+                    parts.put("=biomes", biomes(chunk, level.getMinBuildHeight(), biomeCells));
+                    CompoundTag tag = ChunkSerializer.write(level, chunk);
+                    parts.put("=bytes", hash(tag));
+                    for (String key : tag.getAllKeys()) {
+                        parts.put(key, hash(tag.get(key)));
+                    }
+                    List<String> here = entities.getOrDefault(ChunkPos.asLong(x, z), List.of());
+                    entityCount += here.size();
+                    parts.put("=entities", hashText(here.stream().sorted().toList().toString()));
+                    for (Map.Entry<Structure, StructureStart> start : chunk.getAllStarts().entrySet()) {
+                        if (start.getValue().isValid()) {
+                            starts.merge(String.valueOf(level.registryAccess().registryOrThrow(Registries.STRUCTURE)
+                                    .getKey(start.getKey())), 1, Integer::sum);
+                        }
+                    }
+                    StringBuilder line = new StringBuilder(grid.name + " " + x + " " + z);
+                    parts.forEach((k, v) -> line.append(' ').append(k).append(':').append(v));
+                    lines.add(line.toString());
+                }
+            }
+        }
+        Files.write(Path.of(out), lines);
+        say("hashed chunks=" + lines.size() + " entities=" + entityCount);
+        say("starts " + starts);
+        say("band biomes " + biomeCells);
+    }
+
+    /** CPU time of the server thread and the generation workers, and of the whole process. */
+    private static long[] cpu() {
+        long sum = 0;
+        for (ThreadInfo info : THREADS.getThreadInfo(THREADS.getAllThreadIds())) {
+            if (info != null && (info.getThreadName().startsWith("Worker-") || info.getThreadName().equals("Server thread"))) {
+                sum += Math.max(0, THREADS.getThreadCpuTime(info.getThreadId()));
+            }
+        }
+        long process = ((com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean()).getProcessCpuTime();
+        return new long[] {sum, process};
+    }
+
+    /** Every block state in every section, whatever its palette looks like. */
+    private static String blocks(ChunkAccess chunk) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        DataOutputStream out = new DataOutputStream(new DigestOutputStream(OutputStream.nullOutputStream(), digest));
+        for (LevelChunkSection section : chunk.getSections()) {
+            for (int i = 0; i < 4096; i++) {
+                out.writeInt(Block.getId(section.getBlockState(i & 15, i >> 8, (i >> 4) & 15)));
+            }
+        }
+        return shorten(digest);
+    }
+
+    private static String biomes(ChunkAccess chunk, int minY, Map<String, Integer> band) throws Exception {
+        StringBuilder text = new StringBuilder();
+        LevelChunkSection[] sections = chunk.getSections();
+        for (int s = 0; s < sections.length; s++) {
+            for (int i = 0; i < 64; i++) {
+                Holder<Biome> biome = sections[s].getNoiseBiome(i & 3, i >> 4, (i >> 2) & 3);
+                String name = biome.unwrapKey().map(k -> k.location().toString()).orElse("?");
+                text.append(name).append(';');
+                if (s < 4) {
+                    band.merge(name, 1, Integer::sum);
+                }
+            }
+        }
+        return hashText(text.toString());
+    }
+
+    private static String hash(Tag tag) throws Exception {
+        CompoundTag root;
+        if (tag instanceof CompoundTag compound) {
+            root = compound;
+        } else {
+            root = new CompoundTag();
+            root.put("v", tag);
+        }
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        NbtIo.write(root, new DataOutputStream(new DigestOutputStream(OutputStream.nullOutputStream(), digest)));
+        return shorten(digest);
+    }
+
+    private static String hashText(String text) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        digest.update(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return shorten(digest);
+    }
+
+    private static String shorten(MessageDigest digest) {
+        return HexFormat.of().formatHex(digest.digest()).substring(0, 24);
+    }
+}

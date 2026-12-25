@@ -1,0 +1,223 @@
+"""QA only: same-seed chunk comparison and timing of two Nether Depths jars on a real NeoForge server.
+
+compare.py MODE --base JAR --new JAR --ftf JAR [--with-ftf] --out DIR
+MODE is equal (one generation worker, chunks asked for one by one, every chunk hashed), time (default workers,
+chunks asked for together, builds taking turns) or profile (one flight recording per build).
+"""
+import argparse
+import collections
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "scripts"))
+import neoforge_server  # noqa: E402
+
+NEOFORGE = "21.1.268"
+OVERLAY = 'netherFloorOverlayDimensions = ["minecraft:overworld"]\n'
+EQUAL_SEEDS = ["500500500", "-7294812093748123", "42"]
+EQUAL_GRIDS = "a,300,300,6;b,-420,260,6;c,150,-610,6"
+TIME_SEED = "500500500"
+TIME_GRIDS = "warm1,-300,-300,8;warm2,400,-300,8;m1,300,300,8;m2,-420,260,8;m3,150,-610,8"
+
+
+def notice(title, text):
+    print(f"::notice title={title}::" + text[:3900].replace("%", "%25").replace("\n", "%0A"), flush=True)
+
+
+def build_probe(root, ftf):
+    classes = root / "probe-classes"
+    classes.mkdir()
+    libraries = sorted((root / "libraries").rglob("*.jar"),
+                       key=lambda p: (not p.name.startswith("neoforge-"), "slim" in p.name, str(p)))
+    classpath = os.pathsep.join(str(p) for p in [*libraries, ftf])
+    result = subprocess.run(["javac", "-proc:none", "-nowarn", "--release", "21", "-cp", classpath, "-d", str(classes),
+                             *map(str, sorted((HERE / "src").rglob("*.java")))],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if result.returncode:
+        notice("probe compile", result.stdout)
+        raise SystemExit(result.stdout)
+    jar = root / "ndprobe.jar"
+    with zipfile.ZipFile(jar, "w") as archive:
+        for folder in (classes, HERE / "resources"):
+            for path in sorted(folder.rglob("*")):
+                if path.is_file():
+                    archive.write(path, path.relative_to(folder).as_posix())
+    return jar
+
+
+def run(root, jars, seed, jvm, preset=None):
+    shutil.rmtree(root / "world", ignore_errors=True)
+    if preset:
+        (root / "world" / "datapacks").mkdir(parents=True)
+        shutil.copy(preset, root / "world" / "datapacks" / "freeterraforged-preset.zip")
+    neoforge_server.set_mods(root, *jars)
+    (root / "config").mkdir(exist_ok=True)
+    (root / "config" / "netherdepths-overlay-server.toml").write_text(OVERLAY)
+    (root / "server.properties").write_text(
+        f"server-ip=127.0.0.1\nserver-port=25599\nonline-mode=false\nlevel-seed={seed}\nmax-tick-time=-1\n"
+        "view-distance=6\nsimulation-distance=4\ndifficulty=easy\n")
+    (root / "user_jvm_args.txt").write_text("\n".join(["-Xms6G", "-Xmx6G", *jvm]) + "\n")
+    result = subprocess.run(["bash", "run.sh", "nogui"], cwd=root, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=2400)
+    lines = [line.split("NDPROBE ", 1)[1].rstrip() for line in result.stdout.splitlines() if "NDPROBE " in line]
+    if "DONE" not in lines:
+        tail = [l for l in result.stdout.splitlines() if re.search(r"FAILED|Exception|Caused by|ERROR|\tat ", l)][:25]
+        notice("server failed", "\n".join(tail + result.stdout.splitlines()[-15:]))
+        raise SystemExit(result.stdout[-6000:])
+    return lines
+
+
+def make_preset(root, ftf, probe):
+    run(root, [ftf, probe], "1", ["-Dndprobe.preset=true"])
+    output = root / "preset-work" / "output"
+    target = root / "freeterraforged-preset.zip"
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(output.rglob("*")):
+            if path.is_file():
+                archive.write(path, path.relative_to(output).as_posix())
+    return target
+
+
+def read(path):
+    chunks = {}
+    for line in Path(path).read_text().splitlines():
+        grid, x, z, *parts = line.split(" ")
+        chunks[(int(x), int(z))] = (grid, dict(part.rsplit(":", 1) for part in parts))
+    return chunks
+
+
+def difference(first, second):
+    a, b = read(first), read(second)
+    parts, where = collections.Counter(), []
+    if a.keys() != b.keys():
+        return f"DIFFERENT CHUNKS {len(a)} {len(b)}", False
+    for key in a:
+        found = [k for k in sorted(set(a[key][1]) | set(b[key][1])) if a[key][1].get(k) != b[key][1].get(k)]
+        parts.update(found)
+        if found:
+            where.append(f"{a[key][0]} {key} {found}")
+    clean = not parts
+    return (f"{len(a)} chunks, {len(where)} differ" + ("" if clean else f"; by part {dict(parts)}; first {where[:6]}")), clean
+
+
+def equal(root, common, base, new, preset, out, label):
+    every = True
+    kinds = set()
+    for number, seed in enumerate(EQUAL_SEEDS):
+        report = [f"seed {seed}"]
+        files = {}
+        arms = [("base", base), ("new", new)] + ([("again", base)] if number == 0 else [])
+        for name, jar in arms:
+            files[name] = out / f"{label}-{seed}-{name}.txt"
+            lines = run(root, [*common, jar], seed,
+                        ["-Dmax.bg.threads=1", f"-Dndprobe.grids={EQUAL_GRIDS}", "-Dndprobe.structureRadius=4",
+                         f"-Dndprobe.out={files[name]}"], preset)
+            cpu = sum(float(re.search(r"threads_cpu_ms=([\d.]+)", l).group(1)) for l in lines if l.startswith("grid "))
+            if name == "base":
+                report += [l for l in lines if not l.startswith("grid ") and l != "DONE"]
+                example = next(iter(read(files[name]).values()))[1]
+                kinds = set(example)
+            report.append(f"{name}: generation cpu {cpu:.0f} ms")
+        if "again" in files:
+            report.append("SAME BUILD TWICE: " + difference(files["base"], files["again"])[0])
+        text, clean = difference(files["base"], files["new"])
+        every &= clean
+        report.append("BASE AGAINST NEW: " + text)
+        notice(f"{label} equal {seed}", "\n".join(report))
+    notice(f"{label} equal", ("every chunk identical" if every else "SOME CHUNKS DIFFER") + f"; compared per chunk: {sorted(kinds)}")
+
+
+def timing(root, common, base, new, preset, label, rounds):
+    figures = collections.defaultdict(lambda: collections.defaultdict(list))
+    for number in range(rounds):
+        order = [("base", base), ("new", new)]
+        for name, jar in (order if number % 2 == 0 else order[::-1]):
+            lines = run(root, [*common, jar], TIME_SEED, ["-Dndprobe.parallel=true", f"-Dndprobe.grids={TIME_GRIDS}"], preset)
+            total = collections.Counter()
+            for line in lines:
+                match = re.match(r"grid (m\d) chunks=(\d+) wall_ms=([\d.]+) threads_cpu_ms=([\d.]+)", line)
+                if match:
+                    total.update(chunks=int(match[2]), wall=float(match[3]), cpu=float(match[4]))
+            for key in ("wall", "cpu"):
+                figures[key][name].append(total[key] / total["chunks"])
+    report = [f"{rounds} fresh worlds per build, 3 areas of 17x17 new chunks each after 2 warm-up areas, seed {TIME_SEED}, "
+              f"{os.cpu_count()} cpus, ms per chunk"]
+    for key, arms in figures.items():
+        middle = {name: statistics.median(values) for name, values in arms.items()}
+        report.append(f"{key}: base median {middle['base']:.2f} {[round(v, 2) for v in arms['base']]}, new median "
+                      f"{middle['new']:.2f} {[round(v, 2) for v in arms['new']]}, change {100 * (middle['new'] / middle['base'] - 1):+.1f}%")
+    notice(f"{label} time", "\n".join(report))
+
+
+def profile(root, common, base, new, preset, out, label):
+    for name, jar in (("base", base), ("new", new)):
+        recording = out / f"{label}-{name}.jfr"
+        run(root, [*common, jar], TIME_SEED,
+            ["-Dndprobe.parallel=true", f"-Dndprobe.grids={TIME_GRIDS}", "-XX:+UnlockDiagnosticVMOptions", "-XX:+DebugNonSafepoints",
+             f"-XX:StartFlightRecording=filename={recording},settings=profile,dumponexit=true"], preset)
+        printed = subprocess.run(["jfr", "print", "--json", "--stack-depth", "200", "--events", "jdk.ExecutionSample", str(recording)],
+                                 stdout=subprocess.PIPE, text=True, check=True).stdout
+        total, inside, forge = 0, 0, 0
+        own, entry, leaf = collections.Counter(), collections.Counter(), collections.Counter()
+        inclusive = collections.Counter()
+        for event in json.loads(printed)["recording"]["events"]:
+            thread = (event["values"].get("sampledThread") or {}).get("javaName") or ""
+            if not (thread.startswith("Worker-") or thread == "Server thread"):
+                continue
+            frames = [(f["method"]["type"]["name"].replace("/", "."), f["method"]["name"])
+                      for f in (event["values"].get("stackTrace") or {}).get("frames", [])]
+            total += 1
+            forge += any("freeterraforged" in t for t, _ in frames)
+            # Mixin handlers are merged into Minecraft's classes, but every one of them calls into the mod.
+            mine = [f"{t.rsplit('.', 1)[1]}.{m}" for t, m in frames if "brooswitminecraft.netherdepths" in t]
+            if mine:
+                inside += 1
+                own[mine[0]] += 1
+                entry[mine[-1]] += 1
+                inclusive.update(set(mine))
+                leaf[f"{frames[0][0].rsplit('.', 1)[-1]}.{frames[0][1]}"] += 1
+
+        def top(counter, n):
+            return ", ".join(f"{k} {100 * v / total:.1f}" for k, v in counter.most_common(n))
+        notice(f"{label} profile {name}", f"{total} samples, stacks holding Nether Depths {100 * inside / total:.1f}%, "
+               f"FreeTerraForged {100 * forge / total:.1f}% (percent of all samples below)\n"
+               f"first own frame: {top(own, 22)}\nINCLUSIVE: {top(inclusive, 45)}\noutermost: {top(entry, 14)}\nleaf: {top(leaf, 16)}")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["equal", "time", "profile"])
+    parser.add_argument("--base", required=True, type=Path)
+    parser.add_argument("--new", required=True, type=Path)
+    parser.add_argument("--ftf", required=True, type=Path)
+    parser.add_argument("--with-ftf", action="store_true")
+    parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    root = args.out.resolve() / "server"
+    root.mkdir()
+    neoforge_server.install(root, NEOFORGE, {})
+    probe = build_probe(root, args.ftf.resolve())
+    label = "ftf" if args.with_ftf else "plain"
+    preset = make_preset(root, args.ftf, probe) if args.with_ftf else None
+    common = [probe, args.ftf] if args.with_ftf else [probe]
+    out = args.out.resolve()
+    if args.mode == "equal":
+        equal(root, common, args.base, args.new, preset, out, label)
+    elif args.mode == "time":
+        timing(root, common, args.base, args.new, preset, label, args.rounds)
+    else:
+        profile(root, common, args.base, args.new, preset, out, label)
+
+
+if __name__ == "__main__":
+    main()
