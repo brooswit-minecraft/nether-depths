@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: qa-chunkgen-compare
-  cancel-in-progress: true
+  group: qa-chunkgen-compare-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   build:

@@ -6,7 +6,6 @@ chunks asked for together, builds taking turns) or profile (one flight recording
 """
 import argparse
 import collections
-import json
 import os
 import re
 import shutil
@@ -161,19 +160,18 @@ def profile(root, common, base, new, preset, out, label):
     for name, jar in (("base", base), ("new", new)):
         recording = out / f"{label}-{name}.jfr"
         run(root, [*common, jar], TIME_SEED,
-            ["-Dndprobe.parallel=true", f"-Dndprobe.grids={TIME_GRIDS}", "-XX:+UnlockDiagnosticVMOptions", "-XX:+DebugNonSafepoints",
+            ["-Dndprobe.parallel=true", f"-Dndprobe.grids={TIME_GRIDS}", "-XX:+UnlockDiagnosticVMOptions", "-XX:+DebugNonSafepoints", "-XX:FlightRecorderOptions=stackdepth=200",
              f"-XX:StartFlightRecording=filename={recording},settings=profile,dumponexit=true"], preset)
-        printed = subprocess.run(["jfr", "print", "--json", "--stack-depth", "200", "--events", "jdk.ExecutionSample", str(recording)],
-                                 stdout=subprocess.PIPE, text=True, check=True).stdout
+        printed = subprocess.Popen(["java", "-Xmx2G", str(Path(__file__).with_name("JfrStacks.java")), str(recording)],
+                                   stdout=subprocess.PIPE, text=True)
         total, inside, forge = 0, 0, 0
         own, entry, leaf = collections.Counter(), collections.Counter(), collections.Counter()
         inclusive = collections.Counter()
-        for event in json.loads(printed)["recording"]["events"]:
-            thread = (event["values"].get("sampledThread") or {}).get("javaName") or ""
+        for line in printed.stdout:
+            thread, *stack = line.rstrip("\n").split("\t")
             if not (thread.startswith("Worker-") or thread == "Server thread"):
                 continue
-            frames = [(f["method"]["type"]["name"].replace("/", "."), f["method"]["name"])
-                      for f in (event["values"].get("stackTrace") or {}).get("frames", [])]
+            frames = [tuple(f.replace("/", ".").split("#", 1)) for f in stack]
             total += 1
             forge += any("freeterraforged" in t for t, _ in frames)
             # Mixin handlers are merged into Minecraft's classes, but every one of them calls into the mod.
@@ -185,11 +183,14 @@ def profile(root, common, base, new, preset, out, label):
                 inclusive.update(set(mine))
                 leaf[f"{frames[0][0].rsplit('.', 1)[-1]}.{frames[0][1]}"] += 1
 
+        if printed.wait() != 0:
+            raise SystemExit("the recording could not be read")
+
         def top(counter, n):
             return ", ".join(f"{k} {100 * v / total:.1f}" for k, v in counter.most_common(n))
         notice(f"{label} profile {name}", f"{total} samples, stacks holding Nether Depths {100 * inside / total:.1f}%, "
                f"FreeTerraForged {100 * forge / total:.1f}% (percent of all samples below)\n"
-               f"first own frame: {top(own, 22)}\nINCLUSIVE: {top(inclusive, 45)}\noutermost: {top(entry, 14)}\nleaf: {top(leaf, 16)}")
+               f"first own frame: {top(own, 22)}\nINCLUSIVE: {top(inclusive, 30)}\noutermost: {top(entry, 14)}\nleaf: {top(leaf, 16)}")
 
 
 def main():
