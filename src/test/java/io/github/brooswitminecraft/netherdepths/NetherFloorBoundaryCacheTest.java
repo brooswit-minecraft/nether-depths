@@ -7,6 +7,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,9 +45,10 @@ class NetherFloorBoundaryCacheTest {
         }
     }
 
-    @Test
-    void answersMatchTheSourceForOverlappingChunksAndNegativeCoordinates() {
-        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache();
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void answersMatchTheSourceForOverlappingChunksAndNegativeCoordinates(boolean steady) {
+        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache(steady);
         for (int chunkX = -9; chunkX <= 9; chunkX++) {
             for (int chunkZ = -9; chunkZ <= 9; chunkZ++) {
                 for (int i = -3; i < 7; i++) {
@@ -58,9 +61,10 @@ class NetherFloorBoundaryCacheTest {
         }
     }
 
-    @Test
-    void positionsSharingASlotNeverAnswerForEachOther() {
-        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache();
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void positionsSharingASlotNeverAnswerForEachOther(boolean steady) {
+        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache(steady);
         int far = NetherFloorBoundaryCache.SIDE;
         for (int round = 0; round < 2; round++) {
             for (int a = -2; a <= 2; a++) {
@@ -72,9 +76,10 @@ class NetherFloorBoundaryCacheTest {
         }
     }
 
-    @Test
-    void anotherRowRangeIsAnotherAnswer() {
-        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache();
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anotherRowRangeIsAnotherAnswer(boolean steady) {
+        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache(steady);
         assertColumn(cache, 3, 4, -19, 22);
         assertColumn(cache, 3, 4, -18, 22);
         assertColumn(cache, 3, 4, -18, 150);
@@ -83,12 +88,12 @@ class NetherFloorBoundaryCacheTest {
     }
 
     @Test
-    void neighboursReuseWhatTheOwningChunkSampled() {
-        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache();
+    void whereTheClimateIsSteadyEveryPositionIsSampledOnce() {
+        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache(true);
         AtomicInteger rows = new AtomicInteger();
         AtomicInteger seams = new AtomicInteger();
         for (int i = 0; i < 5; i++) {
-            boolean own = i == 0;
+            boolean own = i == 2;
             cache.deepDarkColumn(11, -12, -19, 22, own, qy -> rows.incrementAndGet() < 0);
             cache.seam(44, -48, STEP, own, (x, z) -> seams.incrementAndGet());
         }
@@ -96,16 +101,16 @@ class NetherFloorBoundaryCacheTest {
         assertEquals(1, seams.get());
     }
 
-    /** FreeTerraForged's climate changes once an area's terrain exists; only the settled answer may be kept. */
+    /** FreeTerraForged's climate changes once an area's terrain exists; the settled answer must always win. */
     @Test
-    void anAnswerTakenEarlyByANeighbourIsNeverKept() {
-        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache();
-        // A neighbour asks before the owning chunk's terrain exists.
+    void whereTheClimateChangesTheOwningChunkAsksForItselfAndItsAnswerStays() {
+        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache(false);
+        // Neighbours ask before the owning chunk's terrain exists: seams each for themselves, Deep Dark once.
         assertEquals(10.0, cache.seam(44, -48, STEP, false, (x, z) -> 10.0));
-        assertFalse(NetherFloorBoundaryCache.bit(cache.deepDarkColumn(11, -12, -19, 22, false, qy -> false), 5));
-        // Another neighbour still asks for itself.
         assertEquals(11.0, cache.seam(44, -48, STEP, false, (x, z) -> 11.0));
-        // The owner always asks for itself, and what it got is what neighbours get from then on.
+        assertFalse(NetherFloorBoundaryCache.bit(cache.deepDarkColumn(11, -12, -19, 22, false, qy -> false), 5));
+        assertFalse(NetherFloorBoundaryCache.bit(cache.deepDarkColumn(11, -12, -19, 22, false, qy -> true), 5));
+        // The owner asks for itself, and what it got is what neighbours get from then on.
         assertEquals(12.0, cache.seam(44, -48, STEP, true, (x, z) -> 12.0));
         assertTrue(NetherFloorBoundaryCache.bit(cache.deepDarkColumn(11, -12, -19, 22, true, qy -> true), 5));
         assertEquals(12.0, cache.seam(44, -48, STEP, false, (x, z) -> 10.0));
@@ -113,9 +118,28 @@ class NetherFloorBoundaryCacheTest {
         assertEquals(13.0, cache.seam(44, -48, STEP, true, (x, z) -> 13.0));
     }
 
+    /** A neighbour that started asking before the owner answered must not write over the owner's answer afterwards. */
     @Test
-    void severalWorkersAtOnceGetTheSameAnswers() throws Exception {
-        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache();
+    void aLateNeighbourNeverReplacesTheOwnersAnswer() {
+        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache(false);
+        boolean[] answered = {false};
+        cache.deepDarkColumn(11, -12, -19, 22, false, qy -> {
+            if (!answered[0]) {
+                answered[0] = true;
+                cache.deepDarkColumn(11, -12, -19, 22, true, inner -> true);
+            }
+            return false;
+        });
+        assertTrue(NetherFloorBoundaryCache.bit(cache.deepDarkColumn(11, -12, -19, 22, false, qy -> false), 5));
+        // Nor does one that asks for another row range.
+        cache.deepDarkColumn(11, -12, -18, 22, false, qy -> false);
+        assertTrue(NetherFloorBoundaryCache.bit(cache.deepDarkColumn(11, -12, -19, 22, false, qy -> false), 5));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void severalWorkersAtOnceGetTheSameAnswers(boolean steady) throws Exception {
+        NetherFloorBoundaryCache cache = new NetherFloorBoundaryCache(steady);
         ExecutorService workers = Executors.newFixedThreadPool(4);
         try {
             List<Future<?>> running = new ArrayList<>();
