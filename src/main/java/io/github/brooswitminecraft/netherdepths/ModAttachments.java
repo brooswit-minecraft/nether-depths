@@ -144,8 +144,8 @@ public final class ModAttachments {
                             .build());
 
     /**
-     * A new chunk's boundary data from the deep carve, whose own columns the near-seam carve uses once more
-     * ({@link NetherFloorBoundaryField#forPass}), which removes it. In memory only, never saved.
+     * A new chunk's boundary data from the deep carve, which the near-seam carve uses once more and removes
+     * ({@link NetherFloorBoundaryField#forPass}). In memory only, never saved.
      */
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<NetherFloorBoundaryField>> NETHER_FLOOR_BOUNDARY_FIELD =
             ATTACHMENT_TYPES.register(
