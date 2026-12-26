@@ -50,8 +50,9 @@ jobs:
       matrix:
         mode: [variants]
         setup: [""]
-        seed: [0, 1, 2]
-        extra: ["--rounds 3 --expire 0 --real-ties"]
+        seed: [1, 2]
+        part: [1, 2, 3, 4]
+        extra: ["--rounds 4 --real-ties --workers 3"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
