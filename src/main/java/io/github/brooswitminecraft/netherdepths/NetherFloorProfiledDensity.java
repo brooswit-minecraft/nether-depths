@@ -45,11 +45,14 @@ public final class NetherFloorProfiledDensity {
     private final boolean enabled;
     private final Noises noises;
     private final Long2ObjectOpenHashMap<NetherFloorTerrainProfiles.Field> fields = new Long2ObjectOpenHashMap<>();
+    private NetherFloorTerrainProfiles.Column lastColumn;
+    private int lastColumnX;
+    private int lastColumnZ;
     private final double[] scratch = new double[NetherFloorTerrainProfiles.PARAM_COUNT];
 
     private NetherFloorProfiledDensity(NetherFloorOverlayRegistry.Entry entry, boolean enabled) {
         this.entry = entry;
-        this.sampler = sampler(entry.netherRandomState().router().finalDensity());
+        this.sampler = keepingLast(sampler(entry.netherRandomState().router().finalDensity()));
         this.lowerY = entry.bounds().lowerY();
         this.enabled = enabled;
         this.noises = enabled ? NOISES.computeIfAbsent(entry.netherRandomState(), Noises::create) : null;
@@ -70,6 +73,34 @@ public final class NetherFloorProfiledDensity {
         return (x, netherY, z) -> finalDensity.compute(new DensityFunction.SinglePointContext(x, netherY, z));
     }
 
+    /**
+     * {@code sampler}, answering the position it was asked last from memory. A squeezed profile (Soul Sand Valley
+     * above the floor) rounds neighbouring blocks to the same Nether height, so a column asks for the same sample
+     * twice in a row. Not thread-safe, like the density it serves.
+     */
+    static NetherFloorTerrainProfiles.NetherSampler keepingLast(NetherFloorTerrainProfiles.NetherSampler sampler) {
+        return new NetherFloorTerrainProfiles.NetherSampler() {
+            private boolean held;
+            private int lastX;
+            private int lastY;
+            private int lastZ;
+            private double last;
+
+            @Override
+            public double at(int x, int netherY, int z) {
+                if (held && netherY == lastY && x == lastX && z == lastZ) {
+                    return last;
+                }
+                last = sampler.at(x, netherY, z);
+                lastX = x;
+                lastY = netherY;
+                lastZ = z;
+                held = true;
+                return last;
+            }
+        };
+    }
+
     /** Density at a block. */
     public double at(int x, int y, int z) {
         return density(column(x, z), x, y, z);
@@ -77,12 +108,18 @@ public final class NetherFloorProfiledDensity {
 
     /** True when the block is solid Nether terrain before any boundary blending. */
     public boolean solid(int x, int y, int z) {
-        return at(x, y, z) > NetherFloorOverlayTerrain.SOLID_THRESHOLD;
+        return solid(column(x, z), x, y, z);
     }
 
     /** Density at {@code y} in an already resolved column (see {@link #column}). */
     public double density(NetherFloorTerrainProfiles.Column column, int x, int y, int z) {
         return column.density(sampler, noises == null ? NO_ROUGH : noises.rough, x, y, z, lowerY);
+    }
+
+    /** {@link #solid(int, int, int)} at {@code y} in an already resolved column. */
+    public boolean solid(NetherFloorTerrainProfiles.Column column, int x, int y, int z) {
+        return column.solid(sampler, noises == null ? NO_ROUGH : noises.rough, x, y, z, lowerY,
+                NetherFloorOverlayTerrain.SOLID_THRESHOLD);
     }
 
     /** The resolved profile of column (x, z). */
@@ -94,7 +131,12 @@ public final class NetherFloorProfiledDensity {
         if (field.allIdentity()) {
             return NetherFloorTerrainProfiles.Column.IDENTITY;
         }
-        return NetherFloorTerrainProfiles.Column.of(field.paramsAt(x, z, scratch), noises.roll, noises.pillar, x, z);
+        if (lastColumn == null || lastColumnX != x || lastColumnZ != z) {
+            lastColumn = NetherFloorTerrainProfiles.Column.of(field.paramsAt(x, z, scratch), noises.roll, noises.pillar, x, z);
+            lastColumnX = x;
+            lastColumnZ = z;
+        }
+        return lastColumn;
     }
 
     private NetherFloorTerrainProfiles.Field fieldFor(int chunkX, int chunkZ) {

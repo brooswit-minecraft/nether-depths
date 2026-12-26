@@ -24,8 +24,8 @@ import static io.github.brooswitminecraft.netherdepths.NetherFloorBoundarySmooth
  * <p>Cost per chunk: one seam sample per 4x4 blocks over the chunk plus a
  * 24-block margin, and one biome lookup per quart cell of the padded Deep
  * Dark grid (10 x 10 cells across, the band's height in cells plus 6), most
- * of them answered from a small per-thread cache shared with the second carve
- * pass and with neighbouring chunks. Every
+ * of them answered from a small per-thread cache ({@link NetherFloorRecentCells})
+ * shared with the second carve pass and with neighbouring chunks. Every
  * cell is tested, never a coarser probe, so two neighbouring chunks always
  * see the same Deep Dark cells near their shared edge; the blur is skipped
  * when the grid holds none.
@@ -90,8 +90,12 @@ final class NetherFloorBoundaryField {
         int qnz = qnx;
         int qny = Math.max(1, QuartPos.fromBlock(Math.max(fromY, toYExclusive - 1)) - QuartPos.fromBlock(fromY) + 1 + 2 * QUART_MARGIN);
         Climate.Sampler sampler = activeRandomState.sampler();
+        NetherFloorRecentCells recent = RECENT_CELLS.get();
+        recent.from(biomeSource, sampler);
+        NetherFloorRecentCells.Cell cell =
+                (qx, qy, qz) -> NetherFloorOverlayBiomes.isDeepDark(biomeSource.getNoiseBiome(qx, qy, qz, sampler));
         double[] deepDark = NetherFloorBoundarySmoothing.deepDarkField(
-                (qx, qy, qz) -> isDeepDark(biomeSource, sampler, qx, qy, qz),
+                (qx, qy, qz) -> recent.isDeepDark(qx, qy, qz, cell),
                 quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, DEEP_DARK_BLUR_CELLS);
         return new NetherFloorBoundaryField(seamOriginX, seamOriginZ, seamN, smoothedSeam,
                 quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, deepDark);
@@ -110,45 +114,5 @@ final class NetherFloorBoundaryField {
                 deepDark, quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, x, y, z);
     }
 
-    private static boolean isDeepDark(BiomeSource biomeSource, Climate.Sampler sampler, int qx, int qy, int qz) {
-        return DEEP_DARK_CACHE.get().isDeepDark(biomeSource, sampler, qx, qy, qz);
-    }
-
-    /** Cells in each worker thread's cache; a few MB at most per thread. */
-    private static final int CACHE_CELLS = 1 << 15;
-
-    private static final ThreadLocal<DeepDarkCache> DEEP_DARK_CACHE = ThreadLocal.withInitial(DeepDarkCache::new);
-
-    /**
-     * Neighbouring chunks' padded grids overlap, and both carve passes of a chunk read the same grid, so each
-     * worker thread keeps a small, bounded cache of recent quart-cell answers. Its answers are exactly the biome
-     * source's; it is cleared whenever the biome source or climate sampler changes.
-     */
-    private static final class DeepDarkCache {
-        private BiomeSource source;
-        private Climate.Sampler sampler;
-        private final java.util.LinkedHashMap<Long, Boolean> cells = new java.util.LinkedHashMap<>(CACHE_CELLS * 4 / 3, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(java.util.Map.Entry<Long, Boolean> eldest) {
-                return size() > CACHE_CELLS;
-            }
-        };
-
-        boolean isDeepDark(BiomeSource biomeSource, Climate.Sampler climateSampler, int qx, int qy, int qz) {
-            if (biomeSource != source || climateSampler != sampler) {
-                cells.clear();
-                source = biomeSource;
-                sampler = climateSampler;
-            }
-            // 24 bits each for X and Z cover the whole world border; 16 bits cover any build height.
-            long key = ((long) (qx & 0xFFFFFF) << 40) | ((long) (qz & 0xFFFFFF) << 16) | (qy & 0xFFFF);
-            Boolean cached = cells.get(key);
-            if (cached != null) {
-                return cached;
-            }
-            boolean result = NetherFloorOverlayBiomes.isDeepDark(biomeSource.getNoiseBiome(qx, qy, qz, climateSampler));
-            cells.put(key, result);
-            return result;
-        }
-    }
+    private static final ThreadLocal<NetherFloorRecentCells> RECENT_CELLS = ThreadLocal.withInitial(NetherFloorRecentCells::new);
 }
