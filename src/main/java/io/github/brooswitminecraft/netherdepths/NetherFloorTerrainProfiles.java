@@ -217,6 +217,31 @@ public final class NetherFloorTerrainProfiles {
         return density;
     }
 
+    /**
+     * {@link #profiledDensity} {@code > threshold}, reading the 3D noise only where it can decide: the noise moves
+     * the density by at most {@code |rough|}, so a block that is solid (or open) at both ends of that range needs no
+     * sample. The two ends go through the same additions in the same order, and those never reverse an order, so the
+     * answer is the same bit for bit.
+     */
+    static boolean profiledSolid(
+            NetherSampler sampler, Noise3D roughNoise, int x, int y, int z, double bandLowerY,
+            double stretch, double bias, double rough, double roof, double roofBase, double threshold) {
+        double t = y - bandLowerY;
+        double density = sampler.at(x, (int) Math.round(sampleHeight(t, stretch)), z) + bias;
+        double roofPart = roof != 0.0 ? roofTerm(roof, roofBase, t) : 0.0;
+        if (rough != 0.0) {
+            double most = Math.abs(rough);
+            if (!(density + most + roofPart > threshold)) {
+                return false;
+            }
+            if (density - most + roofPart > threshold) {
+                return true;
+            }
+            density += rough * clamp(roughNoise.at(x, y, z), -1.0, 1.0);
+        }
+        return density + roofPart > threshold;
+    }
+
     /** One column's resolved profile. {@link #identity()} columns use {@link #referenceDensity}. */
     public record Column(boolean identity, double stretch, double bias, double rough, double roof, double roofBase) {
 
@@ -228,6 +253,14 @@ public final class NetherFloorTerrainProfiles {
                 return referenceDensity(sampler, x, y, z, bandLowerY);
             }
             return profiledDensity(sampler, roughNoise, x, y, z, bandLowerY, stretch, bias, rough, roof, roofBase);
+        }
+
+        /** {@link #density} {@code > threshold}, without the samples that cannot change the answer. */
+        public boolean solid(NetherSampler sampler, Noise3D roughNoise, int x, int y, int z, double bandLowerY, double threshold) {
+            if (identity) {
+                return referenceDensity(sampler, x, y, z, bandLowerY) > threshold;
+            }
+            return profiledSolid(sampler, roughNoise, x, y, z, bandLowerY, stretch, bias, rough, roof, roofBase, threshold);
         }
 
         /**

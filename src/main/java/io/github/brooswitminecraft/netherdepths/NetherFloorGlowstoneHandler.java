@@ -338,27 +338,34 @@ public final class NetherFloorGlowstoneHandler {
      * to this, rather than a hardcoded default-depth derivation.
      */
     public static WorldGenLevel seamGuardedLevel(WorldGenLevel level, NetherFloorOverworldPreset.Bounds bounds) {
-        return interceptingProxy(WorldGenLevel.class, level, "setBlock", args -> {
-            // MINECRAFT-612 review follow-up (John, comment 57551): checked
-            // in this exact order deliberately -- state.is(GLOWSTONE) is a
-            // cheap identity check, NetherFloorOverworldPreset#seamHeight
-            // samples a real density function. An earlier head computed the
-            // seam unconditionally before checking the block type, so every
-            // unrelated feature/vanilla write during decoration paid for a
-            // noise sample it never needed. Short-circuiting on
-            // non-glowstone first means only an actual glowstone candidate
-            // ever reaches the density function at all.
-            if (!(args.length >= 2 && args[0] instanceof BlockPos pos && args[1] instanceof BlockState state)) {
-                return false;
-            }
-            if (!state.is(Blocks.GLOWSTONE)) {
-                return false;
-            }
-            double seam = NetherFloorOverworldPreset.seamHeight(
-                    ((net.minecraft.server.level.ServerChunkCache) level.getChunkSource()).randomState(),
-                    pos.getX(), pos.getZ(), bounds);
-            return shouldRejectWrite(true, pos.getY(), seam);
-        });
+        return interceptingProxy(WorldGenLevel.class, level, "setBlock", args -> rejectsWrite(level, bounds, args));
+    }
+
+    /**
+     * The decision of {@link #seamGuardedLevel(WorldGenLevel, NetherFloorOverworldPreset.Bounds)} for one
+     * {@code setBlock} call's arguments: true for glowstone at or above its column's seam. Shared with
+     * {@link NetherFloorSpireReservation}, whose guard applies this rule itself.
+     */
+    static boolean rejectsWrite(WorldGenLevel level, NetherFloorOverworldPreset.Bounds bounds, Object[] args) {
+        // MINECRAFT-612 review follow-up (John, comment 57551): checked
+        // in this exact order deliberately -- state.is(GLOWSTONE) is a
+        // cheap identity check, NetherFloorOverworldPreset#seamHeight
+        // samples a real density function. An earlier head computed the
+        // seam unconditionally before checking the block type, so every
+        // unrelated feature/vanilla write during decoration paid for a
+        // noise sample it never needed. Short-circuiting on
+        // non-glowstone first means only an actual glowstone candidate
+        // ever reaches the density function at all.
+        if (!(args.length >= 2 && args[0] instanceof BlockPos pos && args[1] instanceof BlockState state)) {
+            return false;
+        }
+        if (!state.is(Blocks.GLOWSTONE)) {
+            return false;
+        }
+        double seam = NetherFloorOverworldPreset.seamHeight(
+                ((net.minecraft.server.level.ServerChunkCache) level.getChunkSource()).randomState(),
+                pos.getX(), pos.getZ(), bounds);
+        return shouldRejectWrite(true, pos.getY(), seam);
     }
 
     /**
@@ -381,7 +388,7 @@ public final class NetherFloorGlowstoneHandler {
             if (method.getName().equals(interceptedMethod) && args != null && shouldReject.test(args)) {
                 return false;
             }
-            return method.invoke(delegate, args);
+            return NetherFloorLevelCalls.forward(delegate, method, args);
         };
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, handler));
     }

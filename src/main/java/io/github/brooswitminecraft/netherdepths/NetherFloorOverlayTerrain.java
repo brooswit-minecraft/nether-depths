@@ -466,28 +466,40 @@ public final class NetherFloorOverlayTerrain {
             NetherFloorBoundaryField field, BlockPos.MutableBlockPos pos, int x, int z, int fromYInclusive, int toYExclusive,
             double carveTop, boolean bypassHeightmaps, BitSet carvedAir, BitSet fortress) {
         int minY = chunk.getMinBuildHeight();
+        int quartX = QuartPos.fromBlock(x);
+        int quartZ = QuartPos.fromBlock(z);
+        int quartY = Integer.MIN_VALUE;
+        boolean preserved = false;
         for (int y = fromYInclusive; y < toYExclusive; y++) {
             if (NetherFloorFortressWrites.wrote(fortress, minY, x, y, z)) {
                 continue;
             }
-            Holder<Biome> biomeAtBlock = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(y), QuartPos.fromBlock(z));
-            if (shouldPreserveOriginal(biomeAtBlock)) {
+            if (QuartPos.fromBlock(y) != quartY) {
+                quartY = QuartPos.fromBlock(y);
+                preserved = shouldPreserveOriginal(chunk.getNoiseBiome(quartX, quartY, quartZ));
+            }
+            if (preserved) {
+                continue;
+            }
+            double weight = Math.max(
+                    field.deepDarkWeight(x, y, z), NetherFloorBoundarySmoothing.seamBlendWeight(y, carveTop));
+            if (weight >= 1.0) {
+                // All original: blendedSolid gives back the original's solidity whatever the density, and
+                // keepOriginal then leaves the block alone.
                 continue;
             }
             pos.set(x, y, z);
-            double netherDensity = profiledDensity.density(column, x, y, z);
-            double weight = Math.max(
-                    field.deepDarkWeight(x, y, z), NetherFloorBoundarySmoothing.seamBlendWeight(y, carveTop));
             BlockState state;
             boolean originalWasAir;
             if (weight <= 0.0) {
-                state = netherDensity > SOLID_THRESHOLD ? Blocks.NETHERRACK.defaultBlockState() : Blocks.AIR.defaultBlockState();
+                state = profiledDensity.solid(column, x, y, z) ? Blocks.NETHERRACK.defaultBlockState() : Blocks.AIR.defaultBlockState();
                 originalWasAir = state.isAir() && chunk.getBlockState(pos).isAir();
             } else {
                 BlockState original = chunk.getBlockState(pos);
                 originalWasAir = original.isAir();
                 boolean originalSolid = !original.isAir() && original.getFluidState().isEmpty();
-                boolean solid = NetherFloorBoundarySmoothing.blendedSolid(netherDensity, SOLID_THRESHOLD, originalSolid, weight);
+                boolean solid = NetherFloorBoundarySmoothing.blendedSolid(
+                        profiledDensity.density(column, x, y, z), SOLID_THRESHOLD, originalSolid, weight);
                 if (NetherFloorBoundarySmoothing.keepOriginal(solid, originalSolid, weight)) {
                     continue;
                 }
