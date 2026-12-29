@@ -67,6 +67,8 @@ final class NetherFloorBoundaryField {
     static NetherFloorBoundaryField build(
             ChunkPos chunkPos, NetherFloorOverlayRegistry.Entry entry, RandomState activeRandomState,
             BiomeSource biomeSource, int fromY, int toYExclusive) {
+        var metrics = NetherFloorBoundaryMetrics.instance();
+        var sample = metrics.begin();
         // Seam grid: world-aligned samples every SEAM_GRID_STEP blocks.
         int seamN = 16 / SEAM_GRID_STEP + 1 + 2 * SEAM_MARGIN;
         int seamOriginX = chunkPos.getMinBlockX() - SEAM_MARGIN * SEAM_GRID_STEP;
@@ -95,8 +97,9 @@ final class NetherFloorBoundaryField {
         NetherFloorRecentCells.Cell cell =
                 (qx, qy, qz) -> NetherFloorOverlayBiomes.isDeepDark(biomeSource.getNoiseBiome(qx, qy, qz, sampler));
         double[] deepDark = NetherFloorBoundarySmoothing.deepDarkField(
-                (qx, qy, qz) -> recent.isDeepDark(qx, qy, qz, cell),
+                (qx, qy, qz) -> recent.isDeepDark(qx, qy, qz, cell, sample),
                 quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, DEEP_DARK_BLUR_CELLS);
+        metrics.finish(sample,qnx*qny*qnz);
         return new NetherFloorBoundaryField(seamOriginX, seamOriginZ, seamN, smoothedSeam,
                 quartOriginX, quartOriginY, quartOriginZ, qnx, qny, qnz, deepDark);
     }
