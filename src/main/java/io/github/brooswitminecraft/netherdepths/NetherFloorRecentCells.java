@@ -44,16 +44,27 @@ final class NetherFloorRecentCells {
 
     /** The remembered answer, which becomes the newest, or {@code cell}'s, kept in place of the oldest. */
     boolean isDeepDark(int qx, int qy, int qz, Cell cell) {
+        return isDeepDark(qx,qy,qz,cell,null);
+    }
+
+    boolean isDeepDark(int qx, int qy, int qz, Cell cell, NetherFloorBoundaryMetrics.Sample sample) {
         // 24 bits each for X and Z cover the whole world border; 16 bits cover any build height.
         long key = ((long) (qx & 0xFFFFFF) << 40) | ((long) (qz & 0xFFFFFF) << 16) | (qy & 0xFFFF);
         byte held = cells.getAndMoveToLast(key);
         if (held != UNKNOWN) {
             return held != 0;
         }
+        // Only sampled misses read a clock; the cache-hit path is identical.
+        long start = sample == null ? 0 : System.nanoTime();
         boolean result = cell.isDeepDark(qx, qy, qz);
+        if (sample != null) {
+            sample.misses++;
+            sample.lookupNanos += System.nanoTime()-start;
+        }
         cells.putAndMoveToLast(key, result ? (byte) 1 : 0);
         if (cells.size() > CELLS) {
             cells.removeFirstByte();
+            if (sample != null) sample.evictions++;
         }
         return result;
     }
