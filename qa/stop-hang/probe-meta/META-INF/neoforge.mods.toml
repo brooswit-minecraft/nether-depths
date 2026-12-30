@@ -1,0 +1,7 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="stopprobe"
+version="1"
+displayName="Stop probe (QA only)"

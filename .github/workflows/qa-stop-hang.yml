@@ -1,0 +1,58 @@
+name: QA stop hang
+
+# QA-only branch workflow (never on main or pull requests, never merged). Stops a throwaway server many times
+# right after far chunks were released, and prints thread dumps and the chunk map's state when a stop hangs.
+on:
+  push:
+    branches: [qa/stop-hang]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Build the mod, then the probe as a jar of its own
+        run: |
+          ./gradlew build --no-daemon
+          mkdir jars && cp build/libs/netherdepths-0.0.0.jar jars/netherdepths.jar
+          cp -r qa/stop-hang/probe/* src/main/java/
+          ./gradlew classes --no-daemon
+          jar --create --file jars/stopprobe.jar -C qa/stop-hang/probe-meta . -C build/classes/java/main io/github/brooswitminecraft/stopprobe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jars
+          path: jars/
+
+  stop:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [quick, check, vanilla]
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@v4
+        with:
+          name: jars
+          path: jars
+      - name: Stop again and again
+        run: |
+          jars="$PWD/jars/stopprobe.jar"
+          [ "${{ matrix.mode }}" = vanilla ] || jars="$jars $PWD/jars/netherdepths.jar"
+          python3 -u qa/stop-hang/repeat_stop.py ${{ matrix.mode }} --minutes 45 --jars $jars
