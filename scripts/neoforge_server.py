@@ -14,6 +14,7 @@ from pathlib import Path
 INSTALLER = "https://maven.neoforged.net/releases/net/neoforged/neoforge/{0}/neoforge-{0}-installer.jar"
 READY = re.compile(r'Done \(.*For help, type "help"')
 FORMATTING = re.compile("\u00a7.")
+STOP_TIMEOUT = 120
 NO_SUCH_COMMAND = r"Unknown or incomplete command|Incorrect argument for command"
 COMMAND_EVENTS = (b"net/neoforged/neoforge/event/RegisterCommandsEvent",
                   b"net/neoforged/neoforge/client/event/RegisterClientCommandsEvent")
@@ -81,7 +82,13 @@ class Server:
         try:
             if kind is None:
                 self.send("stop")
-                if self.process.wait(timeout=120) != 0:
+                try:
+                    code = self.process.wait(timeout=STOP_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    self._print_threads()
+                    raise RuntimeError(f"Server did not stop within {STOP_TIMEOUT} seconds; "
+                                       "its threads are in the log above") from None
+                if code != 0:
                     raise RuntimeError("Server did not shut down cleanly")
         finally:
             self._kill()
@@ -119,6 +126,11 @@ class Server:
     def test(self, condition):
         """Whether `execute <condition>` passes, such as `if block 0 0 0 minecraft:stone`."""
         return self.run(f"execute {condition}", r"Test (passed|failed)").group(1) == "passed"
+
+    def _print_threads(self):
+        """Has the server's Java print what each thread is doing, so that a hang in CI can be explained."""
+        subprocess.run(["pkill", "-QUIT", "-g", str(self.process.pid), "-x", "java"], check=False)
+        time.sleep(3)
 
     def _kill(self):
         if self.process.poll() is None:

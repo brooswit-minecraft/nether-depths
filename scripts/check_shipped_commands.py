@@ -13,6 +13,7 @@ import argparse
 import tempfile
 import time
 import zipfile
+from itertools import product
 from pathlib import Path
 
 import neoforge_server as neoforge
@@ -53,14 +54,19 @@ def locate(server, name, origin):
 
 
 def check_spire_stands(server, site):
-    """Generates the chunks at a located Spire and looks for its centre column, which runs from root to tip."""
+    """Generates the chunks at a located Spire and looks for its centre column, which runs from root to tip.
+
+    Every chunk must be there, not only the centre one, before they are let go: Minecraft can stop for ever
+    ("Saving worlds" is its last line) when `stop` finds chunks that were let go while still generating.
+    """
     x, z = site
     server.run(f"forceload add {x - 48} {z - 48} {x + 48} {z + 48}", r"[Mm]arked|No chunks", 60)
     deadline = time.monotonic() + 240
-    while not server.test(f"if loaded {x} 64 {z}"):
-        if time.monotonic() > deadline:
-            raise RuntimeError(f"The chunk at {site} did not generate")
-        time.sleep(1)
+    for chunk in product(range(x - 48, x + 49, 16), range(z - 48, z + 49, 16)):
+        while not server.test(f"if loaded {chunk[0]} 64 {chunk[1]}"):
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"The chunk at {chunk}, for the Spire at {site}, did not generate")
+            time.sleep(1)
     column = [y for y in range(0, 60) if server.test(f"if block {x} {y} {z} minecraft:polished_basalt")]
     if len(column) < 40:
         raise RuntimeError(f"/locate gave a Spire at {site}, but its centre column has only {len(column)} of its blocks")
