@@ -39,8 +39,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [quick, check, vanilla]
-        part: [1, 2, 3, 4]
+        mode: [vanilla, settled]
+        part: [1, 2, 3, 4, 5]
+        include:
+          - {mode: check, part: 1}
+          - {mode: check, part: 2}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -52,6 +55,8 @@ jobs:
           name: jars
           path: jars
       - name: Stop again and again
+        env:
+          JAVA_TOOL_OPTIONS: --add-opens=java.base/java.util.concurrent=ALL-UNNAMED
         run: |
           jars="$PWD/jars/stopprobe.jar"
           [ "${{ matrix.mode }}" = vanilla ] || jars="$jars $PWD/jars/netherdepths.jar"

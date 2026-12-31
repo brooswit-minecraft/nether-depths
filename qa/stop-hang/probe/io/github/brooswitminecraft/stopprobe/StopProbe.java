@@ -81,7 +81,43 @@ public final class StopProbe {
         return String.valueOf(o);
     }
 
+    /** The unload runnables going round the queue, and what keeps each from being ready for saving. */
+    private static void spinning(Object map) {
+        if (!(field(map, "unloadQueue") instanceof java.util.Queue<?> queue)) return;
+        Map<String, Integer> seen = new TreeMap<>();
+        for (int i = 0; i < 20_000_000 && seen.size() < 12; i++) {
+            Object run = queue.peek();
+            if (run == null) continue;
+            Object fn = field(run, "fn");
+            if (fn == null || fn instanceof String) {
+                if (fn != null) seen.merge("unreadable " + fn, 1, Integer::sum);
+                continue;
+            }
+            Object holder = null;
+            Object at = null;
+            for (Field f : fn.getClass().getDeclaredFields()) {
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(fn);
+                    if (v instanceof net.minecraft.server.level.ChunkHolder) holder = v;
+                    if (v instanceof Long) at = v;
+                } catch (Throwable e) {
+                    seen.merge("unreadable " + e, 1, Integer::sum);
+                }
+            }
+            if (holder == null) continue;
+            Map<?, ?> updating = (Map<?, ?>) field(map, "updatingChunkMap");
+            Map<?, ?> pending = (Map<?, ?>) field(map, "pendingUnloads");
+            seen.merge((at == null ? "?" : pos(at)) + " refs=" + field(holder, "generationRefCount") + " saveSyncDone="
+                    + ((CompletableFuture<?>) field(holder, "saveSync")).isDone() + " ticketLevel=" + field(holder, "ticketLevel")
+                    + " inUpdatingMap=" + (updating.get(at) == holder) + " inPendingUnloads=" + (pending.get(at) == holder)
+                    + " started=" + field(holder, "startedWork"), 1, Integer::sum);
+        }
+        seen.forEach((k, v) -> say(" SPINNING " + v + " x " + k));
+    }
+
     private static void dump(Object map) {
+        spinning(map);
         say(" hasWork=" + call(map, "hasWork"));
         say(" light=" + call(field(map, "lightEngine"), "hasLightWork") + " poi=" + call(field(map, "poiManager"), "hasWork")
                 + " sorter=" + call(field(map, "queueSorter"), "hasWork") + " tickets=" + call(field(map, "distanceManager"), "hasTickets"));

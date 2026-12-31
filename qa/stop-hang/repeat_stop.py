@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import check_settled  # noqa: E402
 import check_shipped_commands as check  # noqa: E402
 import neoforge_server as neoforge  # noqa: E402
 
@@ -75,9 +76,40 @@ def same_as_check(server, pause):
     time.sleep(pause)
 
 
+def settled(server, pause):
+    """The same steps with the candidate fix: waits for all of a Spire's chunks before letting go of them."""
+    before, check.check_spire_stands = check.check_spire_stands, check_settled.check_spire_stands
+    try:
+        same_as_check(server, pause)
+    finally:
+        check.check_spire_stands = before
+
+
+def vanilla_check(server, pause):
+    """The check's steps with Minecraft's own structures, for a server without the mod."""
+    sites = []
+    for name in ("trial_chambers", "ancient_city", "village_plains", "ruined_portal", "mineshaft"):
+        for ox, oz in check.ORIGINS:
+            found = server.run(f"execute positioned {ox} 100 {oz} run locate structure minecraft:{name}",
+                               r"The nearest minecraft:\S+ is at \[(-?\d+), \S+, (-?\d+)\]|Could not find a structure", 180)
+            if name == "trial_chambers":
+                sites.append((int(found.group(1)), int(found.group(2))))
+    for x, z in sites:
+        server.run(f"forceload add {x - 48} {z - 48} {x + 48} {z + 48}", r"[Mm]arked|No chunks", 60)
+        while not server.test(f"if loaded {x} 64 {z}"):
+            time.sleep(1)
+        for y in range(60):
+            server.test(f"if block {x} {y} {z} minecraft:polished_basalt")
+        server.run("forceload remove all", r"[Uu]nmarked")
+    time.sleep(pause)
+
+
+STEPS = {"quick": quick, "check": same_as_check, "settled": settled, "vanilla": vanilla_check}
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["quick", "check", "vanilla"])
+    parser.add_argument("mode", choices=list(STEPS))
     parser.add_argument("--minutes", type=float, default=45)
     parser.add_argument("--jars", nargs="*", default=[])
     args = parser.parse_args()
@@ -88,7 +120,7 @@ def main():
         neoforge.install(root, neoforge.neo_version(Path(__file__).resolve().parents[2]),
                          {"level-seed": "500500500", "online-mode": "false", "max-tick-time": "-1"})
         neoforge.set_mods(root, *args.jars)
-        while time.monotonic() < end and hangs < 3:
+        while time.monotonic() < end and hangs < 6:
             shutil.rmtree(root / "world", ignore_errors=True)
             (root / "config").mkdir(exist_ok=True)
             (root / "config" / "netherdepths-overlay-server.toml").write_text(check.OVERLAY_CONFIG)
@@ -96,7 +128,7 @@ def main():
             server = Quiet(root)
             try:
                 server._wait(neoforge.READY, 300, "reaching ready")
-                (same_as_check if args.mode == "check" else quick)(server, pause)
+                STEPS[args.mode](server, pause)
                 seconds = stop(server, root)
             finally:
                 server._kill()
